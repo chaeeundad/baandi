@@ -1674,7 +1674,7 @@ fn cross_build_producer_identity_isolation_and_reuse_guards() {
     let exe_a = sha256(b"clean-binary-a");
     let exe_a_rebuilt = sha256(b"clean-binary-a-rebuilt-different-bytes");
     let exe_b = sha256(b"clean-binary-b");
-    let exe_feat = sha256(b"clean-binary-dgemm-timers");
+    let exe_feat = sha256(b"clean-binary-dftd3");
     let exe_d1 = sha256(b"dirty-binary-1");
     let exe_d2 = sha256(b"dirty-binary-2");
 
@@ -1682,12 +1682,8 @@ fn cross_build_producer_identity_isolation_and_reuse_guards() {
     let build_a_diff_exe =
         make_test_producer(commit_a, SourceTreeState::Clean, &[], &exe_a_rebuilt);
     let build_b_commit = make_test_producer(commit_b, SourceTreeState::Clean, &[], &exe_b);
-    let build_b_features = make_test_producer(
-        commit_a,
-        SourceTreeState::Clean,
-        &["dgemm-timers"],
-        &exe_feat,
-    );
+    let build_b_features =
+        make_test_producer(commit_a, SourceTreeState::Clean, &["dftd3"], &exe_feat);
     let dirty_d1 = make_test_producer(commit_a, SourceTreeState::Dirty, &[], &exe_d1);
     let dirty_d2 = make_test_producer(commit_a, SourceTreeState::Dirty, &[], &exe_d2);
     let unknown_state = make_test_producer(commit_a, SourceTreeState::Unknown, &[], &exe_a);
@@ -1755,7 +1751,7 @@ fn cross_build_producer_identity_isolation_and_reuse_guards() {
     assert_eq!(provider.calls, 2);
 
     // 3. Same clean git_commit + same features EXCEPT different executable_sha256,
-    //    different features (["dgemm-timers"]), and different git_commit MUST ALL
+    //    different features (["dftd3"]), and different git_commit MUST ALL
     //    fail closed in `mode = "reuse"` (via active.json AND explicit key A) with zero DFT!
     let wf_other_reuse_act = case.0.join("other_reuse_active.toml");
     write_producer_workflow_toml(
@@ -1825,7 +1821,7 @@ fn cross_build_producer_identity_isolation_and_reuse_guards() {
     );
     assert_eq!(provider.calls, 4);
 
-    // Different features (["dgemm-timers"]) & different git_commit ALSO fork distinct keys
+    // Different features (["dftd3"]) & different git_commit ALSO fork distinct keys
     // and leave Build A intact!
     let wf_feat_run = case.0.join("feat_run.toml");
     write_producer_workflow_toml(&wf_feat_run, "run", "w", None, "feat_run", e_ev);
@@ -2110,4 +2106,264 @@ fn cross_build_producer_identity_isolation_and_reuse_guards() {
         "unexpected tampered bundle fp error: {err_fp_exp:?}"
     );
     assert_eq!(provider.calls, 12);
+}
+
+// ============================================================================
+// Test 7: Unverified External Dynamic Runtimes (mkl / dgemm-timers / mpi) &
+//         Stale / Corrupt / Truncated / Tampered Cache Fail-Closed Guards
+// ============================================================================
+
+#[test]
+fn unverified_dynamic_runtime_and_corrupt_cache_fail_closed() {
+    let case = TempCase::new("runtime_gate");
+    let upf_path = case.0.join("ion.upf");
+    fs::write(&upf_path, synthetic_atomic_upf(2.0)).unwrap();
+    let lead_toml = case.0.join("lead.toml");
+    let dev_toml = case.0.join("device.toml");
+    write_dft_toml(&lead_toml, "Lead", "ion.upf", 1);
+    write_dft_toml(&dev_toml, "Device 5PL", "ion.upf", 5);
+
+    let (lead_hr, dev_hr, gamma_e_ha) = build_real_subspace_lead_and_device();
+    let e_ev = from_hartree(gamma_e_ha, EnergyUnit::ElectronVolt);
+
+    let mut provider = CountingSubspaceProvider {
+        lead_path: lead_toml.clone(),
+        lead_hr,
+        device_hr: dev_hr,
+        certified: true,
+        calls: 0,
+        called_paths: Vec::new(),
+    };
+
+    let commit_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let exe_faer = sha256(b"clean-faer-runtime-binary");
+    let exe_mkl = sha256(b"clean-mkl-runtime-binary");
+    let exe_timers = sha256(b"clean-dgemm-timers-binary");
+    let exe_mpi = sha256(b"clean-mpi-runtime-binary");
+
+    let faer_prod = make_test_producer(commit_a, SourceTreeState::Clean, &[], &exe_faer);
+    assert!(faer_prod.unverified_external_runtimes().is_empty());
+    assert!(faer_prod.persistent_cache_runtime_block_reason().is_none());
+
+    let mut mkl_backend_prod = make_test_producer(commit_a, SourceTreeState::Clean, &[], &exe_mkl);
+    mkl_backend_prod.backend = "mkl".to_string();
+    let mut mkl_feat_prod =
+        make_test_producer(commit_a, SourceTreeState::Clean, &["mkl"], &exe_mkl);
+    mkl_feat_prod.backend = "mkl".to_string();
+    let timers_prod = make_test_producer(
+        commit_a,
+        SourceTreeState::Clean,
+        &["dgemm-timers"],
+        &exe_timers,
+    );
+    let mpi_prod = make_test_producer(commit_a, SourceTreeState::Clean, &["mpi"], &exe_mpi);
+
+    // Seed one valid pure-Rust `faer` cache bundle first (provider.calls == 2).
+    let wf_seed = case.0.join("seed_run.toml");
+    write_producer_workflow_toml(&wf_seed, "run", "w", None, "seed_run", e_ev);
+    let rep_seed = execute_from_toml_with_producer(&wf_seed, &mut provider, &faer_prod).unwrap();
+    assert_eq!(rep_seed.status, InvocationStatus::Ok);
+    assert_eq!(provider.calls, 2);
+    let key_faer = rep_seed.cache_key.clone();
+
+    let wf_rt_run = case.0.join("rt_run.toml");
+    write_producer_workflow_toml(&wf_rt_run, "run", "w", None, "rt_run", e_ev);
+    let wf_rt_reuse_act = case.0.join("rt_reuse_act.toml");
+    write_producer_workflow_toml(&wf_rt_reuse_act, "reuse", "w", None, "rt_reuse_act", e_ev);
+    let wf_rt_reuse_exp = case.0.join("rt_reuse_exp.toml");
+    write_producer_workflow_toml(
+        &wf_rt_reuse_exp,
+        "reuse",
+        "w",
+        Some(&key_faer),
+        "rt_reuse_exp",
+        e_ev,
+    );
+
+    // 1. All four unverified external dynamic runtime combinations MUST fail closed in
+    //    BOTH `mode = "run"` and `mode = "reuse"` with zero DFT calls!
+    for (tag, prod, expected_rt) in [
+        ("mkl_backend", &mkl_backend_prod, "mkl"),
+        ("mkl_feature", &mkl_feat_prod, "mkl"),
+        ("dgemm_timers", &timers_prod, "mkl"),
+        ("mpi_feature", &mpi_prod, "mpi"),
+    ] {
+        assert!(
+            prod.validate_provenance_fields().is_ok(),
+            "{tag}: static provenance fields should still validate"
+        );
+        assert!(
+            prod.unverified_external_runtimes().contains(&expected_rt),
+            "{tag}: expected {expected_rt} in unverified_external_runtimes"
+        );
+        let reason = prod
+            .persistent_cache_runtime_block_reason()
+            .expect("unverified runtime must report block reason");
+        assert!(reason.contains("unverified external dynamic"));
+
+        for (mode_tag, wf_path) in [
+            ("run", &wf_rt_run),
+            ("reuse_active", &wf_rt_reuse_act),
+            ("reuse_explicit", &wf_rt_reuse_exp),
+        ] {
+            let err = execute_from_toml_with_producer(wf_path, &mut provider, prod)
+                .expect_err("unverified dynamic runtime must fail closed");
+            assert!(
+                matches!(
+                    &err,
+                    WorkflowError::Cache(m)
+                        if m.contains("unverified external dynamic") && m.contains(expected_rt)
+                ),
+                "unexpected error for {tag}/{mode_tag}: {err:?}"
+            );
+        }
+    }
+    assert_eq!(
+        provider.calls, 2,
+        "zero DFT calls under unverified external runtimes"
+    );
+    assert!(!case.0.join("w/.negf.lock").exists());
+
+    // 2. Pre-existing cache entries stamped with `mkl` or `mpi` MUST fail closed in
+    //    `mode = "reuse"` (via BOTH active.json and explicit cache_key, under BOTH the
+    //    matching mkl/mpi producer AND the clean faer producer) with zero DFT calls!
+    let src_cache_dir = case.0.join("w/cache").join(&key_faer);
+    let orig_bundle_bytes = fs::read(src_cache_dir.join("bundle.json")).unwrap();
+    for (tag, stamped_prod) in [("mkl", &mkl_feat_prod), ("mpi", &mpi_prod)] {
+        let work_name = format!("w_pre_{tag}");
+        let pre_root = case.0.join(&work_name);
+        let pre_cache_dir = pre_root.join("cache").join(&key_faer);
+        fs::create_dir_all(&pre_cache_dir).unwrap();
+        for entry in fs::read_dir(&src_cache_dir).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), pre_cache_dir.join(entry.file_name())).unwrap();
+        }
+        let stamped_fp = stamped_prod.fingerprint_sha256().unwrap();
+        let mut bval: Value = serde_json::from_slice(&orig_bundle_bytes).unwrap();
+        bval["producer_identity"] = serde_json::to_value(stamped_prod).unwrap();
+        bval["producer_fingerprint_sha256"] = json!(stamped_fp);
+        let bbytes = serde_json::to_vec_pretty(&bval).unwrap();
+        let bsha = sha256(&bbytes);
+        fs::write(pre_cache_dir.join("bundle.json"), &bbytes).unwrap();
+        let active_val = json!({
+            "cache_schema_version": CACHE_SCHEMA_VERSION,
+            "engine_version": stamped_prod.package_version,
+            "producer_identity": stamped_prod,
+            "producer_fingerprint_sha256": stamped_fp,
+            "cache_key": key_faer,
+            "bundle_sha256": bsha,
+        });
+        fs::write(
+            pre_root.join("cache/active.json"),
+            serde_json::to_vec_pretty(&active_val).unwrap(),
+        )
+        .unwrap();
+
+        let wf_pre_act = case.0.join(format!("pre_{tag}_act.toml"));
+        write_producer_workflow_toml(&wf_pre_act, "reuse", &work_name, None, "pre_act", e_ev);
+        let wf_pre_exp = case.0.join(format!("pre_{tag}_exp.toml"));
+        write_producer_workflow_toml(
+            &wf_pre_exp,
+            "reuse",
+            &work_name,
+            Some(&key_faer),
+            "pre_exp",
+            e_ev,
+        );
+
+        for (caller_tag, caller) in [("same_runtime", stamped_prod), ("faer", &faer_prod)] {
+            for (path_tag, wf_path) in [("active", &wf_pre_act), ("explicit", &wf_pre_exp)] {
+                let err = execute_from_toml_with_producer(wf_path, &mut provider, caller)
+                    .expect_err("pre-existing mkl/mpi cache entry must fail closed");
+                assert!(
+                    matches!(
+                        &err,
+                        WorkflowError::Cache(m) if m.contains("unverified external dynamic")
+                    ),
+                    "unexpected error for pre-existing {tag} ({caller_tag}/{path_tag}): {err:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        provider.calls, 2,
+        "zero DFT calls when rejecting pre-existing mkl/mpi cache bundles"
+    );
+
+    // 3. Stale, corrupt, truncated, and tampered `active.json`, `bundle.json`, and
+    //    `*_hr.dat` entries MUST all fail closed in `mode = "reuse"` with zero DFT calls!
+    let work_dir = case.0.join("w");
+    let active_path = work_dir.join("cache/active.json");
+    let bundle_path = src_cache_dir.join("bundle.json");
+    let left_dat_path = src_cache_dir.join("left_hr.dat");
+    let dev_dat_path = src_cache_dir.join("device_hr.dat");
+
+    let orig_active = fs::read(&active_path).unwrap();
+    let orig_left_dat = fs::read(&left_dat_path).unwrap();
+    let orig_dev_dat = fs::read(&dev_dat_path).unwrap();
+
+    // (3a) Truncated and corrupt `active.json`.
+    fs::write(&active_path, &orig_active[..orig_active.len() / 2]).unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_act, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&active_path, b"not valid json {{{").unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_act, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&active_path, &orig_active).unwrap();
+
+    // (3b) Truncated and corrupt `bundle.json` (both active.json and explicit cache_key).
+    fs::write(&bundle_path, &orig_bundle_bytes[..orig_bundle_bytes.len() / 2]).unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_act, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_exp, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&bundle_path, b"corrupt-non-json").unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_exp, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&bundle_path, &orig_bundle_bytes).unwrap();
+
+    // (3c) Tampered `left_hr.dat` and truncated `device_hr.dat`.
+    let mut tampered_left = orig_left_dat.clone();
+    tampered_left.push(b'\n');
+    fs::write(&left_dat_path, &tampered_left).unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_act, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&left_dat_path, &orig_left_dat).unwrap();
+
+    fs::write(&dev_dat_path, &orig_dev_dat[..16.min(orig_dev_dat.len())]).unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_exp, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&dev_dat_path, &orig_dev_dat).unwrap();
+
+    // (3d) Stale source DFT TOML fails closed with zero DFT calls.
+    let orig_lead = fs::read_to_string(&lead_toml).unwrap();
+    fs::write(&lead_toml, format!("{orig_lead}\n# stale\n")).unwrap();
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_act, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_rt_reuse_exp, &mut provider, &faer_prod),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&lead_toml, &orig_lead).unwrap();
+
+    assert_eq!(
+        provider.calls, 2,
+        "zero DFT calls across all corrupt/truncated/tampered/stale reuse checks"
+    );
 }

@@ -164,9 +164,49 @@ impl ProducerIdentity {
         Ok(sha256(&bytes))
     }
 
-    /// Validate that this producer identity carries complete, known, non-tampered
-    /// build provenance eligible for persistent cross-run artifact caching.
-    pub fn validate_for_persistent_cache(&self) -> Result<(), String> {
+    /// Relevant external dynamic numerical/parallel runtimes linked into this build
+    /// whose loaded shared-library bytes are not verified by `executable_sha256`.
+    ///
+    /// - `"mkl"`: dynamic Intel MKL (`libmkl_intel_lp64.so` / `libmkl_sequential.so` /
+    ///   `libmkl_core.so`, linked by features `mkl` or `dgemm-timers` via `dft-mkl/build.rs`).
+    /// - `"mpi"`: dynamic Open MPI (`libmpi.so`, linked by feature `mpi` via `dft-mpi/build.rs`).
+    ///
+    /// Minimal conservative gate for BAANDI's optional external numerical/parallel runtimes;
+    /// does not claim to fingerprint the entire OS/libc/libm/dynamic-loader graph.
+    pub fn unverified_external_runtimes(&self) -> Vec<&'static str> {
+        let mut runtimes = Vec::new();
+        if self.backend == "mkl"
+            || self
+                .features
+                .iter()
+                .any(|f| f == "mkl" || f == "dgemm-timers")
+        {
+            runtimes.push("mkl");
+        }
+        if self.features.iter().any(|f| f == "mpi") {
+            runtimes.push("mpi");
+        }
+        runtimes
+    }
+
+    /// Explicit diagnostic explaining why cross-invocation persistent SCF caching is
+    /// disabled for this producer, or `None` when the build uses only the verified
+    /// pure-Rust `faer` numerical path (no dynamically linked `mkl` or `mpi` runtime).
+    pub fn persistent_cache_runtime_block_reason(&self) -> Option<String> {
+        let runtimes = self.unverified_external_runtimes();
+        if runtimes.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "cross-invocation persistent SCF cache reuse is disabled because this build links unverified external dynamic numerical/parallel runtime(s) [{}]; in-memory SCF sharing within this invocation remains enabled",
+                runtimes.join(", ")
+            ))
+        }
+    }
+
+    /// Validate static build-provenance fields (commit, tree state, features, backend,
+    /// target, profile, rustc, executable SHA-256) independently of the external-runtime gate.
+    pub fn validate_provenance_fields(&self) -> Result<(), String> {
         if self.producer_schema_version != PRODUCER_IDENTITY_SCHEMA_VERSION {
             return Err(format!(
                 "unsupported producer_schema_version {} (expected {})",
@@ -225,6 +265,17 @@ impl ProducerIdentity {
                 "unknown or invalid executable_sha256 {:?} (expected 64 lowercase hex characters)",
                 self.executable_sha256
             ));
+        }
+        Ok(())
+    }
+
+    /// Validate that this producer identity carries complete, known, non-tampered
+    /// build provenance AND no unverified external dynamic numerical/parallel runtime,
+    /// making it eligible for persistent cross-invocation artifact caching.
+    pub fn validate_for_persistent_cache(&self) -> Result<(), String> {
+        self.validate_provenance_fields()?;
+        if let Some(reason) = self.persistent_cache_runtime_block_reason() {
+            return Err(reason);
         }
         Ok(())
     }
@@ -323,6 +374,14 @@ pub fn current_producer_identity() -> Result<ProducerIdentity, String> {
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
         .collect();
+    // Reflect transitive / workspace-unified optional dynamic runtimes too
+    // (e.g. `--features dft-mpi/mpi` or `--features dft-numerics/mkl`).
+    if dft_numerics::MKL_BACKEND {
+        features.push("mkl".to_owned());
+    }
+    if dft_mpi::MPI_ENABLED {
+        features.push("mpi".to_owned());
+    }
     features.sort();
     features.dedup();
     Ok(ProducerIdentity {
@@ -653,6 +712,8 @@ pub struct NormalizedWorkflowPlan {
     pub producer: ProducerIdentity,
     pub producer_fingerprint_sha256: String,
     pub cache_mode: WorkflowCacheMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persistent_cache_disabled_reason: Option<String>,
     pub cache_dir_rel: String,
     pub output_dir_display: String,
     pub unique_scf_ids: Vec<String>,
@@ -670,6 +731,8 @@ pub struct WorkflowResult {
     pub producer: ProducerIdentity,
     pub producer_fingerprint_sha256: String,
     pub cache_mode: WorkflowCacheMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub persistent_cache_disabled_reason: Option<String>,
     pub cache_dir: String,
     pub output_dir: String,
     pub scf_executions_count: usize,
@@ -854,6 +917,38 @@ fn atomic_write_manifest(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
         let _ = fs::remove_file(&tmp);
         err(5, format!("atomic manifest commit {}: {e}", path.display()))
     })?;
+    Ok(())
+}
+
+fn check_no_preexisting_entries_for_unverified_runtime(
+    cache_dir: &Path,
+    scf_ids: &[String],
+    reason: &str,
+) -> Result<(), RunError> {
+    for scf_id in scf_ids {
+        let entry_dir = cache_dir.join(scf_id);
+        match fs::symlink_metadata(&entry_dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(err(
+                    5,
+                    format!(
+                        "workflow cache entry I/O error at {}: {e}",
+                        entry_dir.display()
+                    ),
+                ));
+            }
+            Ok(_) => {
+                return Err(err(
+                    5,
+                    format!(
+                        "refusing pre-existing workflow cache entry {} under unverified external runtime: {reason}; remove or switch cache_dir, or run with workflow.cache = \"off\"",
+                        entry_dir.display()
+                    ),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -2234,6 +2329,12 @@ fn prepare_workflow(
     let plan_sha256 = sha256(&serde_json::to_vec(&plan_canonical).map_err(|e| e.to_string())?);
     let plan_id = format!("wf_{}", &plan_sha256[..16]);
 
+    let persistent_cache_disabled_reason = if wf.cache == WorkflowCacheMode::Reuse {
+        producer.persistent_cache_runtime_block_reason()
+    } else {
+        None
+    };
+
     let plan = NormalizedWorkflowPlan {
         schema_version: WORKFLOW_PLAN_SCHEMA_VERSION,
         kind: "baandi_workflow_plan_v1".to_owned(),
@@ -2242,6 +2343,7 @@ fn prepare_workflow(
         producer,
         producer_fingerprint_sha256: producer_fp,
         cache_mode: wf.cache,
+        persistent_cache_disabled_reason,
         cache_dir_rel,
         output_dir_display: output_dir.display().to_string(),
         unique_scf_ids: unique_scf_ids.into_iter().collect(),
@@ -2291,6 +2393,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
             producer: prepared.plan.producer,
             producer_fingerprint_sha256: prepared.plan.producer_fingerprint_sha256,
             cache_mode: prepared.plan.cache_mode,
+            persistent_cache_disabled_reason: prepared.plan.persistent_cache_disabled_reason,
             cache_dir: prepared.cache_dir.display().to_string(),
             output_dir: prepared.output_dir.display().to_string(),
             scf_executions_count: 0,
@@ -2302,11 +2405,11 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
         });
     }
 
-    if prepared.plan.cache_mode == WorkflowCacheMode::Reuse {
+    let effective_persistent_cache = if prepared.plan.cache_mode == WorkflowCacheMode::Reuse {
         prepared
             .plan
             .producer
-            .validate_for_persistent_cache()
+            .validate_provenance_fields()
             .map_err(|e| {
                 err(
                     5,
@@ -2315,7 +2418,23 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                     ),
                 )
             })?;
-    }
+        if let Some(reason) = &prepared.plan.persistent_cache_disabled_reason {
+            check_no_preexisting_entries_for_unverified_runtime(
+                &prepared.cache_dir,
+                &prepared.plan.unique_scf_ids,
+                reason,
+            )?;
+            eprintln!(
+                "warning: workflow persistent cache disabled: {reason}; running fresh with in-memory SCF sharing only (cache_dir {} will not be read or written)",
+                prepared.cache_dir.display()
+            );
+            false
+        } else {
+            true
+        }
+    } else {
+        false
+    };
 
     fs::create_dir_all(&prepared.output_dir)?;
     let plan_bytes = serde_json::to_vec_pretty(&prepared.plan).map_err(|e| err(5, e))?;
@@ -2359,7 +2478,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                 });
                 continue;
             }
-            if prepared.plan.cache_mode == WorkflowCacheMode::Reuse
+            if effective_persistent_cache
                 && let Some(cached) = load_verified_scf_cache_for_producer(
                     &prepared.cache_dir,
                     &stage_plan.scf_id,
@@ -2407,7 +2526,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
             let mut certified = certified_opt
                 .ok_or_else(|| err(5, "SCF stage adapter returned no certified SCF artifact"))?;
             scf_executions_count += 1;
-            if prepared.plan.cache_mode == WorkflowCacheMode::Reuse {
+            if effective_persistent_cache {
                 let path = store_verified_scf_cache_for_producer(
                     &prepared.cache_dir,
                     &certified,
@@ -2464,6 +2583,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
         producer: prepared.plan.producer,
         producer_fingerprint_sha256: prepared.plan.producer_fingerprint_sha256,
         cache_mode: prepared.plan.cache_mode,
+        persistent_cache_disabled_reason: prepared.plan.persistent_cache_disabled_reason,
         cache_dir: prepared.cache_dir.display().to_string(),
         output_dir: prepared.output_dir.display().to_string(),
         scf_executions_count,
@@ -2518,6 +2638,9 @@ fn print_plan_text(plan: &NormalizedWorkflowPlan) {
         plan.producer.features.join(","),
         short_exe
     );
+    if let Some(reason) = &plan.persistent_cache_disabled_reason {
+        println!("Persistent cache: disabled ({reason})");
+    }
     println!(
         "Unique SCF states: {} ({})",
         plan.unique_scf_ids.len(),
@@ -2604,10 +2727,8 @@ mod tests {
         let clean_a = sample_producer('a', SourceTreeState::Clean, &[], '1');
         let clean_b = sample_producer('b', SourceTreeState::Clean, &[], '1');
         let dirty_a = sample_producer('a', SourceTreeState::Dirty, &[], '2');
-        let feat_a = sample_producer('a', SourceTreeState::Clean, &["dgemm-timers"], '3');
+        let feat_a = sample_producer('a', SourceTreeState::Clean, &["dftd3"], '3');
         let exe_diff = sample_producer('a', SourceTreeState::Clean, &[], '4');
-        let mut backend_diff = clean_a.clone();
-        backend_diff.backend = "mkl".to_owned();
         let mut rustc_diff = clean_a.clone();
         rustc_diff.rustc_version = "rustc 1.92.0 (test)".to_owned();
 
@@ -2621,7 +2742,6 @@ mod tests {
             ("dirty", &dirty_a, "source_tree_state"),
             ("feature", &feat_a, "features"),
             ("executable", &exe_diff, "executable_sha256"),
-            ("backend", &backend_diff, "backend"),
             ("rustc", &rustc_diff, "rustc_version"),
         ] {
             assert_ne!(
@@ -2639,7 +2759,7 @@ mod tests {
 
     #[test]
     fn producer_identity_rejects_unknown_and_malformed_provenance() {
-        let base = sample_producer('a', SourceTreeState::Clean, &["mkl", "mpi"], '1');
+        let base = sample_producer('a', SourceTreeState::Clean, &["dftd3"], '1');
         assert!(base.validate_for_persistent_cache().is_ok());
 
         let mut bad_commit = base.clone();
@@ -2659,11 +2779,11 @@ mod tests {
         assert!(bad_exe.validate_for_persistent_cache().is_err());
 
         let mut unsorted_feats = base.clone();
-        unsorted_feats.features = vec!["mpi".to_owned(), "mkl".to_owned()];
+        unsorted_feats.features = vec!["zeta".to_owned(), "alpha".to_owned()];
         assert!(unsorted_feats.validate_for_persistent_cache().is_err());
 
         let mut dup_feats = base.clone();
-        dup_feats.features = vec!["mkl".to_owned(), "mkl".to_owned()];
+        dup_feats.features = vec!["dftd3".to_owned(), "dftd3".to_owned()];
         assert!(dup_feats.validate_for_persistent_cache().is_err());
 
         let mut bad_backend = base.clone();
@@ -2676,11 +2796,132 @@ mod tests {
     }
 
     #[test]
+    fn unverified_external_runtime_blocks_persistent_cache_even_same_executable() {
+        let default_faer = sample_producer('a', SourceTreeState::Clean, &[], '1');
+        assert!(default_faer.unverified_external_runtimes().is_empty());
+        assert!(
+            default_faer
+                .persistent_cache_runtime_block_reason()
+                .is_none()
+        );
+        assert!(default_faer.validate_for_persistent_cache().is_ok());
+
+        let mut mkl_backend = sample_producer('a', SourceTreeState::Clean, &["mkl"], '2');
+        mkl_backend.backend = "mkl".to_owned();
+
+        let mut mkl_timers =
+            sample_producer('a', SourceTreeState::Clean, &["dgemm-timers", "mkl"], '3');
+        mkl_timers.backend = "mkl".to_owned();
+
+        let mpi_build = sample_producer('a', SourceTreeState::Clean, &["mpi"], '4');
+
+        let mut mkl_and_mpi = sample_producer('a', SourceTreeState::Clean, &["mkl", "mpi"], '5');
+        mkl_and_mpi.backend = "mkl".to_owned();
+
+        for (label, prod, expected_runtimes) in [
+            ("mkl", &mkl_backend, vec!["mkl"]),
+            ("dgemm-timers", &mkl_timers, vec!["mkl"]),
+            ("mpi", &mpi_build, vec!["mpi"]),
+            ("mkl+mpi", &mkl_and_mpi, vec!["mkl", "mpi"]),
+        ] {
+            assert_eq!(
+                prod.unverified_external_runtimes(),
+                expected_runtimes,
+                "{label} runtime classification"
+            );
+            assert!(
+                prod.validate_provenance_fields().is_ok(),
+                "{label} static provenance fields should still be valid"
+            );
+            let reason = prod
+                .persistent_cache_runtime_block_reason()
+                .expect("unverified external runtime must block persistent cache");
+            assert!(reason.contains("unverified external dynamic"));
+            // Even with the EXACT same ProducerIdentity and executable_sha256,
+            // persistent cache validation and same-producer reuse MUST fail closed.
+            let err_val = prod.validate_for_persistent_cache().unwrap_err();
+            assert!(err_val.contains("unverified external dynamic"));
+            let err_same = validate_same_producer(prod, prod).unwrap_err();
+            assert!(err_same.contains("unverified external dynamic"));
+        }
+    }
+
+    #[test]
+    fn preexisting_cache_entry_rejected_under_unverified_external_runtime() {
+        let dir = temp_dir("preexisting-unverified-runtime");
+        let mut mkl_prod = sample_producer('a', SourceTreeState::Clean, &["mkl"], '7');
+        mkl_prod.backend = "mkl".to_owned();
+        let mpi_prod = sample_producer('a', SourceTreeState::Clean, &["mpi"], '8');
+
+        for (label, prod) in [("mkl", &mkl_prod), ("mpi", &mpi_prod)] {
+            let scf_id = format!("scf_{label}_1234567890");
+            let scf_fp = "e".repeat(64);
+            let cert = make_certified(&scf_id, &scf_fp, prod);
+
+            // Storing must fail closed (exit 5)
+            let e_store = store_verified_scf_cache_for_producer(&dir, &cert, prod)
+                .expect_err("unverified runtime must never write persistent cache");
+            assert_eq!(e_store.code, 5);
+            assert!(!dir.join(&scf_id).exists());
+
+            // Manually plant a pre-existing valid-looking v2 cache entry with the
+            // EXACT SAME ProducerIdentity & executable_sha256.
+            let entry_dir = dir.join(&scf_id);
+            fs::create_dir_all(&entry_dir).unwrap();
+            let raw = density_to_bytes(&cert.scf.density);
+            let manifest = ScfArtifactManifest {
+                schema_version: SCF_ARTIFACT_SCHEMA_VERSION,
+                kind: SCF_ARTIFACT_KIND.to_owned(),
+                scf_id: cert.scf_id.clone(),
+                scf_fingerprint_sha256: cert.scf_fingerprint_sha256.clone(),
+                producer: prod.clone(),
+                producer_fingerprint_sha256: prod.fingerprint_sha256().unwrap(),
+                grid_dims: cert.grid_dims,
+                channels: 1,
+                occupied: vec![1],
+                energy_hartree: cert.scf.energy,
+                iterations: 5,
+                certified: true,
+                scf_path: cert.scf.path.clone(),
+                density_sha256: cert.density_sha256.clone(),
+                density_byte_len: raw.len(),
+            };
+            fs::write(entry_dir.join("density.bin"), &raw).unwrap();
+            fs::write(
+                entry_dir.join("scf_state.json"),
+                serde_json::to_vec_pretty(&manifest).unwrap(),
+            )
+            .unwrap();
+
+            // 1) Direct cache load must fail closed (exit 5) even with identical executable_sha256
+            let e_load = load_verified_scf_cache_for_producer(&dir, &scf_id, &scf_fp, prod)
+                .err()
+                .expect("pre-existing entry must not be reused under unverified runtime");
+            assert_eq!(e_load.code, 5);
+            assert!(e_load.cause.to_string().contains("unverified external"));
+
+            // 2) Pre-existing entry guard in execute() must fail closed (exit 5) and preserve files
+            let reason = prod.persistent_cache_runtime_block_reason().unwrap();
+            let e_guard = check_no_preexisting_entries_for_unverified_runtime(
+                &dir,
+                std::slice::from_ref(&scf_id),
+                &reason,
+            )
+            .expect_err("execute guard must reject pre-existing entry fail-closed");
+            assert_eq!(e_guard.code, 5);
+            assert!(e_guard.cause.to_string().contains("pre-existing"));
+            assert!(entry_dir.join("scf_state.json").is_file());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn cache_roundtrip_and_fail_closed_old_unknown_tampered_and_cross_build() {
         let dir = temp_dir("cache-producer");
         let clean_a = sample_producer('a', SourceTreeState::Clean, &[], '1');
         let dirty_a = sample_producer('a', SourceTreeState::Dirty, &[], '2');
-        let feat_b = sample_producer('a', SourceTreeState::Clean, &["dgemm-timers"], '3');
+        let feat_b = sample_producer('a', SourceTreeState::Clean, &["dftd3"], '3');
         let unknown_bin = sample_producer('a', SourceTreeState::Unknown, &[], '4');
 
         let scf_id = "scf_0123456789abcdef";

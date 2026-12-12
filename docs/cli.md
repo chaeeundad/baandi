@@ -232,10 +232,16 @@ SCF artifacts live immutably under `<cache_dir>/<scf_id>/` (default
 `<output_dir>/.workflow-cache`) using schema `baandi_workflow_scf_state_v2`.
 Cross-run reuse requires the **exact same build** (`ProducerIdentity`: git
 commit, clean/dirty state, enabled Cargo features, backend, target, profile,
-rustc version, and live executable SHA-256) plus SHA-256 and fingerprint
-verification; legacy `v1` (`code_version`-only), unknown-provenance, corrupted,
-or tampered cache entries fail closed (exit 5). Use `--cache off` for
-in-memory sharing on builds without git metadata.
+rustc version, and live executable SHA-256) on the pure-Rust `faer` numerical
+path plus SHA-256 and fingerprint verification; legacy `v1` (`code_version`-only),
+unknown-provenance, corrupted, or tampered cache entries fail closed (exit 5).
+Builds linking optional dynamic external runtimes (`--features mkl`,
+`dgemm-timers`, or `mpi`) conservatively disable cross-invocation persistent
+SCF caching with an explicit warning (keeping in-memory SCF sharing for
+`bands` + `dos`, running fresh on subsequent invocations, and failing closed on
+pre-existing entries); BAANDI does not claim to hash the entire OS/libc dynamic
+dependency graph. Use `--cache off` for in-memory sharing on builds without git
+metadata.
 
 Workflow v1 scope (strict fail-closed): single-rank, fixed-occupation,
 nonmagnetic, pure plane-wave reference SCF → `bands` and `dos`. Multi-rank MPI,

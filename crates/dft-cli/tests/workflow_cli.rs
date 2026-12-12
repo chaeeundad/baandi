@@ -919,10 +919,10 @@ fn workflow_producer_identity_rejects_legacy_unknown_and_tampered_manifests() {
 
     // 7. Reject altered feature set even with recomputed producer_fingerprint_sha256
     write_mutated_producer(&|p| {
-        if p.features.iter().any(|f| f == "dgemm-timers") {
-            p.features.retain(|f| f != "dgemm-timers");
+        if p.features.iter().any(|f| f == "dftd3") {
+            p.features.retain(|f| f != "dftd3");
         } else {
-            p.features.push("dgemm-timers".to_owned());
+            p.features.push("dftd3".to_owned());
             p.features.sort();
         }
     });
@@ -933,6 +933,37 @@ fn workflow_producer_identity_rejects_legacy_unknown_and_tampered_manifests() {
         .unwrap();
     assert_code(&out_feat, 5, "altered features");
     assert!(String::from_utf8_lossy(&out_feat.stderr).contains("features"));
+
+    // 7b. Reject pre-existing manifest declaring unverified external MKL runtime
+    write_mutated_producer(&|p| {
+        p.backend = "mkl".to_owned();
+        if !p.features.iter().any(|f| f == "mkl") {
+            p.features.push("mkl".to_owned());
+            p.features.sort();
+        }
+    });
+    let out_mkl = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_mkl, 5, "pre-existing MKL runtime manifest");
+    assert!(String::from_utf8_lossy(&out_mkl.stderr).contains("unverified external"));
+
+    // 7c. Reject pre-existing manifest declaring unverified external MPI runtime
+    write_mutated_producer(&|p| {
+        if !p.features.iter().any(|f| f == "mpi") {
+            p.features.push("mpi".to_owned());
+            p.features.sort();
+        }
+    });
+    let out_mpi = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_mpi, 5, "pre-existing MPI runtime manifest");
+    assert!(String::from_utf8_lossy(&out_mpi.stderr).contains("unverified external"));
 
     // 8. Reject unknown producer provenance even with recomputed producer_fingerprint_sha256
     write_mutated_producer(&|p| {

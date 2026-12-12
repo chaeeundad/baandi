@@ -39,8 +39,12 @@ QM/MM workflow; it is not native `md`.
   `baandi -i FILE.toml`. `[task] type = "workflow"` with `[workflow]` (and
   `baandi workflow INPUT --stages scf,bands,dos`) runs a normalized plan sharing
   one certified SCF artifact across `bands` and `dos` and explicit named
-  `[[workflow.samples]]` (no implicit Cartesian expansion). Corrupted or
-  mismatched cache entries fail closed (exit 5); `baandi validate` and
+  `[[workflow.samples]]` (no implicit Cartesian expansion). Corrupted, legacy
+  `v1`, unknown-provenance, or mismatched cache entries fail closed (exit 5);
+  builds linking optional dynamic `mkl`/`mpi` runtimes keep in-memory SCF
+  sharing within one invocation but disable cross-invocation persistent cache
+  reuse (failing closed on pre-existing entries, without claiming full OS
+  dynamic-dependency hashing). `baandi validate` and
   `baandi workflow --plan-only` perform zero-compute preflight.
 - **Fail-closed v1 limits:** single-rank, fixed-occupation, nonmagnetic pure PW
   reference path only. Multi-rank MPI, `[hubbard]`, collinear spin,

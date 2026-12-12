@@ -642,7 +642,7 @@ fn workflow_cache_corruption_and_unsupported_combinations_fail_closed() {
         ),
         (
             "fermi_dirac",
-            format!("{wf_toml}[occupations]\nmode = 'fermi_dirac'\nsmearing_ev = 0.05\n"),
+            format!("{scf_only_wf}[occupations]\nmode = 'fermi_dirac'\nsmearing_ev = 0.05\n"),
             "Fermi-Dirac",
         ),
         (

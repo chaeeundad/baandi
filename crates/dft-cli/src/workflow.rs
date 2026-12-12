@@ -22,17 +22,327 @@ use crate::{
 use dft_physics::data::Array3;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::Write as _,
+    io::{Read as _, Write as _},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
+pub const PRODUCER_IDENTITY_SCHEMA_VERSION: u32 = 1;
 pub const WORKFLOW_PLAN_SCHEMA_VERSION: u32 = 1;
 pub const WORKFLOW_RESULT_SCHEMA_VERSION: u32 = 1;
-pub const SCF_ARTIFACT_SCHEMA_VERSION: u32 = 1;
-pub const SCF_ARTIFACT_KIND: &str = "baandi_workflow_scf_state_v1";
+pub const SCF_ARTIFACT_SCHEMA_VERSION: u32 = 2;
+pub const SCF_ARTIFACT_KIND: &str = "baandi_workflow_scf_state_v2";
+const LEGACY_SCF_ARTIFACT_KIND_V1: &str = "baandi_workflow_scf_state_v1";
+
+// ---------------------------------------------------------------------------
+// Strict Producer Identity Policy (shared across core workflow & downstream adapters)
+// ---------------------------------------------------------------------------
+
+/// Build-time git working-tree state embedded into [`ProducerIdentity`].
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceTreeState {
+    /// Clean git commit checkout (no tracked modifications or untracked workspace sources).
+    Clean,
+    /// Git checkout with local modifications; cross-run cache is strictly isolated to
+    /// the exact compiled binary (`executable_sha256`) and never shareable with clean builds.
+    Dirty,
+    /// Built outside a git working tree or git metadata unavailable; cross-run persistent
+    /// cache (`workflow.cache = "reuse"`) fails closed (use `workflow.cache = "off"`).
+    Unknown,
+}
+
+impl SourceTreeState {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::Dirty => "dirty",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    fn parse_build_state(raw: &str) -> Self {
+        match raw {
+            "clean" => Self::Clean,
+            "dirty" => Self::Dirty,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Strict build/producer identity stamped into normalized plans, workflow results,
+/// and every persistent stage artifact (`baandi_workflow_scf_state_v2` and future
+/// downstream adapters such as `%4` NEGF).
+///
+/// Policy:
+/// - **Same-build reuse**: every field (including `git_commit`, `source_tree_state`,
+///   sorted Cargo `features`, `backend`, `target`, `profile`, `rustc_version`, and
+///   live `executable_sha256`) enters both the SCF fingerprint (`scf_id`) and the
+///   artifact manifest. Two builds sharing the same `CARGO_PKG_VERSION` can never
+///   silently reuse each other's cached SCF state.
+/// - **Clean commit vs dirty/feature isolation**: clean commits, dirty trees, and
+///   different feature sets produce distinct fingerprints and are never cross-reusable.
+/// - **Fail-closed unknown/old/tampered rejection**: legacy `code_version`-only v1
+///   artifacts, unknown git provenance (`git_commit = "unknown"` / `source_tree_state = "unknown"`),
+///   malformed digests, or any tampered producer field fail closed with exit code `5`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProducerIdentity {
+    pub producer_schema_version: u32,
+    pub package_name: String,
+    pub package_version: String,
+    pub git_commit: String,
+    pub source_tree_state: SourceTreeState,
+    pub features: Vec<String>,
+    pub backend: String,
+    pub target: String,
+    pub profile: String,
+    pub rustc_version: String,
+    pub executable_sha256: String,
+}
+
+fn is_lowercase_hex(s: &str, expected_len: usize) -> bool {
+    s.len() == expected_len
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_valid_feature_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+fn hash_executable_streaming(path: &Path) -> std::io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let n = match file.read(&mut buffer) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            other => other?,
+        };
+        if n == 0 {
+            break;
+        }
+        digest.update(&buffer[..n]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+fn current_executable_sha256() -> Result<String, String> {
+    static EXE_SHA: OnceLock<Result<String, String>> = OnceLock::new();
+    EXE_SHA
+        .get_or_init(|| {
+            let exe = std::env::current_exe().map_err(|e| {
+                format!("unable to locate running executable for producer identity: {e}")
+            })?;
+            let digest = hash_executable_streaming(&exe).map_err(|e| {
+                format!(
+                    "unable to hash running executable {} for producer identity: {e}",
+                    exe.display()
+                )
+            })?;
+            if !is_lowercase_hex(&digest, 64) {
+                return Err("internal error: invalid executable SHA-256 digest".into());
+            }
+            Ok(digest)
+        })
+        .clone()
+}
+
+impl ProducerIdentity {
+    /// Deterministic SHA-256 fingerprint of this producer identity record.
+    pub fn fingerprint_sha256(&self) -> Result<String, String> {
+        let bytes =
+            serde_json::to_vec(self).map_err(|e| format!("serialize producer identity: {e}"))?;
+        Ok(sha256(&bytes))
+    }
+
+    /// Validate that this producer identity carries complete, known, non-tampered
+    /// build provenance eligible for persistent cross-run artifact caching.
+    pub fn validate_for_persistent_cache(&self) -> Result<(), String> {
+        if self.producer_schema_version != PRODUCER_IDENTITY_SCHEMA_VERSION {
+            return Err(format!(
+                "unsupported producer_schema_version {} (expected {})",
+                self.producer_schema_version, PRODUCER_IDENTITY_SCHEMA_VERSION
+            ));
+        }
+        if self.package_name.is_empty() || self.package_name == "unknown" {
+            return Err(format!("invalid package_name {:?}", self.package_name));
+        }
+        if self.package_version.is_empty() || self.package_version == "unknown" {
+            return Err(format!(
+                "invalid package_version {:?}",
+                self.package_version
+            ));
+        }
+        if !is_lowercase_hex(&self.git_commit, 40) {
+            return Err(format!(
+                "unknown or invalid git_commit {:?} (expected 40 lowercase hex characters)",
+                self.git_commit
+            ));
+        }
+        if self.source_tree_state == SourceTreeState::Unknown {
+            return Err(
+                "unknown source_tree_state (persistent cache requires a known clean or dirty git checkout)"
+                    .into(),
+            );
+        }
+        for feat in &self.features {
+            if !is_valid_feature_name(feat) {
+                return Err(format!("invalid cargo feature name {feat:?}"));
+            }
+        }
+        if self.features.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(
+                "non-canonical producer feature list (must be strictly sorted and deduplicated)"
+                    .into(),
+            );
+        }
+        if !matches!(self.backend.as_str(), "mkl" | "faer") {
+            return Err(format!(
+                "unknown numerical backend {:?} (expected \"mkl\" or \"faer\")",
+                self.backend
+            ));
+        }
+        if self.target.is_empty() || self.target == "unknown" {
+            return Err(format!("unknown target triple {:?}", self.target));
+        }
+        if self.profile.is_empty() || self.profile == "unknown" {
+            return Err(format!("unknown build profile {:?}", self.profile));
+        }
+        if self.rustc_version.is_empty() || self.rustc_version == "unknown" {
+            return Err(format!("unknown rustc_version {:?}", self.rustc_version));
+        }
+        if !is_lowercase_hex(&self.executable_sha256, 64) {
+            return Err(format!(
+                "unknown or invalid executable_sha256 {:?} (expected 64 lowercase hex characters)",
+                self.executable_sha256
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Fail-closed check that `candidate` (e.g. from an on-disk cache manifest) carries
+/// qualified build provenance and matches `expected` (the running binary) on every field.
+pub fn validate_same_producer(
+    expected: &ProducerIdentity,
+    candidate: &ProducerIdentity,
+) -> Result<(), String> {
+    expected
+        .validate_for_persistent_cache()
+        .map_err(|e| format!("running binary producer identity is not cache-qualified: {e}"))?;
+    candidate
+        .validate_for_persistent_cache()
+        .map_err(|e| format!("cached artifact producer identity is invalid/unknown: {e}"))?;
+
+    let mut diffs = Vec::new();
+    if expected.package_name != candidate.package_name {
+        diffs.push(format!(
+            "package_name ({:?} != {:?})",
+            candidate.package_name, expected.package_name
+        ));
+    }
+    if expected.package_version != candidate.package_version {
+        diffs.push(format!(
+            "package_version ({:?} != {:?})",
+            candidate.package_version, expected.package_version
+        ));
+    }
+    if expected.git_commit != candidate.git_commit {
+        diffs.push(format!(
+            "git_commit ({} != {})",
+            candidate.git_commit, expected.git_commit
+        ));
+    }
+    if expected.source_tree_state != candidate.source_tree_state {
+        diffs.push(format!(
+            "source_tree_state ({} != {})",
+            candidate.source_tree_state.name(),
+            expected.source_tree_state.name()
+        ));
+    }
+    if expected.features != candidate.features {
+        diffs.push(format!(
+            "features ({:?} != {:?})",
+            candidate.features, expected.features
+        ));
+    }
+    if expected.backend != candidate.backend {
+        diffs.push(format!(
+            "backend ({:?} != {:?})",
+            candidate.backend, expected.backend
+        ));
+    }
+    if expected.target != candidate.target {
+        diffs.push(format!(
+            "target ({:?} != {:?})",
+            candidate.target, expected.target
+        ));
+    }
+    if expected.profile != candidate.profile {
+        diffs.push(format!(
+            "profile ({:?} != {:?})",
+            candidate.profile, expected.profile
+        ));
+    }
+    if expected.rustc_version != candidate.rustc_version {
+        diffs.push(format!(
+            "rustc_version ({:?} != {:?})",
+            candidate.rustc_version, expected.rustc_version
+        ));
+    }
+    if expected.executable_sha256 != candidate.executable_sha256 {
+        diffs.push(format!(
+            "executable_sha256 ({} != {})",
+            candidate.executable_sha256, expected.executable_sha256
+        ));
+    }
+    if !diffs.is_empty() {
+        return Err(format!(
+            "producer identity mismatch (same-build reuse required): {}",
+            diffs.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve the strict [`ProducerIdentity`] of the currently executing binary.
+pub fn current_producer_identity() -> Result<ProducerIdentity, String> {
+    let executable_sha256 = current_executable_sha256()?;
+    let mut features: Vec<String> = env!("DFT_CARGO_FEATURES")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+    features.sort();
+    features.dedup();
+    Ok(ProducerIdentity {
+        producer_schema_version: PRODUCER_IDENTITY_SCHEMA_VERSION,
+        package_name: env!("CARGO_PKG_NAME").to_owned(),
+        package_version: env!("CARGO_PKG_VERSION").to_owned(),
+        git_commit: env!("DFT_GIT_COMMIT").to_ascii_lowercase(),
+        source_tree_state: SourceTreeState::parse_build_state(env!("DFT_GIT_STATE")),
+        features,
+        backend: if dft_numerics::MKL_BACKEND {
+            "mkl".to_owned()
+        } else {
+            "faer".to_owned()
+        },
+        target: env!("DFT_TARGET").to_owned(),
+        profile: env!("DFT_PROFILE").to_owned(),
+        rustc_version: env!("DFT_RUSTC_VERSION").to_owned(),
+        executable_sha256,
+    })
+}
 
 // ---------------------------------------------------------------------------
 // Typed TOML schema structs (`[workflow]`, `[[workflow.stages]]`, `[[workflow.samples]]`)
@@ -204,6 +514,7 @@ pub struct StageArtifactRef {
     pub artifact_id: String,
     pub artifact_kind: String,
     pub fingerprint_sha256: String,
+    pub producer_fingerprint_sha256: String,
     pub density_sha256: String,
     pub cache_path: Option<String>,
 }
@@ -223,6 +534,7 @@ pub struct StageValidationContext<'a> {
     pub config: &'a Config,
     pub cell: &'a dft_geometry::Cell,
     pub scf_fingerprint_sha256: &'a str,
+    pub producer: &'a ProducerIdentity,
 }
 
 /// Context handed to an adapter during stage execution.
@@ -232,6 +544,7 @@ pub struct StageExecutionContext<'a> {
     pub effective_config: Config,
     pub output_dir: &'a Path,
     pub stage_plan: &'a NormalizedStagePlan,
+    pub producer: &'a ProducerIdentity,
 }
 
 /// Summary returned by an executed stage adapter.
@@ -337,6 +650,8 @@ pub struct NormalizedWorkflowPlan {
     pub kind: String,
     pub plan_id: String,
     pub plan_sha256: String,
+    pub producer: ProducerIdentity,
+    pub producer_fingerprint_sha256: String,
     pub cache_mode: WorkflowCacheMode,
     pub cache_dir_rel: String,
     pub output_dir_display: String,
@@ -352,6 +667,8 @@ pub struct WorkflowResult {
     pub kind: String,
     pub plan_id: String,
     pub plan_sha256: String,
+    pub producer: ProducerIdentity,
+    pub producer_fingerprint_sha256: String,
     pub cache_mode: WorkflowCacheMode,
     pub cache_dir: String,
     pub output_dir: String,
@@ -372,6 +689,8 @@ pub struct WorkflowResult {
 pub struct CertifiedScf {
     pub scf_id: String,
     pub scf_fingerprint_sha256: String,
+    pub producer: ProducerIdentity,
+    pub producer_fingerprint_sha256: String,
     pub density_sha256: String,
     pub grid_dims: [usize; 3],
     pub scf: Scf,
@@ -385,7 +704,8 @@ struct ScfArtifactManifest {
     kind: String,
     scf_id: String,
     scf_fingerprint_sha256: String,
-    code_version: String,
+    producer: ProducerIdentity,
+    producer_fingerprint_sha256: String,
     grid_dims: [usize; 3],
     channels: usize,
     occupied: Vec<usize>,
@@ -540,13 +860,25 @@ fn atomic_write_manifest(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
 /// Fail-closed load of an immutable cached SCF artifact at `<cache_dir>/<scf_id>/`.
 ///
 /// Returns `Ok(None)` ONLY when the cache entry directory does not exist at all.
-/// Any partial, corrupted, tampered, or fingerprint-mismatched entry returns
-/// `Err(code = 5)` and is NEVER silently ignored or overwritten.
-fn load_verified_scf_cache(
+/// Any partial, corrupted, legacy v1, unknown-producer, mismatched-producer, tampered,
+/// or fingerprint-mismatched entry returns `Err(code = 5)` and is NEVER silently
+/// ignored or overwritten.
+fn load_verified_scf_cache_for_producer(
     cache_dir: &Path,
     expected_scf_id: &str,
     expected_fingerprint: &str,
+    current_producer: &ProducerIdentity,
 ) -> Result<Option<CertifiedScf>, RunError> {
+    current_producer
+        .validate_for_persistent_cache()
+        .map_err(|e| {
+            err(
+                5,
+                format!(
+                    "refusing persistent workflow cache reuse with unqualified producer identity: {e}; build from a git checkout or set workflow.cache = \"off\""
+                ),
+            )
+        })?;
     let entry_dir = cache_dir.join(expected_scf_id);
     match fs::symlink_metadata(&entry_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -585,7 +917,9 @@ fn load_verified_scf_cache(
     check_regular_non_symlink(&meta_path)?;
     check_regular_non_symlink(&dens_path)?;
     let meta_bytes = fs::read(&meta_path)?;
-    let meta: ScfArtifactManifest = serde_json::from_slice(&meta_bytes).map_err(|e| {
+    // Inspect schema version / kind BEFORE strict struct decoding so legacy v1
+    // (`code_version`-only without `producer`) yields an explicit actionable diagnostic.
+    let raw_json: Value = serde_json::from_slice(&meta_bytes).map_err(|e| {
         err(
             5,
             format!(
@@ -594,17 +928,74 @@ fn load_verified_scf_cache(
             ),
         )
     })?;
-    if meta.schema_version != SCF_ARTIFACT_SCHEMA_VERSION || meta.kind != SCF_ARTIFACT_KIND {
+    let raw_obj = raw_json.as_object().ok_or_else(|| {
+        err(
+            5,
+            format!(
+                "corrupted workflow cache manifest {}: root must be a JSON object",
+                meta_path.display()
+            ),
+        )
+    })?;
+    let raw_version = raw_obj.get("schema_version").and_then(Value::as_u64);
+    let raw_kind = raw_obj.get("kind").and_then(Value::as_str);
+    if raw_version == Some(1)
+        || raw_kind == Some(LEGACY_SCF_ARTIFACT_KIND_V1)
+        || (raw_obj.get("producer").is_none() && raw_obj.get("code_version").is_some())
+    {
         return Err(err(
             5,
             format!(
-                "incompatible workflow cache schema in {} (version {}, kind {:?})",
-                meta_path.display(),
-                meta.schema_version,
-                meta.kind
+                "incompatible legacy workflow cache manifest {} (schema v1 / code_version-only without strict producer identity); recompute into a clean cache directory",
+                meta_path.display()
             ),
         ));
     }
+    if raw_version != Some(u64::from(SCF_ARTIFACT_SCHEMA_VERSION))
+        || raw_kind != Some(SCF_ARTIFACT_KIND)
+    {
+        return Err(err(
+            5,
+            format!(
+                "incompatible workflow cache schema in {} (version {:?}, kind {:?}; expected version {} kind {:?})",
+                meta_path.display(),
+                raw_version,
+                raw_kind,
+                SCF_ARTIFACT_SCHEMA_VERSION,
+                SCF_ARTIFACT_KIND
+            ),
+        ));
+    }
+    let meta: ScfArtifactManifest = serde_json::from_slice(&meta_bytes).map_err(|e| {
+        err(
+            5,
+            format!(
+                "corrupted or unknown-field workflow cache manifest {}: {e}",
+                meta_path.display()
+            ),
+        )
+    })?;
+    let recomputed_producer_fp = meta.producer.fingerprint_sha256().map_err(|e| err(5, e))?;
+    if recomputed_producer_fp != meta.producer_fingerprint_sha256 {
+        return Err(err(
+            5,
+            format!(
+                "tampered workflow cache producer fingerprint in {}: expected {}, manifest declared {}",
+                meta_path.display(),
+                recomputed_producer_fp,
+                meta.producer_fingerprint_sha256
+            ),
+        ));
+    }
+    validate_same_producer(current_producer, &meta.producer).map_err(|e| {
+        err(
+            5,
+            format!(
+                "refusing workflow cache artifact {}: {e}",
+                meta_path.display()
+            ),
+        )
+    })?;
     if meta.scf_id != expected_scf_id || meta.scf_fingerprint_sha256 != expected_fingerprint {
         return Err(err(
             5,
@@ -696,6 +1087,8 @@ fn load_verified_scf_cache(
     Ok(Some(CertifiedScf {
         scf_id: meta.scf_id,
         scf_fingerprint_sha256: meta.scf_fingerprint_sha256,
+        producer: meta.producer,
+        producer_fingerprint_sha256: meta.producer_fingerprint_sha256,
         density_sha256: meta.density_sha256,
         grid_dims: meta.grid_dims,
         scf: Scf {
@@ -709,10 +1102,26 @@ fn load_verified_scf_cache(
     }))
 }
 
-fn store_verified_scf_cache(
+fn store_verified_scf_cache_for_producer(
     cache_dir: &Path,
     certified: &CertifiedScf,
+    current_producer: &ProducerIdentity,
 ) -> Result<PathBuf, RunError> {
+    validate_same_producer(current_producer, &certified.producer).map_err(|e| {
+        err(
+            5,
+            format!("refusing to persist workflow cache artifact: {e}"),
+        )
+    })?;
+    let expected_producer_fp = current_producer
+        .fingerprint_sha256()
+        .map_err(|e| err(5, e))?;
+    if expected_producer_fp != certified.producer_fingerprint_sha256 {
+        return Err(err(
+            5,
+            "internal error: producer fingerprint mismatch before cache commit",
+        ));
+    }
     let entry_dir = cache_dir.join(&certified.scf_id);
     fs::create_dir_all(&entry_dir)?;
     let raw = density_to_bytes(&certified.scf.density);
@@ -728,7 +1137,8 @@ fn store_verified_scf_cache(
         kind: SCF_ARTIFACT_KIND.to_owned(),
         scf_id: certified.scf_id.clone(),
         scf_fingerprint_sha256: certified.scf_fingerprint_sha256.clone(),
-        code_version: env!("CARGO_PKG_VERSION").to_owned(),
+        producer: certified.producer.clone(),
+        producer_fingerprint_sha256: certified.producer_fingerprint_sha256.clone(),
         grid_dims: certified.grid_dims,
         channels: certified.scf.density.len(),
         occupied: certified.scf.occupied.clone(),
@@ -1065,12 +1475,24 @@ fn parse_effective_config(doc: &toml::Value, input_path: &Path) -> Result<Config
     Config::parse_at(&text, input_path).map_err(|e| e.to_string())
 }
 
-/// Compute the canonical SCF physics fingerprint (independent of `[bands]`,
-/// `[dos]`, `[output]`, `[workflow]`, `system.name`, host, or timestamps).
+/// Compute the canonical SCF physics + producer fingerprint (independent of
+/// `[bands]`, `[dos]`, `[output]`, `[workflow]`, `system.name`, host, or timestamps,
+/// but strictly bound to the running binary's [`ProducerIdentity`]).
 pub fn compute_scf_fingerprint(
     config: &Config,
     input_path: &Path,
 ) -> Result<(String, String), String> {
+    let producer = current_producer_identity()?;
+    compute_scf_fingerprint_with_producer(config, input_path, &producer)
+}
+
+/// Deterministic SCF fingerprint parameterized by an explicit [`ProducerIdentity`].
+pub fn compute_scf_fingerprint_with_producer(
+    config: &Config,
+    input_path: &Path,
+    producer: &ProducerIdentity,
+) -> Result<(String, String), String> {
+    let producer_fp = producer.fingerprint_sha256()?;
     let cell = config.cell().map_err(|e| e.to_string())?;
     let a = cell.lattice_columns_bohr();
     let lattice_bits: [[u64; 3]; 3] =
@@ -1139,8 +1561,8 @@ pub fn compute_scf_fingerprint(
     let canonical = json!({
         "schema_version": SCF_ARTIFACT_SCHEMA_VERSION,
         "artifact_kind": SCF_ARTIFACT_KIND,
-        "code_version": env!("CARGO_PKG_VERSION"),
-        "backend": if dft_numerics::MKL_BACKEND { "mkl" } else { "faer" },
+        "producer": producer,
+        "producer_fingerprint_sha256": producer_fp,
         "driver": "reference",
         "lattice_columns_bohr_bits": lattice_bits,
         "atoms": atoms,
@@ -1254,9 +1676,13 @@ impl WorkflowStageAdapter for ScfStageAdapter {
         let grid_dims = [nx, ny, nz];
         let raw = density_to_bytes(&scf.density);
         let density_sha256 = sha256(&raw);
+        let producer_fingerprint_sha256 =
+            ctx.producer.fingerprint_sha256().map_err(|e| err(5, e))?;
         let certified = CertifiedScf {
             scf_id: ctx.stage_plan.scf_id.clone(),
             scf_fingerprint_sha256: ctx.stage_plan.scf_fingerprint_sha256.clone(),
+            producer: ctx.producer.clone(),
+            producer_fingerprint_sha256: producer_fingerprint_sha256.clone(),
             density_sha256: density_sha256.clone(),
             grid_dims,
             scf,
@@ -1277,6 +1703,7 @@ impl WorkflowStageAdapter for ScfStageAdapter {
                 artifact_id: certified.scf_id.clone(),
                 artifact_kind: SCF_ARTIFACT_KIND.to_owned(),
                 fingerprint_sha256: certified.scf_fingerprint_sha256.clone(),
+                producer_fingerprint_sha256,
                 density_sha256,
                 cache_path: None,
             }),
@@ -1296,6 +1723,8 @@ fn write_scf_stage_summary(
         "kind": "baandi_workflow_scf_stage_v1",
         "scf_id": certified.scf_id,
         "scf_fingerprint_sha256": certified.scf_fingerprint_sha256,
+        "producer": certified.producer,
+        "producer_fingerprint_sha256": certified.producer_fingerprint_sha256,
         "scf_density_sha256": certified.density_sha256,
         "grid_dims": certified.grid_dims,
         "occupied_bands": certified.scf.occupied,
@@ -1394,6 +1823,7 @@ impl WorkflowStageAdapter for BandsStageAdapter {
                 artifact_id: upstream.scf_id.clone(),
                 artifact_kind: SCF_ARTIFACT_KIND.to_owned(),
                 fingerprint_sha256: upstream.scf_fingerprint_sha256.clone(),
+                producer_fingerprint_sha256: upstream.producer_fingerprint_sha256.clone(),
                 density_sha256: upstream.density_sha256.clone(),
                 cache_path: upstream
                     .cache_path
@@ -1465,6 +1895,7 @@ impl WorkflowStageAdapter for DosStageAdapter {
                 artifact_id: upstream.scf_id.clone(),
                 artifact_kind: SCF_ARTIFACT_KIND.to_owned(),
                 fingerprint_sha256: upstream.scf_fingerprint_sha256.clone(),
+                producer_fingerprint_sha256: upstream.producer_fingerprint_sha256.clone(),
                 density_sha256: upstream.density_sha256.clone(),
                 cache_path: upstream
                     .cache_path
@@ -1698,6 +2129,8 @@ fn prepare_workflow(
     let mut seen_outputs = BTreeSet::new();
     let mut unique_scf_ids = BTreeSet::new();
     let mut sample_ids = Vec::new();
+    let producer = current_producer_identity()?;
+    let producer_fp = producer.fingerprint_sha256()?;
 
     for (sample_opt, sample_toml) in sample_runs {
         let sample_id = sample_opt.as_ref().map(|s| s.id.clone());
@@ -1706,7 +2139,8 @@ fn prepare_workflow(
         }
         let sample_config = parse_effective_config(&sample_toml, input_path)?;
         check_supported_workflow_physics(&sample_config)?;
-        let (scf_id, scf_fp) = compute_scf_fingerprint(&sample_config, input_path)?;
+        let (scf_id, scf_fp) =
+            compute_scf_fingerprint_with_producer(&sample_config, input_path, &producer)?;
         unique_scf_ids.insert(scf_id.clone());
 
         for st in &ordered_stages {
@@ -1725,6 +2159,7 @@ fn prepare_workflow(
                 config: &effective_config,
                 cell: &cell,
                 scf_fingerprint_sha256: &scf_fp,
+                producer: &producer,
             };
             let resolved_params = adapter.validate_stage(&val_ctx)?;
 
@@ -1790,6 +2225,7 @@ fn prepare_workflow(
     let plan_canonical = json!({
         "schema_version": WORKFLOW_PLAN_SCHEMA_VERSION,
         "kind": "baandi_workflow_plan_v1",
+        "producer_fingerprint_sha256": producer_fp,
         "cache_mode": wf.cache,
         "unique_scf_ids": unique_scf_ids.iter().collect::<Vec<_>>(),
         "sample_ids": sample_ids,
@@ -1803,6 +2239,8 @@ fn prepare_workflow(
         kind: "baandi_workflow_plan_v1".to_owned(),
         plan_id,
         plan_sha256,
+        producer,
+        producer_fingerprint_sha256: producer_fp,
         cache_mode: wf.cache,
         cache_dir_rel,
         output_dir_display: output_dir.display().to_string(),
@@ -1850,6 +2288,8 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
             kind: "baandi_workflow_result_v1".to_owned(),
             plan_id: prepared.plan.plan_id,
             plan_sha256: prepared.plan.plan_sha256,
+            producer: prepared.plan.producer,
+            producer_fingerprint_sha256: prepared.plan.producer_fingerprint_sha256,
             cache_mode: prepared.plan.cache_mode,
             cache_dir: prepared.cache_dir.display().to_string(),
             output_dir: prepared.output_dir.display().to_string(),
@@ -1860,6 +2300,21 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
             stages: Vec::new(),
             converged: true,
         });
+    }
+
+    if prepared.plan.cache_mode == WorkflowCacheMode::Reuse {
+        prepared
+            .plan
+            .producer
+            .validate_for_persistent_cache()
+            .map_err(|e| {
+                err(
+                    5,
+                    format!(
+                        "workflow persistent cache requires qualified build provenance: {e}; build from a git checkout or set workflow.cache = \"off\""
+                    ),
+                )
+            })?;
     }
 
     fs::create_dir_all(&prepared.output_dir)?;
@@ -1894,6 +2349,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                         artifact_id: existing.scf_id.clone(),
                         artifact_kind: SCF_ARTIFACT_KIND.to_owned(),
                         fingerprint_sha256: existing.scf_fingerprint_sha256.clone(),
+                        producer_fingerprint_sha256: existing.producer_fingerprint_sha256.clone(),
                         density_sha256: existing.density_sha256.clone(),
                         cache_path: existing
                             .cache_path
@@ -1904,10 +2360,11 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                 continue;
             }
             if prepared.plan.cache_mode == WorkflowCacheMode::Reuse
-                && let Some(cached) = load_verified_scf_cache(
+                && let Some(cached) = load_verified_scf_cache_for_producer(
                     &prepared.cache_dir,
                     &stage_plan.scf_id,
                     &stage_plan.scf_fingerprint_sha256,
+                    &prepared.plan.producer,
                 )?
             {
                 scf_reused_from_cache_count += 1;
@@ -1926,6 +2383,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                         artifact_id: cached.scf_id.clone(),
                         artifact_kind: SCF_ARTIFACT_KIND.to_owned(),
                         fingerprint_sha256: cached.scf_fingerprint_sha256.clone(),
+                        producer_fingerprint_sha256: cached.producer_fingerprint_sha256.clone(),
                         density_sha256: cached.density_sha256.clone(),
                         cache_path: cached.cache_path.as_ref().map(|p| p.display().to_string()),
                     }),
@@ -1943,13 +2401,18 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                 effective_config,
                 output_dir: &stage_out,
                 stage_plan: &stage_plan,
+                producer: &prepared.plan.producer,
             };
             let (mut outcome, certified_opt) = adapter.execute_stage(exec_ctx, None)?;
             let mut certified = certified_opt
                 .ok_or_else(|| err(5, "SCF stage adapter returned no certified SCF artifact"))?;
             scf_executions_count += 1;
             if prepared.plan.cache_mode == WorkflowCacheMode::Reuse {
-                let path = store_verified_scf_cache(&prepared.cache_dir, &certified)?;
+                let path = store_verified_scf_cache_for_producer(
+                    &prepared.cache_dir,
+                    &certified,
+                    &prepared.plan.producer,
+                )?;
                 certified.cache_path = Some(path.clone());
                 if let Some(art) = &mut outcome.artifact {
                     art.cache_path = Some(path.display().to_string());
@@ -1986,6 +2449,7 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
                 effective_config,
                 output_dir: &stage_out,
                 stage_plan: &stage_plan,
+                producer: &prepared.plan.producer,
             };
             let (outcome, _) = adapter.execute_stage(exec_ctx, upstream)?;
             outcomes.push(outcome);
@@ -1997,6 +2461,8 @@ pub fn execute(input_path: &Path, cli: &CliWorkflowOptions) -> Result<WorkflowRe
         kind: "baandi_workflow_result_v1".to_owned(),
         plan_id: prepared.plan.plan_id,
         plan_sha256: prepared.plan.plan_sha256,
+        producer: prepared.plan.producer,
+        producer_fingerprint_sha256: prepared.plan.producer_fingerprint_sha256,
         cache_mode: prepared.plan.cache_mode,
         cache_dir: prepared.cache_dir.display().to_string(),
         output_dir: prepared.output_dir.display().to_string(),
@@ -2040,6 +2506,18 @@ fn print_plan_text(plan: &NormalizedWorkflowPlan) {
         plan.cache_mode.name(),
         plan.cache_dir_rel
     );
+    let short_commit: String = plan.producer.git_commit.chars().take(12).collect();
+    let short_exe: String = plan.producer.executable_sha256.chars().take(12).collect();
+    println!(
+        "Producer: {} {} (commit {}, state {}, backend {}, features [{}], exe {})",
+        plan.producer.package_name,
+        plan.producer.package_version,
+        short_commit,
+        plan.producer.source_tree_state.name(),
+        plan.producer.backend,
+        plan.producer.features.join(","),
+        short_exe
+    );
     println!(
         "Unique SCF states: {} ({})",
         plan.unique_scf_ids.len(),
@@ -2058,5 +2536,247 @@ fn print_plan_text(plan: &NormalizedWorkflowPlan) {
             st.scf_id,
             st.output_rel
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static TEST_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-wf-unit-{tag}-{}-{}",
+            std::process::id(),
+            TEST_SEQ.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn sample_producer(
+        commit_char: char,
+        state: SourceTreeState,
+        features: &[&str],
+        exe_char: char,
+    ) -> ProducerIdentity {
+        ProducerIdentity {
+            producer_schema_version: PRODUCER_IDENTITY_SCHEMA_VERSION,
+            package_name: "dft-cli".to_owned(),
+            package_version: "0.1.0".to_owned(),
+            git_commit: std::iter::repeat_n(commit_char, 40).collect(),
+            source_tree_state: state,
+            features: features.iter().map(|s| (*s).to_owned()).collect(),
+            backend: "faer".to_owned(),
+            target: "x86_64-unknown-linux-gnu".to_owned(),
+            profile: "debug".to_owned(),
+            rustc_version: "rustc 1.91.0 (test)".to_owned(),
+            executable_sha256: std::iter::repeat_n(exe_char, 64).collect(),
+        }
+    }
+
+    fn make_certified(scf_id: &str, scf_fp: &str, producer: &ProducerIdentity) -> CertifiedScf {
+        let arr = Array3::from_shape_vec([2, 2, 2], vec![0.125; 8]).unwrap();
+        let raw = density_to_bytes(std::slice::from_ref(&arr));
+        CertifiedScf {
+            scf_id: scf_id.to_owned(),
+            scf_fingerprint_sha256: scf_fp.to_owned(),
+            producer: producer.clone(),
+            producer_fingerprint_sha256: producer.fingerprint_sha256().unwrap(),
+            density_sha256: sha256(&raw),
+            grid_dims: [2, 2, 2],
+            scf: Scf {
+                density: vec![arr],
+                occupied: vec![1],
+                energy: -1.2345,
+                iterations: 5,
+                path: json!({"verified": true, "mode": "fixed_point"}),
+            },
+            cache_path: None,
+        }
+    }
+
+    #[test]
+    fn producer_identity_clean_dirty_feature_and_binary_hash_isolation() {
+        let clean_a = sample_producer('a', SourceTreeState::Clean, &[], '1');
+        let clean_b = sample_producer('b', SourceTreeState::Clean, &[], '1');
+        let dirty_a = sample_producer('a', SourceTreeState::Dirty, &[], '2');
+        let feat_a = sample_producer('a', SourceTreeState::Clean, &["dgemm-timers"], '3');
+        let exe_diff = sample_producer('a', SourceTreeState::Clean, &[], '4');
+        let mut backend_diff = clean_a.clone();
+        backend_diff.backend = "mkl".to_owned();
+        let mut rustc_diff = clean_a.clone();
+        rustc_diff.rustc_version = "rustc 1.92.0 (test)".to_owned();
+
+        assert!(validate_same_producer(&clean_a, &clean_a).is_ok());
+        assert!(validate_same_producer(&dirty_a, &dirty_a).is_ok());
+        assert!(validate_same_producer(&feat_a, &feat_a).is_ok());
+
+        let fp_clean_a = clean_a.fingerprint_sha256().unwrap();
+        for (label, other, needle) in [
+            ("commit", &clean_b, "git_commit"),
+            ("dirty", &dirty_a, "source_tree_state"),
+            ("feature", &feat_a, "features"),
+            ("executable", &exe_diff, "executable_sha256"),
+            ("backend", &backend_diff, "backend"),
+            ("rustc", &rustc_diff, "rustc_version"),
+        ] {
+            assert_ne!(
+                fp_clean_a,
+                other.fingerprint_sha256().unwrap(),
+                "{label} change must alter producer_fingerprint_sha256 even with same semver"
+            );
+            let err = validate_same_producer(&clean_a, other).unwrap_err();
+            assert!(
+                err.contains(needle),
+                "{label} mismatch error missing {needle:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn producer_identity_rejects_unknown_and_malformed_provenance() {
+        let base = sample_producer('a', SourceTreeState::Clean, &["mkl", "mpi"], '1');
+        assert!(base.validate_for_persistent_cache().is_ok());
+
+        let mut bad_commit = base.clone();
+        bad_commit.git_commit = "unknown".to_owned();
+        assert!(bad_commit.validate_for_persistent_cache().is_err());
+
+        let mut upper_commit = base.clone();
+        upper_commit.git_commit = "A".repeat(40);
+        assert!(upper_commit.validate_for_persistent_cache().is_err());
+
+        let mut unknown_state = base.clone();
+        unknown_state.source_tree_state = SourceTreeState::Unknown;
+        assert!(unknown_state.validate_for_persistent_cache().is_err());
+
+        let mut bad_exe = base.clone();
+        bad_exe.executable_sha256 = "unknown".to_owned();
+        assert!(bad_exe.validate_for_persistent_cache().is_err());
+
+        let mut unsorted_feats = base.clone();
+        unsorted_feats.features = vec!["mpi".to_owned(), "mkl".to_owned()];
+        assert!(unsorted_feats.validate_for_persistent_cache().is_err());
+
+        let mut dup_feats = base.clone();
+        dup_feats.features = vec!["mkl".to_owned(), "mkl".to_owned()];
+        assert!(dup_feats.validate_for_persistent_cache().is_err());
+
+        let mut bad_backend = base.clone();
+        bad_backend.backend = "unknown".to_owned();
+        assert!(bad_backend.validate_for_persistent_cache().is_err());
+
+        let mut bad_schema = base.clone();
+        bad_schema.producer_schema_version = 99;
+        assert!(bad_schema.validate_for_persistent_cache().is_err());
+    }
+
+    #[test]
+    fn cache_roundtrip_and_fail_closed_old_unknown_tampered_and_cross_build() {
+        let dir = temp_dir("cache-producer");
+        let clean_a = sample_producer('a', SourceTreeState::Clean, &[], '1');
+        let dirty_a = sample_producer('a', SourceTreeState::Dirty, &[], '2');
+        let feat_b = sample_producer('a', SourceTreeState::Clean, &["dgemm-timers"], '3');
+        let unknown_bin = sample_producer('a', SourceTreeState::Unknown, &[], '4');
+
+        let scf_id = "scf_0123456789abcdef";
+        let scf_fp = "0123456789abcdef".repeat(4);
+        let cert_clean = make_certified(scf_id, &scf_fp, &clean_a);
+
+        // 1. Clean producer stores and reloads its own cache entry
+        store_verified_scf_cache_for_producer(&dir, &cert_clean, &clean_a).unwrap();
+        let loaded = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &clean_a)
+            .unwrap()
+            .expect("same clean producer must hit cache");
+        assert_eq!(loaded.producer, clean_a);
+
+        // 2. Dirty or feature-different producer cannot load clean producer's slot
+        let e_dirty = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &dirty_a)
+            .err()
+            .expect("dirty producer must not reuse clean entry");
+        assert_eq!(e_dirty.code, 5);
+        assert!(e_dirty.cause.to_string().contains("source_tree_state"));
+
+        let e_feat = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &feat_b)
+            .err()
+            .expect("feature-different producer must not reuse default entry");
+        assert_eq!(e_feat.code, 5);
+        assert!(e_feat.cause.to_string().contains("features"));
+
+        // 3. Unknown-provenance running binary cannot load or store persistent cache
+        let e_unk_load = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &unknown_bin)
+            .err()
+            .expect("unknown binary must fail closed on cache load");
+        assert_eq!(e_unk_load.code, 5);
+        let cert_unk = make_certified("scf_fedcba9876543210", &"f".repeat(64), &unknown_bin);
+        let e_unk_store = store_verified_scf_cache_for_producer(&dir, &cert_unk, &unknown_bin)
+            .expect_err("unknown binary must fail closed on cache store");
+        assert_eq!(e_unk_store.code, 5);
+
+        // 4. Dirty producer can reuse its OWN exact binary slot, isolated from clean
+        let dirty_id = "scf_dddddddddddddddd";
+        let dirty_fp = "d".repeat(64);
+        let cert_dirty = make_certified(dirty_id, &dirty_fp, &dirty_a);
+        store_verified_scf_cache_for_producer(&dir, &cert_dirty, &dirty_a).unwrap();
+        assert!(
+            load_verified_scf_cache_for_producer(&dir, dirty_id, &dirty_fp, &dirty_a)
+                .unwrap()
+                .is_some()
+        );
+        let e_clean_on_dirty =
+            load_verified_scf_cache_for_producer(&dir, dirty_id, &dirty_fp, &clean_a)
+                .err()
+                .expect("clean binary must reject dirty cache entry");
+        assert_eq!(e_clean_on_dirty.code, 5);
+
+        // 5. Legacy v1 code_version-only manifest is rejected with actionable diagnostic
+        let meta_path = dir.join(scf_id).join("scf_state.json");
+        let orig_meta = fs::read_to_string(&meta_path).unwrap();
+        let legacy_v1 = json!({
+            "schema_version": 1,
+            "kind": LEGACY_SCF_ARTIFACT_KIND_V1,
+            "scf_id": scf_id,
+            "scf_fingerprint_sha256": scf_fp,
+            "code_version": "0.1.0",
+            "grid_dims": [2, 2, 2],
+            "channels": 1,
+            "occupied": [1],
+            "energy_hartree": -1.2345,
+            "iterations": 5,
+            "certified": true,
+            "scf_path": {"verified": true},
+            "density_sha256": cert_clean.density_sha256,
+            "density_byte_len": 64
+        });
+        fs::write(&meta_path, serde_json::to_vec_pretty(&legacy_v1).unwrap()).unwrap();
+        let e_legacy = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &clean_a)
+            .err()
+            .expect("legacy v1 manifest must fail closed");
+        assert_eq!(e_legacy.code, 5);
+        assert!(e_legacy.cause.to_string().contains("code_version-only"));
+
+        // 6. Tampered producer field (without updating fingerprint) -> exit 5
+        let tampered_text = orig_meta.replace(&"a".repeat(40), &"c".repeat(40));
+        fs::write(&meta_path, &tampered_text).unwrap();
+        let e_tamper = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &clean_a)
+            .err()
+            .expect("tampered producer must fail closed");
+        assert_eq!(e_tamper.code, 5);
+        assert!(e_tamper.cause.to_string().contains("tampered"));
+
+        // 7. Unknown extra field inside producer (deny_unknown_fields) -> exit 5
+        let mut extra_val: Value = serde_json::from_str(&orig_meta).unwrap();
+        extra_val["producer"]["unexpected_key"] = json!("boom");
+        fs::write(&meta_path, serde_json::to_vec_pretty(&extra_val).unwrap()).unwrap();
+        let e_extra = load_verified_scf_cache_for_producer(&dir, scf_id, &scf_fp, &clean_a)
+            .err()
+            .expect("unknown field in producer must fail closed");
+        assert_eq!(e_extra.code, 5);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

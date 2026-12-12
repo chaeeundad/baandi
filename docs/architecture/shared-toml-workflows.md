@@ -39,13 +39,13 @@ Both `[task] type = "workflow"` + `[workflow]` in TOML and `baandi workflow INPU
 
 ### 2.2 Deterministic IDs, Immutable Certified SCF Cache, and Distinct Outputs
 
-- **SCF Physics Fingerprint (`scf_id = "scf_<sha256[..16]>"`)**: SHA-256 of canonical JSON containing IEEE-754 `u64` bit patterns of the lattice, atoms, sorted UPF SHA-256 + functional, `ecutwfc_ha`, `ecutrho_ha`, `fft_grid`, resolved SCF k-points & weights, `[symmetry]`, `[xc]`, `[compat]`, `[pseudo]`, `[scf]` thresholds/mixing/profile, driver, backend (`mkl`/`faer`), and crate version. Post-SCF tables (`[bands]`, `[dos]`, `[output]`, `[workflow]`), `system.name`, timestamps, and hostnames are excluded.
-  - Identical SCF physics across stages (`bands` + `dos`) or across post-SCF named samples (`dos_sigma_ev`) yield the **same `scf_id`** and execute SCF **once**.
-  - Differing `ecutwfc_ry`, `kgrid`/k-SCF, UPF bytes, structure, XC, or SCF tolerance produce a **distinct `scf_id`** and never reuse a mismatched cache entry.
+- **SCF Physics + Producer Fingerprint (`scf_id = "scf_<sha256[..16]>"`)**: SHA-256 of canonical JSON containing IEEE-754 `u64` bit patterns of the lattice, atoms, sorted UPF SHA-256 + functional, `ecutwfc_ha`, `ecutrho_ha`, `grid_override`, `smooth_grid_override`, resolved SCF k-points & weights, `[symmetry]`, `[xc]`, `[compat]`, `[pseudo]`, `[scf]` thresholds/mixing/profile/initial guesses, driver, and the full [`ProducerIdentity`](#24-strict-producer-identity-policy) (`producer` + `producer_fingerprint_sha256`, **not** `CARGO_PKG_VERSION` alone). Post-SCF tables (`[bands]`, `[dos]`, `[output]`, `[workflow]`), `system.name`, timestamps, and hostnames are excluded.
+  - Identical SCF physics and **identical compiled binary** across stages (`bands` + `dos`) or across post-SCF named samples (`dos_sigma_ev`) yield the **same `scf_id`** and execute SCF **once**.
+  - Differing `ecutwfc_ry`, `kgrid`/k-SCF, UPF bytes, structure, XC, SCF tolerance, or **different solver builds** (even with the same `CARGO_PKG_VERSION`) produce a **distinct `scf_id`** and never silently reuse a mismatched cache entry.
 - **Immutable Content-Addressed Cache (`<cache_dir>/<scf_id>/`, default `<output.directory>/.workflow-cache`)**:
-  - Commits `density.bin` first, then `scf_state.json` (`kind = "baandi_workflow_scf_state_v1"`, `certified = true`) via atomic temp + `fsync` + `rename`. Refuses symlinks, hard links, and conflicting overwrites.
-  - On reuse (`workflow.cache = "reuse"`), verifies non-symlink regular files, strict JSON schema, `scf_id`, `scf_fingerprint_sha256`, `certified == true`, exact `density.bin` byte length, finiteness of all values, and `sha256(density.bin) == density_sha256`. Any corruption or mismatch **fails closed** (exit 5); corrupted entries are never silently ignored or recomputed over.
-  - `workflow.cache = "off"` still deduplicates identical `scf_id` states in memory within one run without reading or writing `cache_dir`.
+  - Commits `density.bin` first, then `scf_state.json` (`schema_version = 2`, `kind = "baandi_workflow_scf_state_v2"`, `producer`, `producer_fingerprint_sha256`, `certified = true`) via atomic temp + `fsync` + `rename`. Refuses symlinks, hard links, and conflicting overwrites.
+  - On reuse (`workflow.cache = "reuse"`), checks schema version/kind **before** strict deserialization (so legacy `baandi_workflow_scf_state_v1` `code_version`-only manifests fail closed with an actionable upgrade diagnostic), then verifies non-symlink regular files, strict JSON schema (`deny_unknown_fields`), `producer_fingerprint_sha256`, exact same-build `ProducerIdentity` equality, `scf_id`, `scf_fingerprint_sha256`, `certified == true`, exact `density.bin` byte length, finiteness of all values, and `sha256(density.bin) == density_sha256`. Any corruption, legacy schema, unknown provenance, or producer mismatch **fails closed** (exit 5); entries are never silently ignored or recomputed over.
+  - `workflow.cache = "off"` still deduplicates identical `scf_id` states in memory within one run without reading or writing `cache_dir` (and remains usable on source-archive builds without `.git` metadata).
 - **Explicit Named Samples (No Implicit Cartesian Expansion)**:
   - Each `[[workflow.samples]]` entry executes once into `<output.directory>/samples/<sample.id>/stages/<stage.id>/` (or `samples/<sample.id>/<output_subdir>/`).
   - Supported typed overrides preserve exact top-level units: `ecutwfc_ry` (Ry), `kgrid`, `bands_nbands`, `bands_points_per_segment`, `dos_kgrid`, `dos_sigma_ev` (eV), `dos_spacing_ev` (eV), `dos_nbands`.
@@ -62,6 +62,28 @@ Workflow v1 is qualified **strictly** for single-rank, fixed-occupation, nonmagn
 - Fermi–Dirac smearing or grand-canonical fixed chemical potential
 - `[embedding]`, `[solvation]`, `[mixed_basis]`, and `strict_oracle` driver
 - Duplicate stage/sample IDs, missing/unknown/cyclic `depends_on`, stage-specific overrides on wrong stage kinds, path traversal in `output_subdir`, or overlapping `cache_dir`/stage outputs
+
+### 2.4 Strict Producer Identity Policy
+
+Same semver (`CARGO_PKG_VERSION`) can span different commits, dirty edits, compile-time Cargo features, numerical backends, or compiler builds. Persistent cross-run caching therefore never keys on `CARGO_PKG_VERSION` alone; instead every plan, result, and cached artifact embeds `dft_cli::workflow::ProducerIdentity` (`producer_schema_version = 1`):
+
+| Field | Source | Purpose |
+|---|---|---|
+| `package_name`, `package_version` | `CARGO_PKG_NAME`, `CARGO_PKG_VERSION` | Package & semver baseline |
+| `git_commit` | `build.rs` `DFT_GIT_COMMIT` (40 lowercase hex) | Exact source commit |
+| `source_tree_state` | `build.rs` `DFT_GIT_STATE` (`"clean"` \| `"dirty"` \| `"unknown"`) | Clean commit vs modified working tree vs detached archive |
+| `features` | `build.rs` `DFT_CARGO_FEATURES` (canonical sorted non-default features) | Compile-time feature isolation (`dgemm-timers`, `dftd3`, `mkl`, `mpi`, etc.) |
+| `backend` | `dft_numerics::MKL_BACKEND` (`"mkl"` \| `"faer"`) | Dense linear-algebra backend |
+| `target`, `profile`, `rustc_version` | `build.rs` `TARGET`, `PROFILE`, `DFT_RUSTC_VERSION` | Target triple, build profile, toolchain |
+| `executable_sha256` | Live streaming SHA-256 of `std::env::current_exe()` (no sidecar trust) | Strict **same-build** binary binding |
+
+**Clean commit, dirty tree, feature, and unknown-provenance rules:**
+
+1. **Same-build reuse**: A cached artifact at `<cache_dir>/<scf_id>/` is reusable **only** when every field of `manifest.producer` matches the running binary (`validate_same_producer`) and `producer_fingerprint_sha256` matches `producer.fingerprint_sha256()`. Two distinct builds running identical TOML + UPF against the same `--cache-dir` compute distinct `scf_id`s and never silently reuse each other's SCF.
+2. **Clean commit (`source_tree_state = "clean"`)**: Qualified for same-build cross-run cache reuse. Never loads artifacts produced by a dirty build, a different commit, or a different Cargo feature set.
+3. **Dirty working tree (`source_tree_state = "dirty"`)**: Strictly isolated by both `source_tree_state = "dirty"` and `executable_sha256`. A dirty binary may reuse only its **own exact compiled executable** (marked `"source_tree_state": "dirty"` in manifests), and can neither reuse a clean build's artifact nor be reused by a clean build or a subsequent dirty rebuild.
+4. **Unknown provenance (`git_commit = "unknown"` or `source_tree_state = "unknown"`)**: Rejected **fail-closed** (exit 5) for persistent cross-run cache (`workflow.cache = "reuse"`), both when reading/writing on disk and before SCF execution. Builds outside git remain usable for zero-compute `validate` / `--plan-only` and in-memory sharing (`workflow.cache = "off"`).
+5. **Legacy v1 / tampered artifacts**: Legacy `baandi_workflow_scf_state_v1` (`code_version`-only without `producer`), unknown fields (`deny_unknown_fields`), or tampered `producer` / `producer_fingerprint_sha256` values fail closed (exit 5).
 
 ---
 
@@ -98,4 +120,5 @@ To prevent concurrent conflicts in `main.rs`, `schema.rs`, and `workflow.rs`:
   - Declaring its required upstream artifact kind (`UpstreamArtifactKind`, extensible enum for e.g. `SubspaceHr` / `WannierHr` when R4 artifacts are standardized)
   - Validating NEGF-specific options fail-closed inside `WorkflowStageAdapter::validate_stage` and returning canonical stage parameters for `stage_fingerprint_sha256`
   - Executing into `StageExecutionContext::output_dir` without modifying shared cache or dispatcher code
+  - **Producer Identity Compatibility (shared policy for `%4`)**: Downstream adapters receive `&ProducerIdentity` on both `StageValidationContext::producer` and `StageExecutionContext::producer`, and `StageArtifactRef::producer_fingerprint_sha256` on every upstream artifact. Any persistent cache or handoff manifest authored by `%4` (e.g. Subspace/Wannier/NEGF artifacts) **must** stamp the shared `dft_cli::workflow::ProducerIdentity` + `producer_fingerprint_sha256` and gate cross-run reuse through `dft_cli::workflow::validate_same_producer` (never `CARGO_PKG_VERSION` alone), preserving the same clean/dirty/feature/unknown fail-closed policy across all workflow stages.
   - Registering its adapter into `StageRegistry` at integration time (one explicit registration line + enum variant addition, coordinated after both branches pass independent CI)

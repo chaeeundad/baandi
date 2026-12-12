@@ -229,8 +229,13 @@ Outputs are written distinctly under `<output_dir>/workflow_plan.json`,
 `<output_dir>/workflow_result.json` (`results.json`), and
 `stages/<stage_id>/` (or `samples/<sample_id>/stages/<stage_id>/`). Certified
 SCF artifacts live immutably under `<cache_dir>/<scf_id>/` (default
-`<output_dir>/.workflow-cache`) and are SHA-256 and fingerprint verified on
-every reuse; corrupted or tampered cache entries fail closed (exit 5).
+`<output_dir>/.workflow-cache`) using schema `baandi_workflow_scf_state_v2`.
+Cross-run reuse requires the **exact same build** (`ProducerIdentity`: git
+commit, clean/dirty state, enabled Cargo features, backend, target, profile,
+rustc version, and live executable SHA-256) plus SHA-256 and fingerprint
+verification; legacy `v1` (`code_version`-only), unknown-provenance, corrupted,
+or tampered cache entries fail closed (exit 5). Use `--cache off` for
+in-memory sharing on builds without git metadata.
 
 Workflow v1 scope (strict fail-closed): single-rank, fixed-occupation,
 nonmagnetic, pure plane-wave reference SCF → `bands` and `dos`. Multi-rank MPI,

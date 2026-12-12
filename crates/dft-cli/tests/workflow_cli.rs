@@ -4,7 +4,8 @@
 #[allow(dead_code)]
 mod common;
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -746,4 +747,238 @@ fn workflow_cache_corruption_and_unsupported_combinations_fail_closed() {
         "differing explicit k-paths with same vertex count must not collide"
     );
     assert_ne!(pa["plan_id"], pb["plan_id"]);
+}
+
+/// 5. Producer identity enforcement: stamps strict build identity (not semver alone),
+///    requires same-build reuse, and fails closed (exit 5) on legacy v1 code_version-only,
+///    unknown, or tampered producer manifests (even when producer_fingerprint_sha256 is recomputed).
+#[test]
+fn workflow_producer_identity_rejects_legacy_unknown_and_tampered_manifests() {
+    let ws = Workspace::new("producer");
+    let base = ws.base_toml();
+    let wf_toml = format!(
+        "{base}\
+         [task]\n\
+         type = 'workflow'\n\
+         [output]\n\
+         directory = 'out_prod'\n\
+         [workflow]\n\
+         cache = 'reuse'\n\
+         [[workflow.stages]]\n\
+         id = 'scf'\n\
+         kind = 'scf'\n\
+         [[workflow.stages]]\n\
+         id = 'dos'\n\
+         kind = 'dos'\n\
+         depends_on = 'scf'\n"
+    );
+    fs::write(ws.0.join("wf.toml"), &wf_toml).unwrap();
+
+    // 1. Run clean workflow and inspect stamped producer identity
+    let run1 = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&run1, 0, "initial workflow run");
+
+    let exe_bytes = fs::read(env!("CARGO_BIN_EXE_baandi")).unwrap();
+    let expected_exe_sha = format!("{:x}", Sha256::digest(&exe_bytes));
+
+    let res1 = read_json(&ws.0.join("out_prod/workflow_result.json"));
+    let plan1 = read_json(&ws.0.join("out_prod/workflow_plan.json"));
+    let scf_id = res1["unique_scf_ids"][0].as_str().unwrap().to_owned();
+    let cache_meta_path =
+        ws.0.join("out_prod/.workflow-cache")
+            .join(&scf_id)
+            .join("scf_state.json");
+    let meta1 = read_json(&cache_meta_path);
+
+    assert_eq!(meta1["schema_version"], 2);
+    assert_eq!(meta1["kind"], "baandi_workflow_scf_state_v2");
+    assert_eq!(meta1["producer"], res1["producer"]);
+    assert_eq!(meta1["producer"], plan1["producer"]);
+    assert_eq!(
+        meta1["producer"]["executable_sha256"].as_str().unwrap(),
+        expected_exe_sha
+    );
+    let commit = meta1["producer"]["git_commit"].as_str().unwrap();
+    assert_eq!(commit.len(), 40);
+    assert!(
+        matches!(
+            meta1["producer"]["source_tree_state"].as_str().unwrap(),
+            "clean" | "dirty"
+        ),
+        "cache-eligible build must record clean or dirty git state"
+    );
+
+    // 2. Same binary reuses its own cached SCF cleanly
+    let run_reuse = ws
+        .baandi()
+        .args([
+            "workflow",
+            "wf.toml",
+            "--output-dir",
+            "out_reuse",
+            "--cache-dir",
+            "out_prod/.workflow-cache",
+            "--no-progress",
+        ])
+        .output()
+        .unwrap();
+    assert_code(&run_reuse, 0, "same-build reuse");
+    let res_reuse = read_json(&ws.0.join("out_reuse/workflow_result.json"));
+    assert_eq!(res_reuse["scf_executions_count"], 0);
+    assert_eq!(res_reuse["scf_reused_from_cache_count"], 1);
+
+    let orig_meta_bytes = fs::read(&cache_meta_path).unwrap();
+
+    // Helper: write mutated producer JSON with recomputed producer_fingerprint_sha256
+    let write_mutated_producer = |mutate: &dyn Fn(&mut dft_cli::workflow::ProducerIdentity)| {
+        let mut m: Value = serde_json::from_slice(&orig_meta_bytes).unwrap();
+        let mut prod: dft_cli::workflow::ProducerIdentity =
+            serde_json::from_value(m["producer"].clone()).unwrap();
+        mutate(&mut prod);
+        m["producer"] = serde_json::to_value(&prod).unwrap();
+        m["producer_fingerprint_sha256"] = json!(prod.fingerprint_sha256().unwrap());
+        fs::write(&cache_meta_path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    };
+
+    // 3. Reject legacy v1 code_version-only manifest fail-closed (exit 5)
+    let legacy_v1 = json!({
+        "schema_version": 1,
+        "kind": "baandi_workflow_scf_state_v1",
+        "scf_id": meta1["scf_id"],
+        "scf_fingerprint_sha256": meta1["scf_fingerprint_sha256"],
+        "code_version": env!("CARGO_PKG_VERSION"),
+        "grid_dims": meta1["grid_dims"],
+        "channels": meta1["channels"],
+        "occupied": meta1["occupied"],
+        "energy_hartree": meta1["energy_hartree"],
+        "iterations": meta1["iterations"],
+        "certified": true,
+        "scf_path": meta1["scf_path"],
+        "density_sha256": meta1["density_sha256"],
+        "density_byte_len": meta1["density_byte_len"],
+    });
+    fs::write(
+        &cache_meta_path,
+        serde_json::to_vec_pretty(&legacy_v1).unwrap(),
+    )
+    .unwrap();
+    let out_legacy = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_legacy, 5, "legacy v1 code_version-only manifest");
+    assert!(String::from_utf8_lossy(&out_legacy.stderr).contains("code_version-only"));
+
+    // 4. Reject tampered producer field without updating producer_fingerprint_sha256
+    let mut raw_tamper: Value = serde_json::from_slice(&orig_meta_bytes).unwrap();
+    raw_tamper["producer"]["git_commit"] = json!("0".repeat(40));
+    fs::write(
+        &cache_meta_path,
+        serde_json::to_vec_pretty(&raw_tamper).unwrap(),
+    )
+    .unwrap();
+    let out_raw_tamper = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_raw_tamper, 5, "tampered producer without rehash");
+    assert!(String::from_utf8_lossy(&out_raw_tamper.stderr).contains("tampered"));
+
+    // 5. Reject tampered executable_sha256 even with recomputed producer_fingerprint_sha256
+    write_mutated_producer(&|p| {
+        p.executable_sha256 = "f".repeat(64);
+    });
+    let out_exe = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_exe, 5, "mismatched executable_sha256");
+    assert!(String::from_utf8_lossy(&out_exe.stderr).contains("executable_sha256"));
+
+    // 6. Reject flipped clean/dirty state even with recomputed producer_fingerprint_sha256
+    write_mutated_producer(&|p| {
+        p.source_tree_state = match p.source_tree_state {
+            dft_cli::workflow::SourceTreeState::Clean => dft_cli::workflow::SourceTreeState::Dirty,
+            _ => dft_cli::workflow::SourceTreeState::Clean,
+        };
+    });
+    let out_state = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_state, 5, "flipped clean/dirty source_tree_state");
+    assert!(String::from_utf8_lossy(&out_state.stderr).contains("source_tree_state"));
+
+    // 7. Reject altered feature set even with recomputed producer_fingerprint_sha256
+    write_mutated_producer(&|p| {
+        if p.features.iter().any(|f| f == "dgemm-timers") {
+            p.features.retain(|f| f != "dgemm-timers");
+        } else {
+            p.features.push("dgemm-timers".to_owned());
+            p.features.sort();
+        }
+    });
+    let out_feat = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_feat, 5, "altered features");
+    assert!(String::from_utf8_lossy(&out_feat.stderr).contains("features"));
+
+    // 8. Reject unknown producer provenance even with recomputed producer_fingerprint_sha256
+    write_mutated_producer(&|p| {
+        p.git_commit = "unknown".to_owned();
+        p.source_tree_state = dft_cli::workflow::SourceTreeState::Unknown;
+    });
+    let out_unk = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_unk, 5, "unknown producer provenance");
+    assert!(String::from_utf8_lossy(&out_unk.stderr).contains("invalid/unknown"));
+
+    // 9. Reject extra unknown field inside producer (deny_unknown_fields)
+    let mut extra_field: Value = serde_json::from_slice(&orig_meta_bytes).unwrap();
+    extra_field["producer"]["spoofed"] = json!(true);
+    fs::write(
+        &cache_meta_path,
+        serde_json::to_vec_pretty(&extra_field).unwrap(),
+    )
+    .unwrap();
+    let out_extra = ws
+        .baandi()
+        .args(["wf.toml", "--no-progress"])
+        .output()
+        .unwrap();
+    assert_code(&out_extra, 5, "extra unknown field inside producer");
+
+    // 10. Restore original manifest -> same-build reuse succeeds again
+    fs::write(&cache_meta_path, &orig_meta_bytes).unwrap();
+    let out_ok = ws
+        .baandi()
+        .args([
+            "workflow",
+            "wf.toml",
+            "--output-dir",
+            "out_reuse_restored",
+            "--cache-dir",
+            "out_prod/.workflow-cache",
+            "--no-progress",
+        ])
+        .output()
+        .unwrap();
+    assert_code(&out_ok, 0, "restored original manifest same-build reuse");
+    let res_ok = read_json(&ws.0.join("out_reuse_restored/workflow_result.json"));
+    assert_eq!(res_ok["scf_executions_count"], 0);
+    assert_eq!(res_ok["scf_reused_from_cache_count"], 1);
 }

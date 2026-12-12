@@ -1920,9 +1920,11 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
 - Every `U_eff = 0`: no operator, no mixer block, no energy change
   (bit-identical to the run without `[hubbard]`); the occupation matrices are
   still reported.
-- `[hubbard]` cannot be combined with `[mixed_basis]` in this slice. The CLI
-  and engine both reject the combination before SCF; neither operator is
-  silently dropped. This also applies to a zero-U Hubbard model.
+- The earlier pure-PW-only slice rejected `[hubbard]` with `[mixed_basis]`.
+  The later #174 slice supports nonmagnetic NC Fermi–Dirac PW+AO SCF with
+  Dudarev U. This does not open Hubbard checkpoints, derivatives or
+  bands/DOS/NSCF. See [agent capability scope](reference/agent-capabilities.md#electronic-scf)
+  before composing it with other options.
 - `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
   dataset): channel start densities `max((rho +- m)/2, 0)` with
   `m = sum_I mu_I rho_atom,I`, each scaled to `(N +- M)/2` (`M` the sector or
@@ -1981,6 +1983,9 @@ USPP/PAW species when the density cutoff (default `4 * ecutwfc_ry`) is below
 
 ### Ultrasoft SCF (USPP-S2c)
 
+The description below records the original S2c slice. For later PAW,
+derivative and symmetry support, use the
+[current augmented scope](reference/agent-capabilities.md#electronic-scf).
 An ultrasoft UPF v2 file (`pseudo_type="US"`, read by the augmented reader of
 USPP-S1) is accepted by `validate` and `run` in the S2 scope (ADR 0067,
 design `docs/roadmap/uspp-paw-design.md` section 9): spin-unpolarized,
@@ -1997,7 +2002,8 @@ spin and starting magnetization, forces, stress and relaxation (derivative
 ledger rows `uspp_overlap`, `uspp_augmentation`; stage S4), bands/DOS/NSCF,
 response/RPA/subspace/cRPA, DFT+U, solvation, embedding, mixed basis, D3
 dispersion, grand-canonical occupations, `REFSCF_RMM`, the strict reference
-path, and checkpoints/restart. PAW stays rejected until stage S3.
+path, and checkpoints/restart. This was the S2c rejection list, not the current
+all-stage limit.
 
 `results.json` gains an additive `uspp` object only for ultrasoft runs:
 `ecutwfc_ry`, `ecutrho_ry`, `smooth_grid`, `dense_grid`,

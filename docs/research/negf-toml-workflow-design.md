@@ -177,13 +177,16 @@ Every entry in `[[negf.runs]]` is an explicit, self-contained transport case (no
   - `package_version`: `env!("CARGO_PKG_VERSION")`
   - `git_commit`: 40-char lowercase hex (`env!("DFT_GIT_COMMIT")`)
   - `source_tree_state`: `"clean" | "dirty" | "unknown"` (`SourceTreeState`, from `env!("DFT_GIT_STATE")` emitted by `crates/dft-cli/build.rs`, tracking both tracked changes and untracked `.rs`/`Cargo.toml`/`Cargo.lock` under `crates/`)
-  - `features`: strictly sorted, deduplicated non-default Cargo features (`env!("DFT_CARGO_FEATURES")`)
+  - `features`: strictly sorted, deduplicated non-default Cargo features (`env!("DFT_CARGO_FEATURES")`), explicitly including transitive `dft_numerics::MKL_BACKEND` (`"mkl"`) and `dft_mpi::MPI_ENABLED` (`"mpi"`) to match merged `#244` (`8be2b3a9`) 1:1
   - `backend`: `"mkl" | "faer"` (`dft_numerics::MKL_BACKEND`)
   - `target`: `env!("DFT_TARGET")`
   - `profile`: `"debug" | "release"` (`env!("DFT_PROFILE")`)
   - `rustc_version`: `env!("DFT_RUSTC_VERSION")`
   - `executable_sha256`: **unconditional** 64-char lowercase hex streaming SHA-256 of `std::env::current_exe()` for **every** build (clean OR dirty — preventing two clean builds of the same commit with different flags, dependencies, or binaries from ever colliding!)
-- **Fail-closed `Unknown` provenance guard (`#244` §2.4):** If `source_tree_state == "unknown"`, `!is_lowercase_hex(git_commit, 40)`, or `!is_lowercase_hex(executable_sha256, 64)`, persistent cross-run caching fails closed in **both** `mode = "run"` and `mode = "reuse"` with zero DFT in `mode = "reuse"`.
+- **Fail-closed `Unknown` provenance & unverified dynamic external runtime gates (`#244` §2.4 & commit `8be2b3a9`):**
+  - If `source_tree_state == "unknown"`, `!is_lowercase_hex(git_commit, 40)`, or `!is_lowercase_hex(executable_sha256, 64)`, persistent cross-run caching fails closed **before lock or SCF** in **both** `mode = "run"` and `mode = "reuse"`.
+  - **Unverified external dynamic runtimes (`mkl` / `dgemm-timers` / `mpi`):** Cross-run persistent caching is supported **only** for the verified pure-Rust `faer` numerical runtime (`backend == "faer"`, no `mkl`, `dgemm-timers`, or `mpi`). Any build linking unverified dynamically loaded external numerical/communication runtimes (`backend == "mkl"`, or `features` containing `"mkl"`, `"dgemm-timers"`, or `"mpi"`) — as well as any pre-existing cache bundle or pointer stamped with those runtimes — **fails closed before lock or SCF** in **both** `mode = "run"` and `mode = "reuse"` with zero DFT calls (`unverified_external_runtimes()` / `persistent_cache_runtime_block_reason()`).
+  - **Honest dynamic-loader boundary:** `executable_sha256` certifies exact executable bytes for the pure-Rust `faer` binary, not full OS / `libc` / `ld.so` system-library hashing; dynamic external math/MPI libraries (`libmkl_*`, `libmpi*`) are excluded fail-closed rather than silently assumed identical across runs.
 - `symmetric_leads`: `bool`
 - For each component (`left`, `right`, `device`): raw DFT TOML SHA-256, canonical parsed DFT+`[subspace]` config SHA-256, and sorted `{ species, resolved_path, sha256 }` for **every referenced UPF pseudopotential file**.
 
@@ -200,15 +203,15 @@ Records top-level `cache_schema_version`, `cache_key`, `producer_identity`, `pro
 
 ### 3.4 Strict Verification & Zero Stale-Cache Fallback
 On **both** `mode = "run"` cache hits AND `mode = "reuse"` loads (whether resolved via `active.json` or an explicit `cache_key`):
-1. Verify `expected_producer` itself has valid persistent-cache provenance (`source_tree_state != "unknown"`, 40-hex `git_commit`, 64-hex `executable_sha256`).
+1. Verify `expected_producer` itself has valid persistent-cache provenance (`source_tree_state != "unknown"`, 40-hex `git_commit`, 64-hex `executable_sha256`) and carries **no** unverified external dynamic runtimes (`mkl`, `dgemm-timers`, `mpi`).
 2. Verify `cache_schema_version == "baandi_negf_cache_v2"` (rejecting legacy `v1` stamps fail-closed).
-3. Verify `bundle.producer_identity == expected_producer` and `bundle.producer_fingerprint_sha256 == expected_fingerprint` (and identically on `active.json` when resolved via `active.json`), reporting field-by-field mismatches fail-closed.
+3. Verify `bundle.producer_identity` (and `pointer.producer_identity` when using `active.json`) carries no unverified external dynamic runtimes (`mkl`/`dgemm-timers`/`mpi`), matches `expected_producer` field-by-field, and matches `producer_fingerprint_sha256`.
 4. Verify `bundle.json` SHA-256 against `active.json` (when using `active.json`), internal `bundle.cache_key == cache_key`, and recomputed `recompute_bundle_cache_key(&bundle) == cache_key`.
 5. Verify `certified_scf == true` on `left`, `right`, and `device`.
 6. Verify SHA-256 of every cached `*_hr.json` and `*_hr.dat` matches `bundle.json`.
 7. Verify every recorded source DFT TOML and every recorded UPF file still exists and matches its recorded SHA-256.
 
-Changing the producer build (different executable bytes `executable_sha256`, git commit, source-tree state, active feature/backend set, target, profile, or `rustc` version) or modifying any DFT TOML or UPF file causes `mode = "run"` to fork a **new** `cache_key` (fresh in-process DFT; leaving prior cache entries intact) and causes `mode = "reuse"` to **fail closed** with zero new DFT. Any `Unknown` provenance, legacy `v1` stamp, tampered `producer_fingerprint_sha256`, corrupted file, `certified_scf = false`, missing cache, or existing `<work_dir>/runs/<name>/` fails closed cleanly.
+Changing the producer build (different executable bytes `executable_sha256`, git commit, source-tree state, active feature/backend set, target, profile, or `rustc` version) or modifying any DFT TOML or UPF file causes `mode = "run"` to fork a **new** `cache_key` (fresh in-process DFT; leaving prior cache entries intact) and causes `mode = "reuse"` to **fail closed** with zero new DFT. Any unverified dynamic runtime (`mkl`/`dgemm-timers`/`mpi`), `Unknown` provenance, legacy `v1` stamp, tampered `producer_fingerprint_sha256`, corrupted/truncated file, `certified_scf = false`, missing cache, or existing `<work_dir>/runs/<name>/` fails closed cleanly with zero DFT in `mode = "reuse"`.
 
 ### 3.5 Exclusive Lock & Atomic Staging
 - `<work_dir>/.negf.lock` opened via `create_new(true)` (`O_CREAT | O_EXCL`) with RAII `Drop`.

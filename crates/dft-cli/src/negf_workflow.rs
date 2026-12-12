@@ -676,6 +676,14 @@ impl ProducerIdentity {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .collect();
+        // Reflect transitive / workspace-unified optional dynamic runtimes too
+        // (e.g. `--features dft-mpi/mpi` or `--features dft-numerics/mkl`).
+        if dft_numerics::MKL_BACKEND {
+            features.push("mkl".to_owned());
+        }
+        if dft_mpi::MPI_ENABLED {
+            features.push("mpi".to_owned());
+        }
         features.sort();
         features.dedup();
         Ok(Self {
@@ -704,9 +712,49 @@ impl ProducerIdentity {
         Ok(sha256(&bytes))
     }
 
-    /// Fail-closed validation that this producer identity carries complete, known,
-    /// non-tampered build provenance eligible for persistent cross-run caching.
-    pub fn validate_for_persistent_cache(&self) -> Result<(), WorkflowError> {
+    /// Relevant external dynamic numerical/parallel runtimes linked into this build
+    /// whose loaded shared-library bytes are not verified by `executable_sha256`.
+    ///
+    /// - `"mkl"`: dynamic Intel MKL (`libmkl_*`, linked by features `mkl` or
+    ///   `dgemm-timers` via `dft-mkl/build.rs`).
+    /// - `"mpi"`: dynamic Open MPI (`libmpi`, linked by feature `mpi` via `dft-mpi/build.rs`).
+    ///
+    /// Minimal conservative gate matching merged PR `#244` (`8be2b3a9`); does not
+    /// claim to fingerprint the entire OS/libc/libm/dynamic-loader graph.
+    pub fn unverified_external_runtimes(&self) -> Vec<&'static str> {
+        let mut runtimes = Vec::new();
+        if self.backend == "mkl"
+            || self
+                .features
+                .iter()
+                .any(|f| f == "mkl" || f == "dgemm-timers")
+        {
+            runtimes.push("mkl");
+        }
+        if self.features.iter().any(|f| f == "mpi") {
+            runtimes.push("mpi");
+        }
+        runtimes
+    }
+
+    /// Explicit diagnostic explaining why cross-invocation persistent caching is
+    /// disabled for this producer, or `None` when using only the verified pure-Rust
+    /// `faer` numerical path (no dynamically linked `mkl` or `mpi` runtime).
+    pub fn persistent_cache_runtime_block_reason(&self) -> Option<String> {
+        let runtimes = self.unverified_external_runtimes();
+        if runtimes.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "cross-invocation persistent NEGF cache is disabled because this build links unverified external dynamic numerical/parallel runtime(s) [{}]; persistent caching requires the verified pure-Rust faer runtime",
+                runtimes.join(", ")
+            ))
+        }
+    }
+
+    /// Validate static build-provenance fields (commit, tree state, features, backend,
+    /// target, profile, rustc, executable SHA-256) independently of the external-runtime gate.
+    pub fn validate_provenance_fields(&self) -> Result<(), WorkflowError> {
         if self.producer_schema_version != PRODUCER_IDENTITY_SCHEMA_VERSION {
             return Err(WorkflowError::Cache(format!(
                 "unsupported producer_schema_version {} (expected {})",
@@ -779,6 +827,17 @@ impl ProducerIdentity {
                 "unknown or invalid executable_sha256 {:?} (expected 64 lowercase hex characters)",
                 self.executable_sha256
             )));
+        }
+        Ok(())
+    }
+
+    /// Fail-closed validation that this producer identity carries complete, known,
+    /// non-tampered build provenance AND no unverified external dynamic numerical/parallel
+    /// runtime, making it eligible for persistent cross-run caching.
+    pub fn validate_for_persistent_cache(&self) -> Result<(), WorkflowError> {
+        self.validate_provenance_fields()?;
+        if let Some(reason) = self.persistent_cache_runtime_block_reason() {
+            return Err(WorkflowError::Cache(reason));
         }
         Ok(())
     }

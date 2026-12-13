@@ -705,7 +705,8 @@ fn stage2_cli_fail_closed_rejection_matrix_and_no_spectrum_on_fail() {
     let wd = WorkDir::new("rejections");
     let hub = hubbard_toml("ortho-atomic", 0.20);
 
-    let cases: Vec<(&str, &str, String, Vec<(&str, &str)>, &str)> = vec![
+    type RejectCase<'a> = (&'a str, &'a str, String, Vec<(&'a str, &'a str)>, &'a str);
+    let cases: Vec<RejectCase<'_>> = vec![
         // R-02: scf.verify = "off"
         (
             "r02_verify_off",

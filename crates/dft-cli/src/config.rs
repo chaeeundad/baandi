@@ -2894,11 +2894,6 @@ impl Config {
                 "hubbard: compat.mode = \"reference\" is unsupported with [hubbard]".into(),
             );
         }
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
-            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
-            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
-            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
-        }
         for (present, key) in [
             (self.relax.is_some(), "relax"),
             (self.phonon.is_some(), "phonon"),
@@ -2914,6 +2909,11 @@ impl Config {
                     "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U response/subspace, no forces)"
                 ));
             }
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
+            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
+            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
         }
         let task = self
             .task

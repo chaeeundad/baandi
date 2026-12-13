@@ -1,4 +1,6 @@
-# RPA and cRPA: design and validation plan (R1-R3 implemented and validated; R4 next)
+# RPA and cRPA: design and validation plan
+
+R4 includes [SrVO3 workflow comparisons](../../tests/reference/response/crpa/dev08-2026-12-01/). For merged scope and open qualification work see the [current roadmap](README.md). The dated baseline below records the original plan.
 
 Progress 2026-11-28: R1, R2 and R3 are implemented and validated against
 real oracle runs on dev08 (status lines under each ticket in section 4;

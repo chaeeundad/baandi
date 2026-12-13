@@ -1,7 +1,7 @@
 {
   "id": "mixed-basis-workflows",
   "category": "mixed-basis",
-  "label": "PW+AO symmetry, checkpoint and post-SCF support",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+  "label": "Nonmagnetic NC PW+AO symmetry, v2 continuation and post-SCF workflows on separate supported paths",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/roadmap/README.md"
 }

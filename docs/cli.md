@@ -206,7 +206,7 @@ directory` (default `results`, relative to the working directory). The
 subcommands stay as aliases with their own arguments (an explicit subcommand
 ignores `[task]`), and the utilities (`validate`, `grid`, `convert`, `eval`,
 `explain`, `status`, `inspect-upf`, `pseudo`, `checkpoint`, `restart`,
-`preflight-review`) are unchanged.
+`preflight-review`) are unchanged. [`negf-bulk`](#zero-bias-bulk-transmission) takes a hopping file outside this task table.
 
 ### Shared multi-stage TOML workflows (`baandi workflow`)
 
@@ -2163,6 +2163,25 @@ Fixed-occupation inputs whose converged ground-state SCF has a vanishing band ga
 - `dynamical_matrices.json`: raw complex C-type `raw_force_constants_ha_bohr2` (`C(q)` in `Ha/Bohr^2`), mass-weighted `raw_dynamical_matrix_au2` (`D(q)` in `a.u.^-2`), electronic response and Ewald splits, on-site local/nonlocal tensors, raw Hermiticity / raw Gamma ASR / `q/-q` defects, and post-ASR `asr_force_constants_ha_bohr2` / `asr_dynamical_matrix_au2` at Gamma (`null` at non-Gamma `q`). Complex entries are `[re, im]`.
 - `phonon_gamma.csv`: written when Gamma is present in `q_points`, with the same `raw_*` and `asr_*` columns as finite-difference runs.
 - `phonon_bands.csv`: all requested `q_points` and modes (`q_kind = "dfpt_direct"`, matching the 18-column finite-difference CSV layout).
+
+## Zero-bias bulk transmission
+
+For a periodic orthonormal Hamiltonian, use the standalone Phase 2a command
+after producing a Wannier90-format hopping file. For example,
+
+```sh
+baandi negf-bulk subspace_hr.dat --output-dir bulk --axis 2 --k-perp 2x2 --energies=-0.05,0,0.05
+```
+
+The file uses eV. Supply energies and broadening in Hartree on the model's
+energy reference. Axis indices start at zero. Check transverse mesh and
+broadening convergence before interpreting the dimensionless transmission in
+`negf_bulk_transmission.csv` and `negf_bulk.json`. Optional `--write-htb`
+requires real principal-layer blocks. The upstream `subspace.frozen_window_ha`
+option enables SMV disentanglement relative to the VBM or Fermi level.
+See the [receipt and singular band-centre limit](validation/negf-phase2-p2a.md).
+This command assumes uniform leads at zero bias. It is outside the TOML task
+and shared workflow inventories.
 
 ## Model-only 3D Poisson-NEGF (`[negf_poisson_3d_model]`)
 

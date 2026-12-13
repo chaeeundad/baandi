@@ -156,7 +156,20 @@ class ReadmeEvidence(unittest.TestCase):
             self.assertIn(phrase, text)
         status = m.load(os.path.join(ROOT, "docs/feature-status.json"))['items']
         self.assertEqual(next(r['status'] for r in status if r['feature'] == 'Cell relaxation'), 'done')
-        self.assertEqual(next(r['status'] for r in status if r['feature'] == 'Molecular dynamics and phonons'), 'planned')
+
+    def test_merged_slices_keep_their_scope(self):
+        rows = load().load(os.path.join(ROOT, "docs/feature-status.json"))['items']
+        by_feature = {row['feature']: row for row in rows}
+        for feature, limits in {
+            'Fixed-cell NVE BOMD and harmonic phonons': ('NC pure PW', 'single-rank DFPT', 'without NLCC'),
+            '`baandi negf-bulk`': ('zero-bias', 'orthonormal', 'does not provide self-consistent transport'),
+            'Shared TOML': ('Single-rank', 'fixed-occupation', 'bands and DOS'),
+            'Dudarev DFT+U': ('SCF', 'No active-U derivatives'),
+        }.items():
+            with self.subTest(feature=feature):
+                self.assertEqual(by_feature[feature]['status'], 'done')
+                for limit in limits:
+                    self.assertIn(limit, by_feature[feature]['note'])
 
     def test_new_evidence_changes_make_the_readme_stale(self):
         m = load()

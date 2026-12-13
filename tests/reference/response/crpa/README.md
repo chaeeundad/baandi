@@ -3,7 +3,7 @@
 Conventions: ADR [0063](../../../../docs/decisions/0063-crpa-conventions.md);
 design [`crpa-r4-design.md`](../../../../docs/roadmap/crpa-r4-design.md).
 
-No external-code (RESPACK) number is stored here yet. A number enters this
+See the [SrVO3 RESPACK workflow comparison](dev08-2026-11-30/) and [BAANDI follow-ups](dev08-2026-12-01/). The original protocol follows. A number enters this
 directory as an oracle value only from a real run with command, code version,
 input and UPF SHA-256 (R4C level 2, `dev08-<date>/summary.json`).
 

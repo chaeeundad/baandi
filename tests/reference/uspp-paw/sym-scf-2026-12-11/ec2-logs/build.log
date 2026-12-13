@@ -1,0 +1,21 @@
+start 2026-12-11T10:56:46+00:00 source_tar_sha256 3c16dab98dce06cd20cfd54baf7e76bed06efea365bf28030e81ee65384cf52b commit 8c6948880ae70ba34182bc487bb09610d8ad6ccf
+cargo_lock_sha256 40a4a68c8b3c12a26415c9ead856d4c68d28ebd834cd3b01d0b1b8a50be4bc64 rustc 1.99.1 (58cf8f9c3 2026-10-13)
+fmt_rc=0
+warning: crates/dft-cli/Cargo.toml: file `/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Checking dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-engine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 2.70s
+clippy_rc=0
+warning: crates/dft-cli/Cargo.toml: file `/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 5.56s
+  Executable tests/paw_scf.rs (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/target/debug/deps/paw_scf-4377c698812b9113)
+  Executable tests/uspp_paw_symmetry_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/target/debug/deps/uspp_paw_symmetry_real-34333a80423becfe)
+norun_rc=0
+timeout_rc=0
+end 2026-12-11T10:56:58+00:00

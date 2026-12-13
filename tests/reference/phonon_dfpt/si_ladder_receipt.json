@@ -1,0 +1,1524 @@
+{
+  "schema": "baandi-phonon-dfpt-ladder-receipt-v1",
+  "is_format_fixture": false,
+  "provenance": {
+    "date_utc": "2026-12-11T13:32:46Z",
+    "candidate_commit": "d0750fa55417e6e4b1a8eec61b7b56684d73450a",
+    "baandi_binary_path_ec2": "/home/ec2-user/baandi-validation/work/dfpt-228-v7-cli/target/release/baandi",
+    "baandi_binary_sha256": "c27819d978e76e6088d2ce2c35502e64c0c0c6591ba3c0c778df168a04f59f8f",
+    "baandi_ec2_slot": "taskset -c 0-1; RAYON_NUM_THREADS=2 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1",
+    "baandi_work_dir_ec2": "~/baandi-validation/work/dfpt-228-v8-ladder (si16_k222 archived from dfpt-228-v7-cli)",
+    "qe_provenance": {
+      "host": "dev08",
+      "date_utc": "2026-12-11T13:30:28Z",
+      "mpi_processes": 1,
+      "omp_threads": 2,
+      "mkl_threads": 2,
+      "pw_x_sha256": "8704b2eb75cc366bd9c7c54fda1d0b5626156c641ae47af277737eb4e17583e9",
+      "ph_x_sha256": "ca1aeef1c0a689c62512ace1c81b140f8f5a0f4314dfc07ed3c871ee57e0d73f",
+      "dynmat_x_sha256": "1e0134bd9585cb8b4b4b8bc02cef5bede621b1a9da503692b00bdc8fc858d13a",
+      "upf_filename": "Si.pz-vbc.UPF",
+      "upf_sha256": "e8d933754cd51c6bb4b2a809151f89e0647e53d878bab88d26e1b5a5d68d5217",
+      "work_dir_remote": "/scr/mino/dfpt-228-qe-ladder"
+    },
+    "upf_filename": "Si.pz-vbc.UPF",
+    "upf_sha256": "e8d933754cd51c6bb4b2a809151f89e0647e53d878bab88d26e1b5a5d68d5217",
+    "notes": "Single-variable cutoff ladder (16 -> 20 -> 30 Ry at fixed k=[2,2,2]) and single-variable k-mesh ladder (k=[2,2,2] -> k=[4,4,4] at fixed 20 Ry) comparing exact raw/pre-ASR 6x6 complex C(q) and D(q) between BAANDI DFPT (d0750fa5) and black-box QE 7.6 ph.x."
+  },
+  "system": {
+    "name": "diamond-si-primitive",
+    "alat_bohr": 10.26,
+    "lattice_vectors_bohr": [
+      [
+        0.0,
+        5.13,
+        5.13
+      ],
+      [
+        5.13,
+        0.0,
+        5.13
+      ],
+      [
+        5.13,
+        5.13,
+        0.0
+      ]
+    ],
+    "atoms_fractional": [
+      {
+        "species": "Si",
+        "fractional": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "species": "Si",
+        "fractional": [
+          0.25,
+          0.25,
+          0.25
+        ]
+      }
+    ],
+    "mass_amu": 28.085,
+    "xc_functional": "lda-pz",
+    "symmetry": "off"
+  },
+  "cases": {
+    "si16_k222": {
+      "ecutwfc_ry": 16.0,
+      "ecutrho_ry": 64.0,
+      "fft_dims": [
+        20,
+        20,
+        20
+      ],
+      "kgrid": [
+        2,
+        2,
+        2
+      ],
+      "baandi_input_sha256": "ce32858ad6b9aec874fcf59629a7143c5696c715c0b8b07446131467f05df1b6",
+      "baandi_wall_s": 22.32,
+      "qe_scf_input_sha256": "1f53900e75634aa5f6c04f0d0ad8dc121e9dc27146bacdda83d4c4277bb20759",
+      "scf": {
+        "baandi_energy_ha": -7.824319528194917,
+        "qe_energy_ha": -7.82432208,
+        "abs_diff_ha": 2.5518050827955108e-06,
+        "baandi_indirect_gap_ha": 0.01754123580187522,
+        "baandi_scf_iterations": 8,
+        "baandi_max_occ_leak": 2.0545402716894186e-16
+      },
+      "q_minus_q_halfL_ha_bohr2": 6.6985691557457e-11,
+      "q_minus_q_halfL_au2": 1.3084211033620187e-15,
+      "q_points": {
+        "gamma": {
+          "label": "Gamma",
+          "q_fractional": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 4.00969456488067e-11,
+          "baandi_raw_asr_residual_ha_bohr2": 2.1537204801497234e-05,
+          "qe_raw_asr_residual_ha_bohr2": 2.1985000000002142e-05,
+          "baandi_q_minus_q_ha_bohr2": 6.904594789485268e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 2.4891770342150436e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 6.370245362413882e-07,
+          "raw_matrix_max_diff_D_au2": 4.862086567251696e-12,
+          "raw_matrix_frob_diff_D_au2": 1.2442907228622804e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            4.501542998181839,
+            4.501546487805459,
+            4.501549507688647,
+            581.8977721984157,
+            581.8977721995032,
+            581.8977722030821
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            4.534833,
+            4.536931,
+            4.543446,
+            581.897691,
+            581.897759,
+            581.897764
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.04189649231135295,
+          "subspace_overlaps": {
+            "acoustic_3": 0.9999989711596858,
+            "optical_T2g_3": 0.9999992471018452
+          },
+          "min_subspace_overlap": 0.9999989711596858,
+          "C_03_baandi_ha_bohr2": [
+            -0.17992987391950105,
+            -4.1262831383556485e-15
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.179929695,
+            0.0
+          ],
+          "baandi_asr_frequencies_cm_inv": [
+            -1.8091397329053652e-06,
+            4.6373514785351285e-06,
+            5.097057035375327e-06,
+            581.8977721988862,
+            581.8977721995242,
+            581.8977722025915
+          ],
+          "qe_asr_simple_frequencies_cm_inv": [
+            -1.9e-05,
+            -1.5e-05,
+            3e-06,
+            581.879953,
+            581.880073,
+            581.880081
+          ],
+          "max_abs_dnu_asr_cm_inv": 0.01781919888617267
+        },
+        "L": {
+          "label": "L",
+          "q_fractional": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 4.442984857551259e-11,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 4.447719789170105e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.0329756694891796e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 2.883050047218224e-06,
+          "raw_matrix_max_diff_D_au2": 2.0176959985587077e-11,
+          "raw_matrix_frob_diff_D_au2": 5.631418726474032e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            -59.95035633213842,
+            -59.95035632609844,
+            355.26247406645973,
+            421.9375622447833,
+            470.5145826216263,
+            470.514582622139
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            -59.948386,
+            -59.947844,
+            355.264338,
+            421.935524,
+            470.513335,
+            470.51348
+          ],
+          "baandi_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.002512326098432993,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998449632822,
+            "LA_1": 0.9999999999995832,
+            "LO_1": 0.9999999999983336,
+            "TO_2": 0.9999997405093646
+          },
+          "min_subspace_overlap": 0.9999997405093646,
+          "C_03_baandi_ha_bohr2": [
+            -0.08888417297566949,
+            1.7607530618943948e-12
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.08888314,
+            0.0
+          ]
+        },
+        "X": {
+          "label": "X",
+          "q_fractional": [
+            0.5,
+            0.5,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 2.138186869786612e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 3.533330740150767e-10,
+          "raw_matrix_max_diff_C_ha_bohr2": 2.7266743275758916e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 4.701373735195457e-06,
+          "raw_matrix_max_diff_D_au2": 5.325970932698479e-11,
+          "raw_matrix_frob_diff_D_au2": 9.183121949215694e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            -179.95198665201102,
+            -179.9519866501804,
+            356.0486155890452,
+            356.04861559017957,
+            411.2441660609558,
+            411.24416614568577
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            -179.954581,
+            -179.95455,
+            356.047308,
+            356.047431,
+            411.239876,
+            411.242191
+          ],
+          "baandi_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.004290060955838726,
+          "subspace_overlaps": {
+            "TA_2": 0.9999996569463232,
+            "LA_LO_X1_2": 0.9999999999889968,
+            "TO_2": 0.999999647322623
+          },
+          "min_subspace_overlap": 0.999999647322623,
+          "C_03_baandi_ha_bohr2": [
+            1.559900299586305e-12,
+            8.956395121954966e-14
+          ],
+          "C_03_qe_ha_bohr2": [
+            1e-07,
+            0.0
+          ]
+        },
+        "halfL_p": {
+          "label": "+0.5*L",
+          "q_fractional": [
+            0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.203261504616325e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 6.6985691557457e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 4.1372987443686037e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 1.3630226935078165e-06,
+          "raw_matrix_max_diff_D_au2": 8.081320757892761e-12,
+          "raw_matrix_frob_diff_D_au2": 2.6623721580923497e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            116.10771016421455,
+            116.1077101644926,
+            278.83368513604967,
+            469.4182547717563,
+            533.4421129545875,
+            533.4421129550478
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            116.106559,
+            116.106878,
+            278.833382,
+            469.417446,
+            533.44211,
+            533.442163
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0011511642145478618,
+          "subspace_overlaps": {
+            "TA_2": 0.999999943990117,
+            "LA_1": 0.9999999999833125,
+            "LO_1": 0.9999999999901436,
+            "TO_2": 0.9999997190366616
+          },
+          "min_subspace_overlap": 0.9999997190366616,
+          "C_03_baandi_ha_bohr2": [
+            -0.11419855782256694,
+            0.024994634017193436
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.114198605,
+            0.024994805
+          ]
+        },
+        "halfL_m": {
+          "label": "-0.5*L",
+          "q_fractional": [
+            -0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.0620428413939927e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 6.6985691557457e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 4.13730872029523e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 1.363008693529222e-06,
+          "raw_matrix_max_diff_D_au2": 8.08134024368239e-12,
+          "raw_matrix_frob_diff_D_au2": 2.662344812168709e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            116.10771016432865,
+            116.10771016479507,
+            278.8336851326049,
+            469.4182547710214,
+            533.4421129547148,
+            533.4421129550567
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            116.106559,
+            116.106878,
+            278.833382,
+            469.417446,
+            533.44211,
+            533.442163
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0011511643286468143,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998734428449,
+            "LA_1": 0.9999999999833119,
+            "LO_1": 0.9999999999901443,
+            "TO_2": 0.9999997968371108
+          },
+          "min_subspace_overlap": 0.9999997968371108,
+          "C_03_baandi_ha_bohr2": [
+            -0.11419855785531592,
+            -0.024994634027630518
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.114198605,
+            -0.024994805
+          ]
+        }
+      }
+    },
+    "si20_k222": {
+      "ecutwfc_ry": 20.0,
+      "ecutrho_ry": 80.0,
+      "fft_dims": [
+        24,
+        24,
+        24
+      ],
+      "kgrid": [
+        2,
+        2,
+        2
+      ],
+      "baandi_input_sha256": "b95946c7bbdc67d47cf1b2f7596df97d86dc1843597ae98fb097c914a97ebd30",
+      "baandi_wall_s": 27.79,
+      "qe_scf_input_sha256": "a2a1b8d150d0ef1911ddbe720b15171824365600a53804df2bbcd993a1235a1c",
+      "scf": {
+        "baandi_energy_ha": -7.82877806163793,
+        "qe_energy_ha": -7.82878062,
+        "abs_diff_ha": 2.5583620697489096e-06,
+        "baandi_indirect_gap_ha": 0.017152845302704833,
+        "baandi_scf_iterations": 9,
+        "baandi_max_occ_leak": 1.5354139004048673e-16
+      },
+      "q_minus_q_halfL_ha_bohr2": 2.329227264169681e-10,
+      "q_minus_q_halfL_au2": 4.549643414733243e-15,
+      "q_points": {
+        "gamma": {
+          "label": "Gamma",
+          "q_fractional": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 8.933483809092508e-12,
+          "baandi_raw_asr_residual_ha_bohr2": 1.5965205884593825e-05,
+          "qe_raw_asr_residual_ha_bohr2": 1.627500000001003e-05,
+          "baandi_q_minus_q_ha_bohr2": 7.738711085962063e-12,
+          "raw_matrix_max_diff_C_ha_bohr2": 2.9776218188337676e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 6.40251745656246e-07,
+          "raw_matrix_max_diff_D_au2": 5.816157567531633e-12,
+          "raw_matrix_frob_diff_D_au2": 1.2505970353790131e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            3.8757357356557116,
+            3.8757365325555795,
+            3.8757390104960394,
+            571.785789111844,
+            571.7857891128681,
+            571.7857891143045
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            3.895052,
+            3.905954,
+            3.916817,
+            571.785497,
+            571.785599,
+            571.785705
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.04107798950396058,
+          "subspace_overlaps": {
+            "acoustic_3": 0.9999994419186146,
+            "optical_T2g_3": 0.9999992937692459
+          },
+          "min_subspace_overlap": 0.9999992937692459,
+          "C_03_baandi_ha_bohr2": [
+            -0.17373312776270855,
+            -1.6306228921476046e-14
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.173732945,
+            0.0
+          ],
+          "baandi_asr_frequencies_cm_inv": [
+            -4.8780718258279795e-06,
+            -3.908809588365416e-06,
+            5.214741600427182e-06,
+            571.78578911189,
+            571.7857891129559,
+            571.785789114171
+          ],
+          "qe_asr_simple_frequencies_cm_inv": [
+            -5e-05,
+            -4.9e-05,
+            6e-06,
+            571.77216,
+            571.772228,
+            571.77239
+          ],
+          "max_abs_dnu_asr_cm_inv": 0.013629111890054446
+        },
+        "L": {
+          "label": "L",
+          "q_fractional": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 5.093402841258882e-12,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 4.411734892256596e-12,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.1680245950996029e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 3.3066672491739926e-06,
+          "raw_matrix_max_diff_D_au2": 2.281484924620515e-11,
+          "raw_matrix_frob_diff_D_au2": 6.458863496761618e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            -72.73041109560367,
+            -72.7304110949792,
+            341.1992605082737,
+            415.772274899093,
+            457.1427552010334,
+            457.1427552012515
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            -72.730347,
+            -72.72961,
+            341.201545,
+            415.769954,
+            457.141313,
+            457.141358
+          ],
+          "baandi_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0023208990930356777,
+          "subspace_overlaps": {
+            "TA_2": 0.9999999147237036,
+            "LA_1": 0.9999999999995834,
+            "LO_1": 0.9999999999913336,
+            "TO_2": 0.9999995090774275
+          },
+          "min_subspace_overlap": 0.9999995090774275,
+          "C_03_baandi_ha_bohr2": [
+            -0.08591038802157905,
+            1.6784576700396032e-12
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.08590929,
+            0.0
+          ]
+        },
+        "X": {
+          "label": "X",
+          "q_fractional": [
+            0.5,
+            0.5,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.5856682359185738e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 8.107663300912426e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 2.751621592315494e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 5.227043516337207e-06,
+          "raw_matrix_max_diff_D_au2": 5.374699961910846e-11,
+          "raw_matrix_frob_diff_D_au2": 1.0209903866709302e-10,
+          "baandi_raw_frequencies_cm_inv": [
+            -189.40592410050257,
+            -189.4059240982698,
+            344.70171458219056,
+            344.7017145911338,
+            396.600717831159,
+            396.6007181049422
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            -189.409145,
+            -189.408912,
+            344.700151,
+            344.700808,
+            396.596088,
+            396.599706
+          ],
+          "baandi_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.004629831158979414,
+          "subspace_overlaps": {
+            "TA_2": 0.9999996424705015,
+            "LA_LO_X1_2": 0.9999999947039045,
+            "TO_2": 0.9999996556520406
+          },
+          "min_subspace_overlap": 0.9999996424705015,
+          "C_03_baandi_ha_bohr2": [
+            3.5311503201510045e-11,
+            1.3777018546024442e-11
+          ],
+          "C_03_qe_ha_bohr2": [
+            3.2e-07,
+            0.0
+          ]
+        },
+        "halfL_p": {
+          "label": "+0.5*L",
+          "q_fractional": [
+            0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 2.927508330442795e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 2.329227264169681e-10,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.051427608950735e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 2.1710234508687477e-06,
+          "raw_matrix_max_diff_D_au2": 2.053738467055989e-11,
+          "raw_matrix_frob_diff_D_au2": 4.240628496147178e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            121.16162024313437,
+            121.1616202437706,
+            277.73015256878216,
+            461.9646680817059,
+            525.3356476379619,
+            525.335647638513
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            121.159482,
+            121.159941,
+            277.729107,
+            461.963165,
+            525.33533,
+            525.335427
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0021382431343681674,
+          "subspace_overlaps": {
+            "TA_2": 0.99999972121659,
+            "LA_1": 0.999999999979263,
+            "LO_1": 0.999999999981786,
+            "TO_2": 0.9999997741897784
+          },
+          "min_subspace_overlap": 0.99999972121659,
+          "C_03_baandi_ha_bohr2": [
+            -0.11040774172453399,
+            0.02365361963009346
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.1104079,
+            0.023653705
+          ]
+        },
+        "halfL_m": {
+          "label": "-0.5*L",
+          "q_fractional": [
+            -0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.0102939432867672e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 2.329227264169681e-10,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.0516397850511212e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 2.1712196612208195e-06,
+          "raw_matrix_max_diff_D_au2": 2.0541529073004416e-11,
+          "raw_matrix_frob_diff_D_au2": 4.2410117506438734e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            121.16162024339384,
+            121.16162024386462,
+            277.730152997301,
+            461.9646680964273,
+            525.3356476377675,
+            525.3356476383822
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            121.159482,
+            121.159941,
+            277.729107,
+            461.963165,
+            525.33533,
+            525.335427
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0021382433938441636,
+          "subspace_overlaps": {
+            "TA_2": 0.9999997211668072,
+            "LA_1": 0.9999999999792496,
+            "LO_1": 0.9999999999817816,
+            "TO_2": 0.9999997741897774
+          },
+          "min_subspace_overlap": 0.9999997211668072,
+          "C_03_baandi_ha_bohr2": [
+            -0.11040774149306211,
+            -0.023653619604136502
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.1104079,
+            -0.023653705
+          ]
+        }
+      }
+    },
+    "si30_k222": {
+      "ecutwfc_ry": 30.0,
+      "ecutrho_ry": 120.0,
+      "fft_dims": [
+        27,
+        27,
+        27
+      ],
+      "kgrid": [
+        2,
+        2,
+        2
+      ],
+      "baandi_input_sha256": "34bd828caf3d2ea41402b985e7f9e87b118f3deaa53dce69e495cb0662cbef05",
+      "baandi_wall_s": 46.72,
+      "qe_scf_input_sha256": "46a787cd5173b9fbab08c200702d11b0a07419a871e5fbedec2a859d5bdbeec1",
+      "scf": {
+        "baandi_energy_ha": -7.831201406752676,
+        "qe_energy_ha": -7.831203975,
+        "abs_diff_ha": 2.568247324141737e-06,
+        "baandi_indirect_gap_ha": 0.017176639926425236,
+        "baandi_scf_iterations": 8,
+        "baandi_max_occ_leak": 1.7648080137935577e-16
+      },
+      "q_minus_q_halfL_ha_bohr2": 9.865465494575557e-12,
+      "q_minus_q_halfL_au2": 1.9270041833403175e-16,
+      "q_points": {
+        "gamma": {
+          "label": "Gamma",
+          "q_fractional": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 2.7607731727105766e-11,
+          "baandi_raw_asr_residual_ha_bohr2": 7.8401570637876e-06,
+          "qe_raw_asr_residual_ha_bohr2": 7.855000000001056e-06,
+          "baandi_q_minus_q_ha_bohr2": 2.1661637098973954e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 3.61988166941441e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 6.395404396137331e-07,
+          "raw_matrix_max_diff_D_au2": 7.0706738160037355e-12,
+          "raw_matrix_frob_diff_D_au2": 1.2492093941654406e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            2.3204628017048545,
+            2.320468460592467,
+            2.32047703087909,
+            574.2573001875722,
+            574.2573001912809,
+            574.2573001933077
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            2.302196,
+            2.322581,
+            2.328466,
+            574.256926,
+            574.257061,
+            574.257062
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.01826680170485462,
+          "subspace_overlaps": {
+            "acoustic_3": 0.9999996251930195,
+            "optical_T2g_3": 0.9999997753264837
+          },
+          "min_subspace_overlap": 0.9999996251930195,
+          "C_03_baandi_ha_bohr2": [
+            -0.17524346683110315,
+            1.4155246447966338e-14
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.17524327,
+            0.0
+          ],
+          "baandi_asr_frequencies_cm_inv": [
+            -7.18598071250025e-06,
+            -4.855849146032208e-07,
+            5.7178292711181845e-06,
+            574.2573001771103,
+            574.25730018098,
+            574.257300182638
+          ],
+          "qe_asr_simple_frequencies_cm_inv": [
+            -2.7e-05,
+            -2.7e-05,
+            5e-06,
+            574.252273,
+            574.252363,
+            574.25238
+          ],
+          "max_abs_dnu_asr_cm_inv": 0.005027177110378034
+        },
+        "L": {
+          "label": "L",
+          "q_fractional": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 3.434368473818632e-11,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 3.4385499874946774e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 2.1076228090279377e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 6.194551491291061e-06,
+          "raw_matrix_max_diff_D_au2": 4.116787757604927e-11,
+          "raw_matrix_frob_diff_D_au2": 1.209972346951388e-10,
+          "baandi_raw_frequencies_cm_inv": [
+            -69.58938363604858,
+            -69.5893836325316,
+            344.51098135137255,
+            417.0722655831806,
+            459.8536739482979,
+            459.8536739486284
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            -69.596828,
+            -69.596109,
+            344.510985,
+            417.06721,
+            459.850653,
+            459.850919
+          ],
+          "baandi_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.007444363951421451,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998588312735,
+            "LA_1": 0.9999999999990447,
+            "LO_1": 0.999999999999605,
+            "TO_2": 0.9999999642677747
+          },
+          "min_subspace_overlap": 0.9999998588312735,
+          "C_03_baandi_ha_bohr2": [
+            -0.08642224122386825,
+            -8.471362396701298e-13
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.08642093,
+            0.0
+          ]
+        },
+        "X": {
+          "label": "X",
+          "q_fractional": [
+            0.5,
+            0.5,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.719183333070248e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 1.6682398787073282e-10,
+          "raw_matrix_max_diff_C_ha_bohr2": 4.5206468157524495e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 9.452353574410402e-06,
+          "raw_matrix_max_diff_D_au2": 8.830109260311464e-11,
+          "raw_matrix_frob_diff_D_au2": 1.8463136225019387e-10,
+          "baandi_raw_frequencies_cm_inv": [
+            -185.7957971107631,
+            -185.79579710931142,
+            347.3434678104145,
+            347.3485721473767,
+            399.85371163184726,
+            399.85371165676077
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            -185.80138,
+            -185.801375,
+            347.344068,
+            347.345596,
+            399.845571,
+            399.848042
+          ],
+          "baandi_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            true,
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.008140631847254554,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998002859177,
+            "LA_LO_X1_2": 0.9999999946726333,
+            "TO_2": 0.9999997732209797
+          },
+          "min_subspace_overlap": 0.9999997732209797,
+          "C_03_baandi_ha_bohr2": [
+            3.1382591462712655e-11,
+            6.842133122575853e-11
+          ],
+          "C_03_qe_ha_bohr2": [
+            -5e-07,
+            0.0
+          ]
+        },
+        "halfL_p": {
+          "label": "+0.5*L",
+          "q_fractional": [
+            0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.1417184209115434e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 9.865465494575557e-12,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.992997335712549e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 4.738642240189599e-06,
+          "raw_matrix_max_diff_D_au2": 3.8928918884140325e-11,
+          "raw_matrix_frob_diff_D_au2": 9.255918992929648e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            121.43750836993765,
+            121.43750837209613,
+            278.678828130823,
+            463.8313737360633,
+            527.7585974888051,
+            527.7585974891035
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            121.429938,
+            121.430421,
+            278.677214,
+            463.82922,
+            527.756857,
+            527.75697
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.007570369937639043,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998372429221,
+            "LA_1": 0.9999999999193351,
+            "LO_1": 0.9999999999938008,
+            "TO_2": 0.9999995376083046
+          },
+          "min_subspace_overlap": 0.9999995376083046,
+          "C_03_baandi_ha_bohr2": [
+            -0.11137284062429237,
+            0.023946259706321617
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.111372605,
+            0.023945725
+          ]
+        },
+        "halfL_m": {
+          "label": "-0.5*L",
+          "q_fractional": [
+            -0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.185124778879228e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 9.865465494575557e-12,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.992993848473349e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 4.738641348649745e-06,
+          "raw_matrix_max_diff_D_au2": 3.892885076857863e-11,
+          "raw_matrix_frob_diff_D_au2": 9.255917251519434e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            121.43750836978766,
+            121.4375083720794,
+            278.6788281274112,
+            463.831373735939,
+            527.7585974887832,
+            527.7585974891003
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            121.429938,
+            121.430421,
+            278.677214,
+            463.82922,
+            527.756857,
+            527.75697
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0075703697876576825,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998373282293,
+            "LA_1": 0.9999999999193353,
+            "LO_1": 0.999999999993801,
+            "TO_2": 0.9999995376083046
+          },
+          "min_subspace_overlap": 0.9999995376083046,
+          "C_03_baandi_ha_bohr2": [
+            -0.11137284062419993,
+            -0.023946259706332157
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.111372605,
+            -0.023945725
+          ]
+        }
+      }
+    },
+    "si20_k444": {
+      "ecutwfc_ry": 20.0,
+      "ecutrho_ry": 80.0,
+      "fft_dims": [
+        24,
+        24,
+        24
+      ],
+      "kgrid": [
+        4,
+        4,
+        4
+      ],
+      "baandi_input_sha256": "d81c90ccc55f887004a2c27a3c1768bc3684ec79a15799458ac4e42ec781969f",
+      "baandi_wall_s": 202.09,
+      "qe_scf_input_sha256": "deffb7531841cae86f98ce2adaf0aae175c039b9fdc50757d8af5228ce5b41b2",
+      "scf": {
+        "baandi_energy_ha": -7.916800160573504,
+        "qe_energy_ha": -7.916802715,
+        "abs_diff_ha": 2.5544264961041563e-06,
+        "baandi_indirect_gap_ha": 0.023284327098309326,
+        "baandi_scf_iterations": 8,
+        "baandi_max_occ_leak": 2.0070074921387292e-16
+      },
+      "q_minus_q_halfL_ha_bohr2": 3.8582422241890837e-11,
+      "q_minus_q_halfL_au2": 7.536244137927624e-16,
+      "q_points": {
+        "gamma": {
+          "label": "Gamma",
+          "q_fractional": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 6.547627960241253e-12,
+          "baandi_raw_asr_residual_ha_bohr2": 9.271164217505972e-06,
+          "qe_raw_asr_residual_ha_bohr2": 9.59500000000113e-06,
+          "baandi_q_minus_q_ha_bohr2": 1.0942989139292413e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 2.6872954495715616e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 6.054056232251704e-07,
+          "raw_matrix_max_diff_D_au2": 5.249064401203044e-12,
+          "raw_matrix_frob_diff_D_au2": 1.1825325922494783e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            2.953480291489331,
+            2.95348099899518,
+            2.9534815234117975,
+            508.9612242444727,
+            508.9612242453208,
+            508.9612242460082
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            2.981499,
+            2.985453,
+            2.99678,
+            508.960973,
+            508.960976,
+            508.960977
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.04329847658820274,
+          "subspace_overlaps": {
+            "acoustic_3": 0.9999997454657236,
+            "optical_T2g_3": 0.9999999929755252
+          },
+          "min_subspace_overlap": 0.9999997454657236,
+          "C_03_baandi_ha_bohr2": [
+            -0.13765457372971843,
+            -2.902987260488902e-12
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.13765435,
+            0.0
+          ],
+          "baandi_asr_frequencies_cm_inv": [
+            -4.819694971388823e-06,
+            -1.5626927315369713e-06,
+            6.583058957273177e-06,
+            508.96122424449555,
+            508.96122424558587,
+            508.96122424572036
+          ],
+          "qe_asr_simple_frequencies_cm_inv": [
+            -9e-06,
+            -8e-06,
+            -4e-06,
+            508.952158,
+            508.952223,
+            508.952241
+          ],
+          "max_abs_dnu_asr_cm_inv": 0.00906624449555693
+        },
+        "L": {
+          "label": "L",
+          "q_fractional": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 9.893583731054903e-11,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 9.893583731054903e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 7.511875029553333e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 3.2186323081286748e-06,
+          "raw_matrix_max_diff_D_au2": 1.4672815759116717e-11,
+          "raw_matrix_frob_diff_D_au2": 6.286902358394856e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            104.25188323418912,
+            104.25188323444732,
+            378.0878670140598,
+            391.0483725933257,
+            475.896007004548,
+            475.89600700457913
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            104.253328,
+            104.25336,
+            378.0879,
+            391.052187,
+            475.896217,
+            475.89623
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.003814406674280235,
+          "subspace_overlaps": {
+            "TA_2": 0.9999998275064068,
+            "LA_1": 0.9999999999983333,
+            "LO_1": 0.9999999999983333,
+            "TO_2": 0.9999998705223719
+          },
+          "min_subspace_overlap": 0.9999998275064068,
+          "C_03_baandi_ha_bohr2": [
+            -0.07461965063573332,
+            1.339282783213363e-11
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.074619085,
+            0.0
+          ]
+        },
+        "X": {
+          "label": "X",
+          "q_fractional": [
+            0.5,
+            0.5,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 1.0329537097988359e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 1.1559911590986027e-10,
+          "raw_matrix_max_diff_C_ha_bohr2": 1.0173733222955247e-06,
+          "raw_matrix_frob_diff_C_ha_bohr2": 2.2165107129138865e-06,
+          "raw_matrix_max_diff_D_au2": 1.9872203965313565e-11,
+          "raw_matrix_frob_diff_D_au2": 4.3294783615403746e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            138.00281448076794,
+            138.0028144813642,
+            396.46935380212443,
+            396.469353804718,
+            440.8885120921106,
+            440.8885122088282
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            138.001823,
+            138.002044,
+            396.468112,
+            396.468309,
+            440.886943,
+            440.888356
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0015690921106283895,
+          "subspace_overlaps": {
+            "TA_2": 0.9999996440815884,
+            "LA_LO_X1_2": 0.9999999999757515,
+            "TO_2": 0.9999999999750014
+          },
+          "min_subspace_overlap": 0.9999996440815884,
+          "C_03_baandi_ha_bohr2": [
+            -3.134148308919153e-11,
+            -7.935627018422034e-12
+          ],
+          "C_03_qe_ha_bohr2": [
+            2.95e-07,
+            0.0
+          ]
+        },
+        "halfL_p": {
+          "label": "+0.5*L",
+          "q_fractional": [
+            0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 4.090041555345481e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 3.8582422241890837e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 4.294869677998701e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 2.0593124088670683e-06,
+          "raw_matrix_max_diff_D_au2": 8.389101795186515e-12,
+          "raw_matrix_frob_diff_D_au2": 4.0224221413205194e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            93.38327295251706,
+            93.38327295551349,
+            224.7833735811747,
+            480.5776462632005,
+            486.8979742726464,
+            486.89797427482074
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            93.382403,
+            93.382415,
+            224.783685,
+            480.579208,
+            486.897451,
+            486.897467
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0015617367994877895,
+          "subspace_overlaps": {
+            "TA_2": 0.9999994185199419,
+            "LA_1": 0.999999999994082,
+            "LO_1": 0.999999999990139,
+            "TO_2": 0.9999996891642102
+          },
+          "min_subspace_overlap": 0.9999994185199419,
+          "C_03_baandi_ha_bohr2": [
+            -0.10253337828794795,
+            0.031182680155313
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.102533245,
+            0.031183075
+          ]
+        },
+        "halfL_m": {
+          "label": "-0.5*L",
+          "q_fractional": [
+            -0.25,
+            0.0,
+            0.0
+          ],
+          "baandi_raw_hermiticity_ha_bohr2": 4.1274301681946694e-10,
+          "baandi_raw_asr_residual_ha_bohr2": null,
+          "qe_raw_asr_residual_ha_bohr2": null,
+          "baandi_q_minus_q_ha_bohr2": 3.8582422241890837e-11,
+          "raw_matrix_max_diff_C_ha_bohr2": 4.2945287450995494e-07,
+          "raw_matrix_frob_diff_C_ha_bohr2": 2.0592873633782044e-06,
+          "raw_matrix_max_diff_D_au2": 8.388435856324687e-12,
+          "raw_matrix_frob_diff_D_au2": 4.0223732203662944e-11,
+          "baandi_raw_frequencies_cm_inv": [
+            93.38327295606479,
+            93.38327295708878,
+            224.78337354177458,
+            480.5776462762508,
+            486.897974275273,
+            486.8979742759146
+          ],
+          "qe_raw_frequencies_cm_inv": [
+            93.382403,
+            93.382415,
+            224.783685,
+            480.579208,
+            486.897451,
+            486.897467
+          ],
+          "baandi_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "qe_raw_is_imaginary": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "max_abs_dnu_raw_cm_inv": 0.0015617237492051572,
+          "subspace_overlaps": {
+            "TA_2": 0.9999996746383377,
+            "LA_1": 0.9999999999940824,
+            "LO_1": 0.9999999999901402,
+            "TO_2": 0.9999995523108198
+          },
+          "min_subspace_overlap": 0.9999995523108198,
+          "C_03_baandi_ha_bohr2": [
+            -0.10253337828790315,
+            -0.03118268015849036
+          ],
+          "C_03_qe_ha_bohr2": [
+            -0.102533245,
+            -0.031183075
+          ]
+        }
+      }
+    }
+  }
+}

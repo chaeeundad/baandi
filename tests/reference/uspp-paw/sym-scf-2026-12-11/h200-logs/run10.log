@@ -1,0 +1,32 @@
+start 2026-12-11T18:06:06+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:06:07+09:00
+lock-acquired 2026-12-11T18:06:07+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 14.38s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 1 test
+test diag_full_mesh_density_defect ... NC full mesh after 3 maps (converged false): F -4.379336628411, density symmetry defect 2.464e-6
+NC full mesh after 6 maps (converged false): F -4.379701779409, density symmetry defect 1.182e-5
+NC full mesh after 10 maps (converged false): F -4.379702411899, density symmetry defect 1.005e-7
+NC full mesh after 20 maps (converged true): F -4.379702411905, density symmetry defect 6.581e-9
+NC full mesh after 120 maps (converged true): F -4.379702411905, density symmetry defect 6.581e-9
+USPP full mesh after 3 maps (converged false): F -5.022730290137, density symmetry defect 1.492e-3
+USPP full mesh after 6 maps (converged false): F -5.023801916699, density symmetry defect 1.073e-5
+USPP full mesh after 10 maps (converged false): F -5.035197935239, density symmetry defect 2.415e-5
+USPP full mesh after 20 maps (converged false): F -5.035306170933, density symmetry defect 1.257e-5
+USPP full mesh after 120 maps (converged true): F -5.035306172189, density symmetry defect 5.088e-8
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 2.07s
+
+paw_scf_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:06:23+09:00
+flock_rc=0
+end 2026-12-11T18:06:23+09:00

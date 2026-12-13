@@ -481,5 +481,6 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         stats: vec![channel_stats],
         bases: bases_aug,
         grid_dims: dims,
+        augmented: None,
     })
 }

@@ -1,0 +1,26 @@
+start 2026-12-11T17:53:33+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T17:53:33+09:00
+lock-acquired 2026-12-11T18:01:39+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 17.98s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 1 test
+test diag_full_mesh_invariance ... iters 120: converged true F -4.326097727643 history 21; atom traces 0.4131592858 0.4131592720; invariance defect of rho_out 5.556e-9
+iters 1: converged false F -3.655550117252 history 1; atom traces 0.1211695836 0.1211695836; invariance defect of rho_out 1.506e-5
+iters 2: converged false F -4.301337559464 history 2; atom traces 0.4902645605 0.4902645605; invariance defect of rho_out 3.916e-5
+iters 4: converged false F -4.316561041898 history 4; atom traces 0.4420534371 0.4420534371; invariance defect of rho_out 2.814e-5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 4.14s
+
+paw_scf_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:02:02+09:00
+flock_rc=0
+end 2026-12-11T18:02:02+09:00

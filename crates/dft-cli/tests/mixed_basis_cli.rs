@@ -494,16 +494,18 @@ fn fail_closed_preflight_guards() {
             expected_substr: "embedding",
         },
         GuardCase {
-            name: "with_collinear_spin",
+            name: "with_free_moment_collinear_spin",
             subcmd: "validate",
             toml_text: dimer_toml(
                 "he_pswfc.xml",
                 4.0,
                 [16, 16, 16],
-                &format!("{mb_valid}\n[spin]\nmode = \"collinear\"\nn_up = 2\nn_down = 2\n"),
+                &format!(
+                    "{mb_valid}\n[occupations]\nmode = \"fermi_dirac\"\nsmearing_ha = 0.01\n[spin]\nmode = \"collinear\"\n"
+                ),
             ),
             env: vec![],
-            expected_substr: "collinear",
+            expected_substr: "free-moment",
         },
         GuardCase {
             name: "with_strict_oracle",

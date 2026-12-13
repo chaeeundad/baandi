@@ -1,0 +1,36 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'paw-si-nosym'
+  outdir = './tmp_qe'
+  pseudo_dir = '/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/qe/../pseudo'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 2
+  ntyp = 1
+  ecutwfc = 90.0
+  ecutrho = 360
+  nbnd = 8
+  occupations = 'fixed'
+  nr1 = 48, nr2 = 48, nr3 = 48
+  nosym = .true.
+  noinv = .true.
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.5
+/
+ATOMIC_SPECIES
+  Si 28.0855 Si.pbe-n-kjpaw_psl.1.0.0.UPF
+CELL_PARAMETERS bohr
+  0.000000000000 5.130606428350 5.130606428350
+  5.130606428350 0.000000000000 5.130606428350
+  5.130606428350 5.130606428350 0.000000000000
+ATOMIC_POSITIONS crystal
+  Si 0.000000000000000 0.000000000000000 0.000000000000000
+  Si 0.250000000000000 0.250000000000000 0.250000000000000
+K_POINTS automatic
+  2 2 2 0 0 0

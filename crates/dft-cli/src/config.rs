@@ -81,6 +81,8 @@ pub struct Config {
     pub crpa: Option<Crpa>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
+    /// Native central finite-difference phonon settings (`[phonon]`, Phase 1B, `baandi phonon`).
+    pub phonon: Option<crate::phonon::PhononConfig>,
     /// D3-DISPERSION (ADR 0048): Grimme D3 correction evaluated once per
     /// geometry after the SCF; absent = no code path runs.
     pub dispersion: Option<Dispersion>,
@@ -96,7 +98,8 @@ pub struct Config {
     /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
     /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
     pub mixed_basis: Option<MixedBasis>,
-    /// Classical MD coupling settings (`[md.lammps]`, ADR 0068); used by `baandi ces`.
+    /// Molecular dynamics settings: `[md.lammps]` (ADR 0068, `baandi ces`) and
+    /// `[md.bomd]` (Phase 1A native Born-Oppenheimer MD, `baandi md`).
     pub md: Option<MdConfig>,
     /// Mean-field DFT-CES / DFT-CES2 outer-loop settings (`[ces]`, ADR 0068);
     /// used by `baandi ces`.
@@ -113,6 +116,8 @@ pub struct Config {
     /// UX1 (ADR 0053): job selection of the single entry (`crate::task`);
     /// the drivers ignore it, the alias subcommands select their own job.
     pub task: Option<crate::task::TaskTable>,
+    /// Shared typed multi-stage TOML workflow (`[workflow]`, `baandi workflow`).
+    pub workflow: Option<crate::workflow::WorkflowConfig>,
 }
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -816,9 +821,11 @@ impl Config {
         } else {
             dft_engine::Verification::FixedPoint
         };
-        if verification == dft_engine::Verification::Off && self.relax.is_some() {
+        if verification == dft_engine::Verification::Off
+            && (self.relax.is_some() || self.has_bomd() || self.phonon.is_some())
+        {
             return Err(invalid(
-                "relax needs forces from a passed fixed-point verification on every ionic step (ADR 0043 item 5, ONEPATH-1); remove scf.verify = \"off\"".into(),
+                "relax, native md and phonon need forces from a passed fixed-point verification on every ionic step (ADR 0043 item 5, ONEPATH-1); remove scf.verify = \"off\"".into(),
             ));
         }
         // An explicit threshold always wins.
@@ -1593,11 +1600,13 @@ impl MixedBasis {
     }
 }
 
-/// `[md]` (ADR 0068): classical MD engine configuration for `baandi ces`.
+/// `[md]`: molecular dynamics configuration (`[md.lammps]` for `baandi ces`,
+/// `[md.bomd]` for native fixed-cell Born-Oppenheimer MD `baandi md`).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MdConfig {
     pub lammps: Option<LammpsMdConfig>,
+    pub bomd: Option<crate::md::BomdConfig>,
 }
 
 /// `[md.lammps]` (ADR 0068): LAMMPS shared-library path, script, units, and sampling settings.
@@ -2468,11 +2477,16 @@ impl Config {
         config.pseudo_lookup = pseudo_lookup;
         Ok(config)
     }
+    fn has_bomd(&self) -> bool {
+        self.md.as_ref().is_some_and(|m| m.bomd.is_some())
+    }
     fn validate_reference_scope(&self) -> Result<(), ConfigError> {
         if self.compat.reference()
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe
                 || self.collinear()
                 || self.relax.is_some()
+                || self.has_bomd()
+                || self.phonon.is_some()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
         {
             return Err(ConfigError::Invalid(REFERENCE_SCOPE.into()));
@@ -2515,9 +2529,11 @@ impl Config {
             }
             if self.collinear()
                 || self.relax.is_some()
+                || self.has_bomd()
+                || self.phonon.is_some()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress)
             {
-                return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress or relaxation".into()));
+                return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress, relaxation, md or phonons".into()));
             }
         }
         let local_mesh = self.pseudo.local_mesh()?;
@@ -2542,6 +2558,12 @@ impl Config {
             }
             if self.relax.is_some() {
                 derivatives.push("relax");
+            }
+            if self.has_bomd() {
+                derivatives.push("md.bomd");
+            }
+            if self.phonon.is_some() {
+                derivatives.push("phonon");
             }
             if !derivatives.is_empty() {
                 return Err(ConfigError::Invalid(format!(
@@ -2600,7 +2622,12 @@ impl Config {
             s.verify()?;
         }
         self.scf_path()?;
-        self.cell()?;
+        let cell = self.cell()?;
+        if let Some(phonon) = &self.phonon {
+            phonon
+                .validate_config(self, &cell)
+                .map_err(|err| ConfigError::Invalid(err.cause))?;
+        }
         self.symmetry_map()?;
         if let Some(v) = self.output.as_ref().and_then(|o| o.volumetric.as_ref()) {
             v.validate()?;
@@ -2620,6 +2647,10 @@ impl Config {
         if let Some(md) = &self.md {
             md.validate()
                 .map_err(|err| ConfigError::Invalid(format!("md: {err}")))?;
+            if let Some(bomd) = &md.bomd {
+                bomd.to_engine_settings(self.system.atoms.len())
+                    .map_err(|err| ConfigError::Invalid(err.cause))?;
+            }
         }
         if let Some(ces) = &self.ces {
             ces.validate()
@@ -2660,6 +2691,9 @@ impl Config {
         }
         if self.relax.is_some() {
             unsupported.push("relaxation".to_string());
+        }
+        if self.phonon.is_some() {
+            unsupported.push("[phonon]".to_string());
         }
         if self.md.is_some() {
             unsupported.push("[md]".to_string());
@@ -2704,10 +2738,9 @@ impl Config {
         // USPP-S4b: stress and relaxation with a dual grid are available for
         // ultrasoft / PAW runs; the norm-conserving case is rejected after the
         // pseudopotentials are read (`validate_nc_dual_grid_derivatives`).
+        // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] likewise (USPP/PAW
+        // only; the norm-conserving fixed-density start rejects a dual grid).
         for (present, key) in [
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
@@ -2716,6 +2749,8 @@ impl Config {
             (self.solvation.is_some(), "solvation"),
             (self.embedding.is_some(), "embedding"),
             (self.mixed_basis.is_some(), "mixed_basis"),
+            (self.has_bomd(), "md.bomd"),
+            (self.phonon.is_some(), "phonon"),
         ] {
             if present {
                 return invalid(format!(
@@ -2753,6 +2788,17 @@ impl Config {
                 "relax: [relax] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
             )));
         }
+        for (present, key) in [
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+        ] {
+            if present {
+                return Err(ConfigError::Invalid(format!(
+                    "{key}: [{key}] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-PAW-NSCF-BANDS)"
+                )));
+            }
+        }
         Ok(())
     }
     /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
@@ -2772,10 +2818,11 @@ impl Config {
         // USPP-S4a/S4b: forces, stress and fixed-/variable-cell relaxation
         // are available (relaxation itself requires unpolarized fixed
         // occupations, as for norm-conserving runs).
+        // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] run the generalized
+        // fixed-density solve (unpolarized; collinear spin is rejected by
+        // name below, before any SCF, and again in the engine and the
+        // post-SCF context).
         for (present, key) in [
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
@@ -2785,11 +2832,30 @@ impl Config {
             (self.embedding.is_some(), "embedding"),
             (self.mixed_basis.is_some(), "mixed_basis"),
             (self.dispersion.is_some(), "dispersion"),
+            (self.has_bomd(), "md.bomd"),
+            (self.phonon.is_some(), "phonon"),
         ] {
             if present {
                 return invalid(format!(
                     "{key}: [{key}] is not supported with {WHAT} (stage S4/S5)"
                 ));
+            }
+        }
+        if self
+            .spin
+            .as_ref()
+            .is_some_and(|s| s.mode != SpinMode::Unpolarized)
+        {
+            for (present, key) in [
+                (self.bands.is_some(), "bands"),
+                (self.dos.is_some(), "dos"),
+                (self.nscf.is_some(), "nscf"),
+            ] {
+                if present {
+                    return invalid(format!(
+                        "{key}: [{key}] with collinear spin is not supported with {WHAT} (the augmented fixed-density solve is unpolarized only; stage S5)"
+                    ));
+                }
             }
         }
         if self
@@ -3617,6 +3683,15 @@ pub struct Subspace {
     pub window_ha: Option<[f64; 2]>,
     /// Explicit 1-based inclusive band index range [first, last].
     pub band_range: Option<[usize; 2]>,
+    /// Optional inner frozen energy window [min, max] in Ha relative to the
+    /// reference energy (VBM or Fermi level) for SMV disentanglement.
+    pub frozen_window_ha: Option<[f64; 2]>,
+    /// Maximum iterations for SMV frozen-window disentanglement (default 200).
+    pub disentangle_max_iter: Option<usize>,
+    /// Linear mixing factor in (0, 1] for SMV disentanglement (default 0.5).
+    pub disentangle_mix: Option<f64>,
+    /// Convergence tolerance on |Delta Omega_I| in Bohr^2 for SMV disentanglement (default 1e-10).
+    pub disentangle_tol: Option<f64>,
     /// Minimum acceptable overlap eigenvalue of S = A^H A (default 1e-10).
     pub singular_tolerance: Option<f64>,
     /// Single-selector shorthand (plan 3.6): species label.

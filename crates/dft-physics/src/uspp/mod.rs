@@ -21,10 +21,13 @@
 //!   `int V Q_ab^I` of `D^eff`, and the deterministic `becsum` accumulation.
 //! - [`derivatives`] (S4a): the generalized nonlocal + overlap force and the
 //!   augmentation force (ADR 0067 decision 9, design 8.1).
+//! - [`symmetry::BecsumSymmetrizer`]: Wigner-D group average of the becsum
+//!   for nonmagnetic runs (building block only, not wired into any path).
 pub mod augmentation;
 pub mod derivatives;
 pub mod hamiltonian;
 pub mod overlap;
+pub mod symmetry;
 
 pub use augmentation::{AugmentationTables, accumulate_becsum, pack_blocks, unpack_blocks};
 pub use hamiltonian::DistributedGeneralizedComplexHamiltonian;

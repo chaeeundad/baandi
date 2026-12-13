@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore the bias window of an armchair graphene nanoribbon and compare verified fixed-Hamiltonian NEGF currents with the Fermi level inside the gap and in the conduction band.">
+<title>Opening a channel · BAANDI GNR I–V explorer</title>
+<style>
+:root{color-scheme:light;--ink:#152b38;--muted:#48616b;--paper:#f1f5f3;--white:#fff;--rule:#d2dfdb;--teal:#087268;--teal-dark:#07564e;--amber:#ad531c;--mint:#d9f1e9;--peach:#fce9dd;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--sans:system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font:1rem/1.55 var(--sans);color:var(--ink)}h1,h2,h3,p,figure{margin:0}a{color:var(--teal-dark);text-underline-offset:.2em}a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #a35122;outline-offset:3px}
+.shell{width:min(100% - 2rem,1180px);margin:auto}.top{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;padding:1rem 0;border-bottom:1px solid var(--rule);font-size:.88rem}.top strong{letter-spacing:.12em}.top a{font-weight:650}
+header{position:relative;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(220px,1fr);gap:1rem;align-items:center;padding:2rem 0 1.45rem}
+.eyebrow{font-size:.78rem;letter-spacing:.105em;text-transform:uppercase;font-weight:800;color:var(--teal-dark)}h1{font-size:clamp(2.1rem,5vw,4.15rem);line-height:1.03;letter-spacing:-.062em;margin:.22em 0 .23em;text-wrap:balance}header p:not(.eyebrow){max-width:67ch;color:var(--muted)}.lattice{margin:0;align-self:stretch;display:grid;align-items:center;opacity:.9}.lattice svg{width:100%;height:auto;min-height:100px}
+.grid{display:grid;grid-template-columns:minmax(0,1.54fr) minmax(0,1fr);gap:1rem;align-items:start}.panel{border:1px solid var(--rule);border-radius:1.15rem;background:var(--white);padding:clamp(.78rem,2vw,1.25rem);box-shadow:0 7px 25px #0d332b07;min-width:0}.kicker{color:var(--teal-dark);font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;font-weight:800}h2{font-size:1.42rem;letter-spacing:-.035em;line-height:1.16;margin:.15rem 0 .35rem}.caption,.hint,.legend{font-size:.87rem;color:var(--muted)}.legend{display:flex;gap:.45rem 1rem;flex-wrap:wrap;margin:.6rem 0 .15rem}.swatch{height:.67em;width:.67em;margin:0 .35em 0 0;display:inline-block;background:var(--teal);border-radius:50%}.swatch.gap{border-radius:1px;background:var(--amber);transform:rotate(45deg)}.chart,.bands{display:block;width:100%;overflow:visible}.chart text,.bands text{font:13px var(--sans);fill:var(--muted)}.chart .axis-title,.bands .axis-title{font-weight:700;fill:var(--ink)}.chart .datalabel{font-size:12px}.readout{font:700 clamp(1.7rem,6vw,2.7rem)/1 var(--mono);letter-spacing:-.07em}.readout span{font-size:.55em;font-weight:500;letter-spacing:0}.control-top{display:flex;gap:.9rem .6rem;justify-content:space-between;align-items:center;margin:.65rem 0 .25rem;flex-wrap:wrap}label{font-size:.93rem;font-weight:700}input[type=range]{display:block;width:100%;accent-color:var(--teal);margin:.5rem 0;min-height:2rem;cursor:ew-resize}.slider-labels{display:flex;justify-content:space-between;color:var(--muted);font: .79rem var(--mono)}.pills{display:flex;flex-wrap:wrap;gap:.45rem;margin:.65rem 0}.pills button{background:#f7fbf9;border:1px solid var(--rule);border-radius:100px;min-height:44px;padding:.38rem .75rem;font:650 .85rem var(--sans);color:var(--teal-dark);cursor:pointer}.pills button:hover{background:var(--mint)}.pills button[aria-pressed=true]{background:var(--teal-dark);border-color:var(--teal-dark);color:#fff}
+.status{padding:.76rem .85rem;border-radius:.73rem;background:#ecf7f3;display:grid;gap:.15rem;border-left:4px solid var(--teal);margin-top:.5rem;min-height:5.5rem}.status[data-kind=open]{background:#fdf1e7;border-color:var(--amber)}.status strong{line-height:1.25}.status small{font-size:.85rem;color:var(--muted)}.observed{margin:.45rem 0 .65rem;min-height:2.8rem;font-size:.9rem;color:var(--muted)}.observed strong{color:var(--ink)}.observed .values{font:650 .88rem var(--mono)}.chart-note{margin-top:.35rem}.bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin:1rem 0 1.25rem}details summary{cursor:pointer;font-weight:750;color:var(--ink);padding:.3em 0;min-height:44px}details summary:first-child{list-style-position:outside;margin-left:1.05rem}details[open] summary{margin-bottom:.25rem}.drawer>p+p,.drawer>p+ul{margin-top:.65rem}.drawer ul{padding-left:1.25rem}.drawer li+li{margin-top:.26rem}.drawer code{font: .9em var(--mono)}.scroll{overflow:auto}.data-table{border-collapse:collapse;width:100%;font-size:.85rem}.data-table th,.data-table td{padding:.31rem .4rem;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}.data-table th:first-child,.data-table td:first-child{text-align:left}.data-table td{font-family:var(--mono);font-variant-numeric:tabular-nums}.foot{padding:.75rem 0 2rem;color:var(--muted);font-size:.85rem;border-top:1px solid var(--rule)}.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:840px){header{grid-template-columns:minmax(0,1fr) minmax(130px,.45fr)}.grid{grid-template-columns:minmax(0,1fr)}.bottom{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:530px){.shell{width:calc(100% - 1rem)}.top{padding:.65rem 0}header{grid-template-columns:minmax(0,1fr);padding:1.25rem .2rem .85rem;gap:0}.lattice{display:none}.panel{border-radius:.8rem}.grid,.bottom{gap:.65rem}.bottom{margin-top:.65rem}h1{max-width:15ch}.hint{line-height:1.45}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <nav class="top" aria-label="Artifact navigation"><strong>BAANDI</strong><a href="./index.html">All visual reports</a></nav>
+  <header>
+    <div>
+      <p class="eyebrow">Transport notebook · Armchair graphene nanoribbon</p>
+      <h1>When does this ribbon conduct?</h1>
+      <p id="summary">At +0.327 V, putting the Fermi level in a conduction band gives +48.9 µA; putting it inside the gap gives effectively zero. With the Fermi level fixed inside the gap, the current rises to 13.41 µA at +1.50 V. Drag the bias to see when the chemical-potential window reaches a band.</p>
+    </div>
+    <figure class="lattice" aria-hidden="true">
+      <svg viewBox="0 0 380 124"><defs><linearGradient id="lattice-ink" x2="1" y2="0"><stop stop-color="#0a7464" stop-opacity=".1"/><stop offset=".75" stop-color="#0a7464" stop-opacity=".55"/><stop offset="1" stop-color="#0a7464" stop-opacity=".2"/></linearGradient></defs><g id="lattice-bonds"></g><path d="M22 101H344" stroke="#749d94" stroke-width="1.5" stroke-dasharray="2 5"/><text x="22" y="118" fill="#48616b" font-size="11" font-family="system-ui" letter-spacing="1.2">ARMCHAIR RIBBON · SCHEMATIC</text></svg>
+    </figure>
+  </header>
+  <div class="grid">
+    <section class="panel" aria-labelledby="iv-title">
+      <p class="kicker">Computed samples</p><h2 id="iv-title">Current versus bias</h2>
+      <p class="caption">Same junction, two separately fixed Fermi levels. Connecting segments guide the eye.</p>
+      <div class="legend" aria-hidden="true"><span><i class="swatch"></i>Fermi level in conduction band</span><span><i class="swatch gap"></i>Fermi level inside gap</span></div>
+      <svg id="iv" class="chart" role="img" aria-label="Graph of sampled current versus applied voltage in the conduction-band and in-gap reference cases"></svg>
+      <p class="hint chart-note" id="range-note"></p>
+      <details class="drawer"><summary>View calculated values</summary><div class="scroll"><table class="data-table"><caption class="sr">Calculated I–V samples; blank cells have no calculated point</caption><thead><tr><th scope="col">Bias (V)</th><th scope="col">Conduction (µA)</th><th scope="col">In gap (µA)</th></tr></thead><tbody id="table"></tbody></table></div></details>
+    </section>
+    <section class="panel" aria-labelledby="bands-title">
+      <p class="kicker">Illustration · Fermi level inside gap</p><h2 id="bands-title">Where is the bias window?</h2>
+      <div class="control-top"><label for="bias">Symmetric bias</label><output class="readout" id="bias-label" for="bias"></output></div>
+      <input id="bias" type="range" min="-1.55" max="1.55" step=".001" value=".327" aria-describedby="bias-note">
+      <div class="slider-labels" aria-hidden="true"><span>−1.55 V</span><span>0</span><span>+1.55 V</span></div>
+      <div class="pills" aria-label="Bias shortcuts"><button type="button" data-v="0">Zero bias</button><button type="button" data-v=".327">Near zero</button><button type="button" data-v="1.067">At edge</button><button type="button" data-v="1.30">Past edge</button></div>
+      <p class="hint" id="bias-note">Use the slider or arrow keys. The bands stay fixed while the left and right chemical potentials shift by ±V/2 in eV.</p>
+      <svg id="bands" class="bands" role="img" aria-label="Energy diagram showing lead band edges and the left and right chemical potentials"></svg>
+      <div class="status" id="regime" role="status"><strong id="regime-title"></strong><small id="regime-detail"></small></div>
+      <p id="sample" class="observed" aria-live="polite"></p>
+    </section>
+  </div>
+  <div class="bottom">
+    <details class="panel drawer" open><summary>What is held fixed?</summary><p>The model has a width-7 armchair ribbon, an edge impurity in a five-layer junction, and identical leads at 100 K. The gap reference is 0 eV. The narrow conduction reference is +1.578 eV on the same model energy scale.</p><p>The sampled lead band edges are −0.734 eV and +0.534 eV. A symmetric zero-temperature window first reaches the conduction edge near 1.07 V. That estimate is a channel condition; the current depends on transmission and is rounded by finite temperature.</p></details>
+    <details class="panel drawer" open><summary>What does this not predict?</summary><p>This is a fixed-Hamiltonian tight-binding NEGF model. It does not solve a new charge density or electrostatic potential at each bias. The high-bias curves are illustrative model results, not quantitative predictions for a fabricated device.</p><p>See <a href="https://github.com/chaeeundad/baandi/pull/237">BAANDI Phase 3 fixed-H I–V, including the GNR holdout</a>, and <a href="https://github.com/chaeeundad/baandi/pull/236">the lead and junction construction</a>.</p></details>
+  </div>
+  <p class="foot"><a href="gnr-negf-iv-demo.svg">Wide-bias figure (SVG)</a> · <a href="gnr-negf-iv-data.csv">Raw wide-bias samples (CSV)</a></p><footer class="foot">BAANDI research visual artifact · Energies use the model’s common reference. Voltage bias is Δμ/e.</footer>
+  <noscript><p class="panel">JavaScript enables the interactive graph. At +0.327 V, the computed conduction-band current is +48.9 µA and the in-gap current is effectively zero.</p></noscript>
+</main>
+<script id="gnr-data" type="application/json">
+{
+  "conduction": [
+    [
+      -0.326536634951856,
+      -48.91569887597732
+    ],
+    [
+      0.0,
+      0.0
+    ],
+    [
+      0.163268317475928,
+      24.47719702686043
+    ],
+    [
+      0.326536634951856,
+      48.91569887597732
+    ]
+  ],
+  "gapNarrow": [
+    [
+      -0.326536634951856,
+      -1.996600191159193e-20
+    ],
+    [
+      0.0,
+      0.0
+    ],
+    [
+      0.163268317475928,
+      8.15546051467533e-21
+    ],
+    [
+      0.326536634951856,
+      1.996600191159193e-20
+    ]
+  ],
+  "gapWide": [
+    [
+      -1.3,
+      -6.269804222704763
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      0.326536634951856,
+      1.996600191159193e-20
+    ],
+    [
+      0.6,
+      4.4544730696152466e-13
+    ],
+    [
+      0.8,
+      3.3315306101428347e-08
+    ],
+    [
+      0.95,
+      0.00019880087060328614
+    ],
+    [
+      1.05,
+      0.05936096856941164
+    ],
+    [
+      1.15,
+      1.5946414852408748
+    ],
+    [
+      1.3,
+      6.269804222704763
+    ],
+    [
+      1.5,
+      13.411339482461452
+    ]
+  ],
+  "wideNote": "In-gap sweep: +0 to +1.50 V, with a separate calculated \u22121.30 V parity check (not a negative sweep). The conduction reference was computed only within \u00b10.327 V. The slider does not calculate or interpolate current.",
+  "provenance": {
+    "temperature_K": 100,
+    "equilibrium_EF_Ha": 0,
+    "eta_Ha": 1e-10,
+    "model": "fixed_h_landauer_non_self_consistent",
+    "base_fixture_source_sha256": "ede182c45fa8b72ffdbe85d4fec329cf2f6cabb1191fca78bd48093cee887a88",
+    "wide_harness_source_sha256": "59469710cd52d83e2f313971dc209221d4c73bc3d1d202f8810fd0e2b6fe357c"
+  }
+}
+</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const dataset=JSON.parse($("gnr-data").textContent);
+const CB=0.01960611122144415*27.211386245988, VB=-0.02695597565657517*27.211386245988;
+const near=(a,b)=>Math.abs(a-b)<=.00055;
+const valid=rows=>rows.filter(r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite));
+const conduction=valid(dataset.conduction).sort((a,b)=>a[0]-b[0]);
+const extra=valid(dataset.gapWide);
+const gap=[];
+for(const row of [...valid(dataset.gapNarrow),...extra]){const i=gap.findIndex(p=>near(p[0],row[0]));if(i<0)gap.push(row);else gap[i]=row}
+gap.sort((a,b)=>a[0]-b[0]);
+const all=[...conduction,...gap], xbound=Math.max(1.55,...all.map(p=>Math.abs(p[0])));
+const floorUnit=10**Math.floor(Math.log10(Math.max(1,...all.map(p=>Math.abs(p[1])))));
+const ybound=Math.ceil(Math.max(1,...all.map(p=>Math.abs(p[1])))*1.13/floorUnit)*floorUnit;
+const mint="#087268", amber="#ad531c", axis="#526971", grid="#dce7e2", ink="#152b38";
+const Ns="http://www.w3.org/2000/svg";
+function node(parent,name,attrs={},str){const n=document.createElementNS(Ns,name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(str!==undefined)n.textContent=str;parent.appendChild(n);return n}
+const line=(s,x1,y1,x2,y2,stroke=grid,other={})=>node(s,"line",{x1,y1,x2,y2,stroke,...other});
+const label=(s,x,y,str,other={})=>node(s,"text",{x,y,...other},str);
+const shape=(s,x,y,who,focus=false)=>who==="gap"?node(s,"path",{d:"M"+x+" "+(y-6)+"l6 6-6 6-6-6Z",fill:amber,stroke:"white","stroke-width":focus?1.8:1}):node(s,"circle",{cx:x,cy:y,r:focus?5.6:4.6,fill:mint,stroke:"white","stroke-width":1});
+function us(n){if(n===null)return"—";if(Object.is(n,-0)||n===0)return"0";if(Math.abs(n)<.001)return n.toExponential(3);if(Math.abs(n)<1)return n.toPrecision(4);return n.toFixed(2)}
+function signed(n,k=3){return(n<0?"−":n>0?"+":"")+Math.abs(n).toFixed(k)}
+function chart(){
+  const s=$("iv"), w=Math.max(280,Math.floor(s.getBoundingClientRect().width)), h=w<430?264:318;
+  s.setAttribute("viewBox",[0,0,w,h].join(" "));s.setAttribute("height",h);s.replaceChildren();
+  const l=51,r=w-12,t=15,b=h-46,x=v=>l+(v+xbound)*(r-l)/(2*xbound),y=v=>b-(v+ybound)*(b-t)/(2*ybound);
+  for(let j=-2;j<=2;j++){const value=j*ybound/2;line(s,l,y(value),r,y(value),j?grid:"#9aafa8");label(s,l-8,y(value)+4,value.toFixed(0),{"text-anchor":"end"})}
+  const nx=w<430?2:3;
+  for(let j=-nx;j<=nx;j++){const value=j*.5*(nx===2?1.5:1);if(Math.abs(value)>xbound+.001)continue;line(s,x(value),t,x(value),b,j?grid:"#9aafa8");label(s,x(value),b+20,value.toFixed(2).replace(/0$/,""),{"text-anchor":"middle"})}
+  label(s,(l+r)/2,h-8,"Bias (V)",{class:"axis-title","text-anchor":"middle"});
+  label(s,13,(t+b)/2,"Current (µA)",{class:"axis-title",transform:"rotate(-90 13 "+((t+b)/2)+")","text-anchor":"middle"});
+  for(const [row,key,color] of [[gap,"gap",amber],[conduction,"conduction",mint]]){
+    for(let i=1;i<row.length;i++){const [a,b]=[row[i-1],row[i]];if(b[0]-a[0]<.45)line(s,x(a[0]),y(a[1]),x(b[0]),y(b[1]),color,{"stroke-opacity":.65,"stroke-width":2,"stroke-dasharray":"4 4"});}
+    for(const p of row){const z=shape(s,x(p[0]),y(p[1]),key);node(z,"title",{},signed(p[0])+" V: "+us(p[1])+" µA ("+key+")")}
+  }
+  const guide=x(+($("bias").value));line(s,guide,t,guide,b,ink,{"stroke-opacity":.74,"stroke-width":1.1,"stroke-dasharray":"2 4"});
+  for(const [rows,key] of [[gap,"gap"],[conduction,"conduction"]]){
+    const p=rows.find(r=>near(r[0],+($("bias").value)));if(p){node(s,"circle",{cx:x(p[0]),cy:y(p[1]),r:9,fill:"none",stroke:key==="gap"?amber:mint,"stroke-width":1.25});shape(s,x(p[0]),y(p[1]),key,true)}
+  }
+}
+function band(v){
+  const s=$("bands"), w=Math.max(260,Math.floor(s.getBoundingClientRect().width)),h=190,l=64,r=w-24,t=18,b=161;
+  s.setAttribute("viewBox",[0,0,w,h].join(" "));s.setAttribute("height",h);s.replaceChildren();
+  const y=e=>t+(.91-e)*(b-t)/1.82, half=v/2, high=Math.abs(half),low=-high;
+  node(s,"rect",{x:l,y:t,width:r-l,height:y(CB)-t,fill:"#dceee8",rx:4});
+  node(s,"rect",{x:l,y:y(VB),width:r-l,height:b-y(VB),fill:"#edf2f6",rx:4});
+  node(s,"rect",{x:l+2,y:y(high),width:r-l-4,height:Math.max(1,y(low)-y(high)),fill:"#ead5c1","fill-opacity":.58});
+  line(s,l,y(CB),r,y(CB),mint);line(s,l,y(VB),r,y(VB),axis);
+  line(s,l,y(0),r,y(0),"#a9b7b6",{"stroke-dasharray":"2 4"});
+  label(s,l-5,y(CB)+4,"+0.534",{"text-anchor":"end"});label(s,l-5,y(VB)+4,"−0.734",{"text-anchor":"end"});
+  label(s,l-5,y(0)+4,"0 eV",{"text-anchor":"end"});
+  label(s,r-3,t+13,"Conduction band",{"text-anchor":"end",class:"axis-title"});
+  label(s,r-3,b-4,"Valence band",{"text-anchor":"end",class:"axis-title"});
+  const margin=9,mid=(l+r)/2;
+  line(s,l+margin,y(half),mid-4,y(half),mint,{"stroke-width":2.5});
+  line(s,mid+4,y(-half),r-margin,y(-half),amber,{"stroke-width":2.5});
+  label(s,l+margin,y(half)-5,"μ left",{"text-anchor":"start",class:"axis-title"});
+  label(s,r-margin,y(-half)-5,"μ right",{"text-anchor":"end",class:"axis-title"});
+  label(s,8,13,"Energy",{class:"axis-title"});
+}
+function update(v){const value=Number(v);$("bias-label").innerHTML=signed(value)+" <span>V</span>";
+  const high=Math.abs(value)/2;
+  const rounded=Math.abs(high-CB)<=.0006;
+  const g=gap.find(p=>near(p[0],value)),c=conduction.find(p=>near(p[0],value));
+  $("regime").dataset.kind=high>CB?"open":"gap";
+  if(high>=Math.abs(VB)){$("regime-title").textContent="The window reaches both band edges";$("regime-detail").textContent="Both edge energies lie within the zero-temperature bias window."}
+  else if(rounded){$("regime-title").textContent="At the conduction-band edge";$("regime-detail").textContent="Near the first channel threshold, about 1.07 V in this model."}
+  else if(high>CB){$("regime-title").textContent="The window reaches the conduction band";$("regime-detail").textContent="Propagating states enter the bias window. Their transmission sets the current."}
+  else {$("regime-title").textContent="The window lies inside the gap";$("regime-detail").textContent="No propagating lead states in the illustrated zero-temperature window. The I–V samples use 100 K."}
+  $("sample").replaceChildren();
+  if(g||c){const title=document.createElement("strong");title.textContent="Calculated at "+signed((g||c)[0])+" V: ";const metrics=document.createElement("span");metrics.className="values";
+    metrics.textContent=[g?(Math.abs(g[1])<1e-8?"in gap ≈ 0":"in gap "+us(g[1])):null,c?"conduction "+us(c[1]):null].filter(Boolean).join(" · ")+" µA";$("sample").append(title,metrics)}
+  else {$("sample").textContent="Diagram only: no current sample at this exact bias."}
+  for(const q of document.querySelectorAll("[data-v]"))q.setAttribute("aria-pressed",near(+q.dataset.v,value));
+  chart();band(value);
+}
+const unique=[];for(const r of [...all].sort((a,b)=>a[0]-b[0]))if(!unique.some(v=>near(v,r[0])))unique.push(r[0]);
+for(const v of unique){const tr=document.createElement("tr");const c=conduction.find(p=>near(p[0],v)),g=gap.find(p=>near(p[0],v));for(const v0 of [signed(v,6),us(c?.[1]??null),us(g?.[1]??null)]){const td=document.createElement("td");td.textContent=v0;tr.append(td)}$("table").append(tr)}
+$("range-note").textContent=dataset.wideNote;
+for(let col=0;col<13;col++)for(let row=0;row<3;row++){
+  const cx=33+col*27.7,cy=27+row*30+(col%2?15:0);if(cy>87)continue;
+  const coords=Array.from({length:6},(_,i)=>[cx+17*Math.cos(i*Math.PI/3),cy+17*Math.sin(i*Math.PI/3)]);
+  node($("lattice-bonds"),"polygon",{points:coords.map(p=>p.join(",")).join(" "),fill:"none",stroke:"url(#lattice-ink)","stroke-width":1.15});
+  for(const [a,b] of coords)node($("lattice-bonds"),"circle",{cx:a,cy:b,r:1.75,fill:"#0a7464","fill-opacity":.38});
+}
+node($("lattice-bonds"),"circle",{cx:216,cy:53,r:5,fill:"#ad531c",stroke:"white","stroke-width":1.8});
+$("bias").min=-xbound;$("bias").max=xbound;
+$("bias").addEventListener("input",e=>update(e.target.value));
+for(const q of document.querySelectorAll("[data-v]"))q.addEventListener("click",()=>{$("bias").value=q.dataset.v;update(q.dataset.v)});
+let queued=false;window.addEventListener("resize",()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;update($("bias").value)})}});
+update($("bias").value);
+</script>
+</body>
+</html>

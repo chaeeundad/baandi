@@ -568,6 +568,7 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
     ),
     ("crpa", "docs/decisions/0063-crpa-conventions.md", None),
     ("relax", "docs/user/relaxation.md", None),
+    ("phonon", "docs/roadmap/md-phonons-plan.md", None),
     (
         "dispersion",
         "docs/cli.md",
@@ -598,6 +599,11 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
     (
         "task",
         "docs/decisions/0053-single-entry-and-progress-stream.md",
+        None,
+    ),
+    (
+        "workflow",
+        "docs/architecture/shared-toml-workflows.md",
         None,
     ),
     (
@@ -931,6 +937,14 @@ pub fn annotations() -> Vec<Key> {
             .rule("absent: band_range or all solved bands"),
         k("subspace.band_range", "index", "One-based inclusive band range [first, last].").excl(&["subspace.window_ha"])
             .rule("absent: window_ha or all solved bands"),
+        k("subspace.frozen_window_ha", "Ha", "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.")
+            .rule("absent: no frozen-window disentanglement"),
+        k("subspace.disentangle_max_iter", "count", "Maximum iterations of SMV frozen-window disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MAX_ITER),
+        k("subspace.disentangle_mix", "dimensionless", "Linear mixing factor in (0, 1] for SMV disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MIX),
+        k("subspace.disentangle_tol", "Bohr^2", "Convergence tolerance on Delta Omega_I for SMV disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_TOL),
         k("subspace.singular_tolerance", "dimensionless", "Smallest accepted eigenvalue of the overlap S = A^H A.")
             .d(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE),
         k("subspace.species", "-", "Single selector: species label of the projected orbitals.").excl(&["subspace.projections"])
@@ -1086,8 +1100,22 @@ pub fn annotations() -> Vec<Key> {
         k("embedding.ewald_eta", "Bohr^-1", "Ewald splitting parameter of the QM-MM cross sum.").rule("sqrt(pi) / Omega^(1/3)"),
         k("embedding.ewald_tail_target", "dimensionless", "Truncation target of the QM-MM Ewald sum, in (0, 1).")
             .d(dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET),
-        // [md] & [md.lammps]
-        k("md", "-", "Classical MD engine configuration for `baandi ces` (ADR 0068)."),
+        // [md], [md.lammps] & [md.bomd]
+        k("md", "-", "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`)."),
+        k("md.bomd", "-", "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE)."),
+        k("md.bomd.ensemble", "-", "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).").d("nve"),
+        k("md.bomd.dt_fs", "fs", "Velocity Verlet integration time step (finite and > 0).").d(1.0),
+        k("md.bomd.steps", "steps", "Number of Velocity Verlet propagation steps (total frames = steps + 1).").d(100),
+        k("md.bomd.initial_velocities", "-", "Initial nuclear velocity preparation mode.").d("zero"),
+        k("md.bomd.temperature_k", "K", "Target temperature for Maxwell-Boltzmann initial velocities.").rule("required when initial_velocities = \"maxwell_boltzmann\""),
+        k("md.bomd.seed", "-", "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.").d(0),
+        k("md.bomd.velocities", "Bohr/a.u. or A/fs", "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).").rule("required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs"),
+        k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.").d(true),
+        k("md.bomd.warm_start", "-", "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.")
+            .d(true)
+            .note("Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures"),
+        k("md.bomd.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
+        k("md.bomd.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
         k("md.lammps", "-", "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068)."),
         k("md.lammps.library_path", "path", "Path to liblammps shared library (highest priority; relative to input file directory).").rule("absent: fall back to --config, ~/.baandi.conf, then BAANDI managed cache"),
         k("md.lammps.input_script", "path", "LAMMPS setup script executed before the fix external MD run (relative to input file directory).").rule("absent: require pre-configured LAMMPS script in workflow"),
@@ -1133,11 +1161,106 @@ pub fn annotations() -> Vec<Key> {
         k("ces.pauli_species[].symbol", "-", "Chemical element symbol (e.g. O, H)."),
         k("ces.pauli_species[].repulsion_a_au", "Ha*Bohr^3", "Pauli repulsion amplitude a_b in atomic units (>= 0)."),
         k("ces.pauli_species[].polarizability_alpha_bohr3", "Bohr^3", "Isotropic atomic polarizability alpha_b (>= 0)."),
+        // [phonon]
+        k("phonon", "-", "Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off)."),
+        k("phonon.method", "-", "Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators).")
+            .d("finite_difference"),
+        k("phonon.displacement_bohr", "Bohr", "Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference).").d(dft_engine::phonon::DEFAULT_DISPLACEMENT_BOHR),
+        k("phonon.supercell", "count", "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).")
+            .d(json!([1, 1, 1]))
+            .note("for finite_difference, [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`) and [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3); for dfpt, supercell must be [1, 1, 1] because arbitrary q-points are solved directly on the primitive cell"),
+        k("phonon.asr", "-", "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).").d("simple"),
+        k("phonon.asr_max_iterations", "count", "Maximum iterations when `phonon.asr = \"iterative\"`.")
+            .d(dft_engine::phonon::DEFAULT_ASR_MAX_ITERATIONS)
+            .note("if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = \"not_converged\", and a non-null asr_warning"),
+        k("phonon.asr_tolerance", "Ha/Bohr^2", "Residual tolerance when `phonon.asr = \"iterative\"`.").d(dft_engine::phonon::DEFAULT_ASR_TOLERANCE_HA_BOHR2),
+        k("phonon.symmetrize_force_constants", "-", "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded).").d(true),
+        k("phonon.q_points", "fractional", "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set).")
+            .d(json!([[0.0, 0.0, 0.0]]))
+            .note("for finite_difference with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; for dfpt, arbitrary primitive fractional q-points are solved directly"),
+        k("phonon.q_grid", "count", "Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path).")
+            .excl(&["phonon.q_path"])
+            .rule("absent: evaluate phonon.q_path or phonon.q_points")
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.q_path", "-", "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.")
+            .excl(&["phonon.q_grid"])
+            .rule("absent: evaluate phonon.q_grid or phonon.q_points")
+            .note("for finite_difference with supercell = [1, 1, 1], non-Gamma path points are rejected fail-closed before any force evaluation; for dfpt, every point along the path is solved directly on the primitive cell"),
+        k("phonon.q_path[].label", "-", "High-symmetry point label (e.g. G, X, L)."),
+        k("phonon.q_path[].fractional", "fractional", "Fractional reciprocal-space coordinates of the vertex."),
+        k("phonon.q_path[].break_before", "-", "Start a new disconnected path segment at this vertex.").d(false),
+        k("phonon.q_path_intervals", "count", "Subdivisions per connected segment when `phonon.q_path` is provided.").d(20),
+        k("phonon.q_path_spacing", "Bohr^-1", "Optional maximum reciprocal spacing when `phonon.q_path` is provided.").rule("absent: use phonon.q_path_intervals"),
+        k("phonon.warm_start", "-", "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference).").d(true),
+        k("phonon.evaluate_equilibrium", "-", "Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference).").d(true),
+        k("phonon.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
+        k("phonon.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
+        k("phonon.dfpt_sternheimer_tol", "Ha", "DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_STERNHEIMER_TOLERANCE)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_scf_tol", "Ha", "DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_DFPT_SCF_TOLERANCE)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_max_iterations", "count", "Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_DFPT_MAX_ITERATIONS)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_mixing_beta", "dimensionless", "DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_DFPT_MIXING_BETA)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_max_cg_iterations", "count", "Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_STERNHEIMER_MAX_ITERATIONS)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         // [task]
-        k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need a [relax] table; [relax] without one of them is an error"),
-        k("task.resume", "-", "relax / cell-relax: continue from restart.json in the output directory.").d(false),
+        k("task", "-", "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it)."),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type"),
+        k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
+            .d(false)
+            .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),
         k("task.checkpoint_dir", "path", "nscf / rpa: per-k or per-q checkpoint directory.").rule("absent: no checkpoints"),
+        // [workflow]
+        k("workflow", "-", "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts)."),
+        k("workflow.cache", "-", "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).")
+            .d("reuse"),
+        k("workflow.cache_dir", "path", "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).")
+            .rule("absent: <output.directory>/.workflow-cache"),
+        k("workflow.stages", "-", "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles)."),
+        k("workflow.stages[].id", "-", "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`)."),
+        k("workflow.stages[].kind", "-", "Stage kind (`scf`, `bands`, `dos`)."),
+        k("workflow.stages[].depends_on", "-", "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).")
+            .rule("absent: none (required for bands/dos, forbidden for scf)"),
+        k("workflow.stages[].output_subdir", "path", "Optional relative output subdirectory under the run/sample output root.")
+            .rule("absent: stages/<id>"),
+        k("workflow.stages[].bands_nbands", "count", "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).")
+            .rule("absent: inherit [bands] or sample override"),
+        k("workflow.stages[].bands_points_per_segment", "count", "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).")
+            .rule("absent: inherit [bands] or sample override"),
+        k("workflow.stages[].dos_kgrid", "count", "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_sigma_ev", "eV", "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_spacing_ev", "eV", "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_nbands", "count", "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.samples", "-", "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).")
+            .rule("absent: single unparameterized workflow run"),
+        k("workflow.samples[].id", "-", "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`."),
+        k("workflow.samples[].ecutwfc_ry", "Ry", "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).")
+            .rule("absent: inherit [basis].ecutwfc_ry"),
+        k("workflow.samples[].kgrid", "count", "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).")
+            .rule("absent: inherit [basis] k-point specification"),
+        k("workflow.samples[].bands_nbands", "count", "Sample override of `bands.nbands` (preserves `scf_id`).")
+            .rule("absent: inherit [bands].nbands"),
+        k("workflow.samples[].bands_points_per_segment", "count", "Sample override of `bands.points_per_segment` (preserves `scf_id`).")
+            .rule("absent: inherit [bands].points_per_segment"),
+        k("workflow.samples[].dos_kgrid", "count", "Sample override of `dos.dos_kgrid` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].dos_kgrid"),
+        k("workflow.samples[].dos_sigma_ev", "eV", "Sample override of `dos.sigma_ev` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].sigma_ev"),
+        k("workflow.samples[].dos_spacing_ev", "eV", "Sample override of `dos.spacing_ev` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].spacing_ev"),
+        k("workflow.samples[].dos_nbands", "count", "Sample override of `dos.nbands` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].nbands"),
         // [preflight]
         k("preflight", "-", "Optional advisory structure checks (findings, no change of the input)."),
         k("preflight.minimum_distance_bohr", "Bohr", "Warn when two atoms are closer.").rule("absent: no check"),

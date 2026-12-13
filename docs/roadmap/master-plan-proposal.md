@@ -1,5 +1,7 @@
 # Master plan proposal
 
+For merged scope and open qualification work see the [current roadmap](README.md). The dated baseline below records the original plan.
+
 | Scope | Authority | Companion |
 | --- | --- | --- |
 | Seven phases, twelve architecture decisions and twenty prerequisite-ordered proposed tickets | Proposal only; does not authorize expansion of current scope | [Feature matrix](../research/dft-feature-matrix.md) |
@@ -257,5 +259,5 @@ The two new documents are left uncommitted for architect/user review.
 - [Coupling roadmap](coupling.md), [scientific coupling](../architecture/scientific-coupling.md), [ADR 0017](../decisions/0017-coupling-commitments.md), 2026, proposed design and user gates.
 - [ADR 0018: PBE](../decisions/0018-pbe-via-xcx.md), 2026, accepted with implementation results and deferred real-Si reference.
 - [ADR 0001: backend isolation](../decisions/0001-numerical-backend-isolation.md), 2026, including subsequent scoped-thread notes; [ADR 0019: optional MKL](../decisions/0019-optional-mkl-backend.md), 2026, accepted for implementation.
-- [Performance rules](../performance/README.md), [baseline](../performance/baseline.json), [optimization log](../performance/optimization-log.md), 2026.
+- [Performance rules](../performance/README.md), [historical baseline](../performance/baseline-legacy.json), [optimization log](../performance/optimization-log.md), 2026.
 - P8D (XC/many-body) and P8E (workflow/robustness) tickets: companion coordination required; named output files absent at inspection.

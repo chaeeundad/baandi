@@ -175,10 +175,22 @@ Opt-in DFT+U on the reference spin or Fermi-Dirac driver.
 
 ## [md]
 
-Classical MD engine configuration for `baandi ces` (ADR 0068). See [docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md](../../docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`). See [docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md](../../docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
+| `md.bomd` | table | - |  |  |  | Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE). |
+| `md.bomd.dt_fs` | number | fs | `1.0` |  |  | Velocity Verlet integration time step (finite and > 0). |
+| `md.bomd.ensemble` | string (choice) | - | `"nve"` | `nve` |  | Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only). |
+| `md.bomd.initial_velocities` | string (choice) | - | `"zero"` | `zero`, `maxwell_boltzmann`, `explicit_bohr_per_au`, `explicit_ang_per_fs` |  | Initial nuclear velocity preparation mode. |
+| `md.bomd.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
+| `md.bomd.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
+| `md.bomd.remove_com_momentum` | boolean | - | `true` |  |  | Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature. |
+| `md.bomd.seed` | integer >= 0 | - | `0` |  |  | Deterministic PRNG seed for Maxwell-Boltzmann initial velocities. |
+| `md.bomd.steps` | integer >= 0 | steps | `100` |  |  | Number of Velocity Verlet propagation steps (total frames = steps + 1). |
+| `md.bomd.temperature_k` | number | K | required when initial_velocities = "maxwell_boltzmann" |  |  | Target temperature for Maxwell-Boltzmann initial velocities. |
+| `md.bomd.velocities` | array | Bohr/a.u. or A/fs | required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs |  |  | Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom). |
+| `md.bomd.warm_start` | boolean | - | `true` |  | Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures | Reuse the previous step's in-memory electronic seed to warm-start the next SCF. |
 | `md.lammps` | table | - |  |  |  | Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068). |
 | `md.lammps.average_steps` | integer >= 0 | steps | `100` |  |  | Production MD steps over which MM densities are averaged. |
 | `md.lammps.equil_steps` | integer >= 0 | steps | `0` |  |  | Equilibration MD steps with QM forces applied before grid averaging. |
@@ -342,6 +354,37 @@ Numerical and path switches by registry name (environment > input > default). Se
 | `performance.xc_gga_screen` | string, boolean or number | - | `"0"` |  |  | SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting (environment BAANDI_XC_GGA_SCREEN; allowed: density in [0, 1) Bohr^-3) |
 | `performance.xc_negative` | string, boolean or number | - | `"screen"` |  |  | negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at \|n\| with the gradient correction off (LDA energy density eps(\|n\|) times the signed n, potential v(\|n\|)); points with \|n\| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs) |
 | `performance.xc_screen_negative` | string, boolean or number | - | `"on"` |  |  | G4E: screen XC-only small/signed vacuum densities with a screened-charge budget; accepted ADR 0046 (environment BAANDI_XC_SCREEN_NEGATIVE; allowed: on, off) |
+
+## [phonon]
+
+Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off). See [docs/roadmap/md-phonons-plan.md](../../docs/roadmap/md-phonons-plan.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `phonon.asr` | string (choice) | - | `"simple"` | `none`, `simple`, `iterative` |  | Acoustic sum rule projection mode (`none`, `simple`, or `iterative`). |
+| `phonon.asr_max_iterations` | integer >= 0 | count | `200` |  | if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = "not_converged", and a non-null asr_warning | Maximum iterations when `phonon.asr = "iterative"`. |
+| `phonon.asr_tolerance` | number | Ha/Bohr^2 | `1e-12` |  |  | Residual tolerance when `phonon.asr = "iterative"`. |
+| `phonon.dfpt_max_cg_iterations` | integer >= 0 | count | `300` |  | rejected fail-closed when phonon.method = "finite_difference" | Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only). |
+| `phonon.dfpt_max_iterations` | integer >= 0 | count | `100` |  | rejected fail-closed when phonon.method = "finite_difference" | Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only). |
+| `phonon.dfpt_mixing_beta` | number | dimensionless | `0.7` |  | rejected fail-closed when phonon.method = "finite_difference" | DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only). |
+| `phonon.dfpt_scf_tol` | number | Ha | `1e-10` |  | rejected fail-closed when phonon.method = "finite_difference" | DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only). |
+| `phonon.dfpt_sternheimer_tol` | number | Ha | `1e-11` |  | rejected fail-closed when phonon.method = "finite_difference" | DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only). |
+| `phonon.displacement_bohr` | number | Bohr | `0.01` |  |  | Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference). |
+| `phonon.evaluate_equilibrium` | boolean | - | `true` |  |  | Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference). |
+| `phonon.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
+| `phonon.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
+| `phonon.method` | string (choice) | - | `"finite_difference"` | `finite_difference`, `dfpt` |  | Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators). |
+| `phonon.q_grid` | array[3] | count | absent: evaluate phonon.q_path or phonon.q_points |  | not with `phonon.q_path`; rejected fail-closed when phonon.method = "finite_difference" | Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path). |
+| `phonon.q_path` | array | - | absent: evaluate phonon.q_grid or phonon.q_points |  | not with `phonon.q_grid`; for finite_difference with supercell = [1, 1, 1], non-Gamma path points are rejected fail-closed before any force evaluation; for dfpt, every point along the path is solved directly on the primitive cell | Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates. |
+| `phonon.q_path[].break_before` | boolean | - | `false` |  |  | Start a new disconnected path segment at this vertex. |
+| `phonon.q_path[].fractional` | array[3] | fractional | required |  |  | Fractional reciprocal-space coordinates of the vertex. |
+| `phonon.q_path[].label` | string | - | required |  |  | High-symmetry point label (e.g. G, X, L). |
+| `phonon.q_path_intervals` | integer >= 0 | count | `20` |  |  | Subdivisions per connected segment when `phonon.q_path` is provided. |
+| `phonon.q_path_spacing` | number | Bohr^-1 | absent: use phonon.q_path_intervals |  |  | Optional maximum reciprocal spacing when `phonon.q_path` is provided. |
+| `phonon.q_points` | array | fractional | `[[0.0,0.0,0.0]]` |  | for finite_difference with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; for dfpt, arbitrary primitive fractional q-points are solved directly | Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set). |
+| `phonon.supercell` | array[3] | count | `[1,1,1]` |  | for finite_difference, [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`) and [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3); for dfpt, supercell must be [1, 1, 1] because arbitrary q-points are solved directly on the primitive cell | Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1). |
+| `phonon.symmetrize_force_constants` | boolean | - | `true` |  |  | Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded). |
+| `phonon.warm_start` | boolean | - | `true` |  |  | Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference). |
 
 ## [preflight]
 
@@ -542,7 +585,11 @@ Atomic-orbital subspace projection and Wannier90 interface (tasks subspace, wann
 | `subspace.band_solver` | string | - | `"dense"` | `dense`, `davidson`, `chebyshev` |  | Band solver. |
 | `subspace.bands` | integer >= 0 | count | max(occupied + 8, occupied + number of orbitals) |  |  | NSCF bands per k point. |
 | `subspace.channel` | string | - | selected by l |  |  | Single selector: UPF PSWFC channel label. |
+| `subspace.disentangle_max_iter` | integer >= 0 | count | `200` |  |  | Maximum iterations of SMV frozen-window disentanglement. |
+| `subspace.disentangle_mix` | number | dimensionless | `0.5` |  |  | Linear mixing factor in (0, 1] for SMV disentanglement. |
+| `subspace.disentangle_tol` | number | Bohr^2 | `1e-10` |  |  | Convergence tolerance on Delta Omega_I for SMV disentanglement. |
 | `subspace.eigen_tolerance_ha` | number | Ha | `1e-6` |  |  | Residual certificate of the bands. |
+| `subspace.frozen_window_ha` | array[2] | Ha | absent: no frozen-window disentanglement |  |  | Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement. |
 | `subspace.function_margin` | integer >= 0 | count | `1` |  |  | Cells on each side of the home cell in the function box. |
 | `subspace.gauge_tolerance` | number | dimensionless | `1e-8` |  |  | method = wannier90: accepted max \|U^H U - I\|. |
 | `subspace.k_mesh` | array[3] | count | [response].k_mesh when present |  |  | Gamma-centred uniform k mesh. |
@@ -595,13 +642,43 @@ Exactly one of: `lattice_vectors`, `lattice_vectors_with_units`.
 
 ## [task]
 
-Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/0053-single-entry-and-progress-stream.md](../../docs/decisions/0053-single-entry-and-progress-stream.md).
+Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it). See [docs/decisions/0053-single-entry-and-progress-stream.md](../../docs/decisions/0053-single-entry-and-progress-stream.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
-| `task.resume` | boolean | - | `false` |  |  | relax / cell-relax: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need a [relax] table; [relax] without one of them is an error | Job to run. |
+| `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type | Job to run. |
+
+## [workflow]
+
+Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts). See [docs/architecture/shared-toml-workflows.md](../../docs/architecture/shared-toml-workflows.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `workflow.cache` | string (choice) | - | `"reuse"` | `reuse`, `off` |  | Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only). |
+| `workflow.cache_dir` | string | path | absent: <output.directory>/.workflow-cache |  |  | Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories). |
+| `workflow.samples` | array | - | absent: single unparameterized workflow run |  |  | Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion). |
+| `workflow.samples[].bands_nbands` | integer >= 0 | count | absent: inherit [bands].nbands |  |  | Sample override of `bands.nbands` (preserves `scf_id`). |
+| `workflow.samples[].bands_points_per_segment` | integer >= 0 | count | absent: inherit [bands].points_per_segment |  |  | Sample override of `bands.points_per_segment` (preserves `scf_id`). |
+| `workflow.samples[].dos_kgrid` | array[3] | count | absent: inherit [dos].dos_kgrid |  |  | Sample override of `dos.dos_kgrid` (preserves `scf_id`). |
+| `workflow.samples[].dos_nbands` | integer >= 0 | count | absent: inherit [dos].nbands |  |  | Sample override of `dos.nbands` (preserves `scf_id`). |
+| `workflow.samples[].dos_sigma_ev` | number | eV | absent: inherit [dos].sigma_ev |  |  | Sample override of `dos.sigma_ev` (preserves `scf_id`). |
+| `workflow.samples[].dos_spacing_ev` | number | eV | absent: inherit [dos].spacing_ev |  |  | Sample override of `dos.spacing_ev` (preserves `scf_id`). |
+| `workflow.samples[].ecutwfc_ry` | number | Ry | absent: inherit [basis].ecutwfc_ry |  |  | Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`). |
+| `workflow.samples[].id` | string | - | required |  |  | Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`. |
+| `workflow.samples[].kgrid` | array[3] | count | absent: inherit [basis] k-point specification |  |  | Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`). |
+| `workflow.stages` | array | - | required |  |  | Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles). |
+| `workflow.stages[].bands_nbands` | integer >= 0 | count | absent: inherit [bands] or sample override |  |  | Per-stage override of `bands.nbands` (`kind = "bands"` only). |
+| `workflow.stages[].bands_points_per_segment` | integer >= 0 | count | absent: inherit [bands] or sample override |  |  | Per-stage override of `bands.points_per_segment` (`kind = "bands"` only). |
+| `workflow.stages[].depends_on` | string | - | absent: none (required for bands/dos, forbidden for scf) |  |  | Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`). |
+| `workflow.stages[].dos_kgrid` | array[3] | count | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = "dos"` only). |
+| `workflow.stages[].dos_nbands` | integer >= 0 | count | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.nbands` (`kind = "dos"` only). |
+| `workflow.stages[].dos_sigma_ev` | number | eV | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.sigma_ev` (`kind = "dos"` only). |
+| `workflow.stages[].dos_spacing_ev` | number | eV | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.spacing_ev` (`kind = "dos"` only). |
+| `workflow.stages[].id` | string | - | required |  |  | Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`). |
+| `workflow.stages[].kind` | string (choice) | - | required | `scf`, `bands`, `dos` |  | Stage kind (`scf`, `bands`, `dos`). |
+| `workflow.stages[].output_subdir` | string | path | absent: stages/<id> |  |  | Optional relative output subdirectory under the run/sample output root. |
 
 ## [xc]
 

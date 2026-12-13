@@ -12,7 +12,7 @@
 //!   bounds, ion pairs i <= j and the reciprocal half space with per-ion phase
 //!   tables. Rounding class (different truncation and summation).
 use crate::PhysicsError;
-use dft_geometry::Cell;
+use dft_geometry::{Atom, Cell};
 use dft_units::Hartree;
 use nalgebra::{Matrix3, Vector3};
 use num_complex::Complex64;
@@ -926,5 +926,475 @@ pub fn forces(
     Ok(result)
 }
 
+/// Exact `3N x 3N` Hermitian Ewald force-constant (dynamical) matrix
+/// `C_ewald(q)_{(kappa, alpha), (kappa', beta)} = d^2 E_ewald / (d u_{kappa alpha}^* d u_{kappa' beta})`
+/// in `Ha / Bohr^2` under the C-type Fourier convention
+/// `C(q) = sum_R Phi_{(0, kappa, alpha), (R, kappa', beta)} exp(+i q . R)`.
+///
+/// Supports both Gamma (`q = 0` modulo integer reciprocal lattice vectors, where
+/// `q + G = 0` is excluded and exact acoustic sum rule holds) and general `q != 0`
+/// (including non-TRIM wavevectors). Uses unwrapped atomic fractional coordinates
+/// consistently between real and reciprocal sums so `C(q)` matches `dV_loc(q)` and
+/// `dV_NL(q)` even when atomic coordinates lie outside `[0, 1)`.
+pub fn dynamical_matrix(
+    cell: &Cell,
+    ions: &[Ion],
+    q_frac: [f64; 3],
+    options: EwaldOptions,
+) -> Result<Vec<Vec<Complex64>>, PhysicsError> {
+    if q_frac.iter().any(|x| !x.is_finite()) {
+        return Err(PhysicsError::EwaldInput);
+    }
+    let q_wrapped =
+        dft_geometry::kpoints::wrap_fractional(q_frac).map_err(|_| PhysicsError::EwaldInput)?;
+    // Validate caller's options first, then tighten tolerance for 2nd derivatives.
+    let _ = prepare_reference(cell, ions, options)?;
+    let deriv_options = EwaldOptions {
+        eta: options.eta,
+        tolerance: options.tolerance.min(1e-15),
+    };
+    let p = prepare_reference(cell, ions, deriv_options)?;
+    let n = ions.len();
+    let dim = 3 * n;
+    let mut mat = vec![vec![Complex64::new(0.0, 0.0); dim]; dim];
+    if n == 0 {
+        return Ok(mat);
+    }
+
+    let eta = p.eta;
+    let two_eta_over_sqrt_pi = 2.0 * eta / PI.sqrt();
+    let r_cut2 = p.r_cut * p.r_cut;
+    let g_cut2 = p.g_cut * p.g_cut;
+    let qv = Vector3::from(q_wrapped);
+
+    // Preserve exact unwrapped fractional coordinates `s_raw = s_wrap + n_shift`
+    // so C-type phase factors stay exact for atoms outside [0, 1).
+    let s_raw: Vec<Vector3<f64>> = ions
+        .iter()
+        .map(|ion| Vector3::from(ion.fractional_position))
+        .collect();
+    let n_shift: Vec<Vector3<f64>> = s_raw
+        .iter()
+        .zip(&p.positions)
+        .map(|(raw, wrap)| Vector3::from_fn(|k, _| (raw[k] - wrap[k]).round()))
+        .collect();
+
+    // 1. Real-space contribution:
+    // With d = A * (s_wrap[i] - s_wrap[j] + m) = tau_i - tau_j + L where
+    // L = m - n_i + n_j = -R, the C-type phase exp(+i q . R) is exp(-i q . L).
+    for (i, ion_i) in ions.iter().enumerate() {
+        for (j, ion_j) in ions.iter().enumerate() {
+            let delta = p.positions[i] - p.positions[j];
+            let shift_diff = n_shift[j] - n_shift[i];
+            let qij = ion_i.charge * ion_j.charge;
+            p.walker.images(&delta, |m| {
+                if i == j && m == [0; 3] {
+                    return Ok(());
+                }
+                let mv = Vector3::from(m.map(f64::from));
+                let r = p.a * (delta + mv);
+                let d2 = r.norm_squared();
+                if d2 == 0.0 {
+                    return Err(PhysicsError::CoincidentIons);
+                }
+                if d2 <= r_cut2 {
+                    let dist = d2.sqrt();
+                    let eta_r = eta * dist;
+                    let erfc_term = libm::erfc(eta_r);
+                    let exp_term = (-eta_r * eta_r).exp();
+                    let inv_r2 = 1.0 / d2;
+                    let inv_r3 = inv_r2 / dist;
+                    let a_coef = erfc_term * inv_r3 + two_eta_over_sqrt_pi * exp_term * inv_r2;
+                    let b_coef = 3.0 * a_coef * inv_r2
+                        + 2.0 * eta * eta * two_eta_over_sqrt_pi * exp_term * inv_r2;
+                    let lattice_l = mv + shift_diff;
+                    let phase = Complex64::from_polar(1.0, -TAU * qv.dot(&lattice_l));
+                    for a in 0..3 {
+                        for b in 0..3 {
+                            let h_ab = b_coef * r[a] * r[b] - if a == b { a_coef } else { 0.0 };
+                            let term = qij * h_ab;
+                            mat[3 * i + a][3 * j + b] -= phase * term;
+                            mat[3 * i + a][3 * i + b] += Complex64::new(term, 0.0);
+                        }
+                    }
+                }
+                Ok(())
+            })?;
+        }
+    }
+
+    // 2a. Reciprocal-space sum over q + G != 0.
+    // Shift = 1.0 covers |q_wrapped_k| <= 0.5 safely on arbitrary skewed cells.
+    let gb_q = bounds(&p.a, p.g_cut, 1.0)?;
+    let mut phases = vec![Complex64::new(0.0, 0.0); n];
+    let inv_4eta2 = 1.0 / (4.0 * eta * eta);
+    let four_pi_over_omega = 4.0 * PI / p.omega;
+    enumerate(
+        |m| {
+            let kg_frac = Vector3::new(
+                q_wrapped[0] + f64::from(m[0]),
+                q_wrapped[1] + f64::from(m[1]),
+                q_wrapped[2] + f64::from(m[2]),
+            );
+            let kg = p.b * kg_frac;
+            let kg2 = kg.norm_squared();
+            if kg2 <= 1e-24 || kg2 > g_cut2 {
+                return Ok(());
+            }
+            let weight = four_pi_over_omega * (-kg2 * inv_4eta2).exp() / kg2;
+            for (i, (ion, s)) in ions.iter().zip(&s_raw).enumerate() {
+                phases[i] = Complex64::from_polar(ion.charge, TAU * kg_frac.dot(s));
+            }
+            for (i, &pi) in phases.iter().enumerate() {
+                for (j, &pj) in phases.iter().enumerate() {
+                    let zz_phase = pi * pj.conj();
+                    for a in 0..3 {
+                        let w_a = weight * kg[a];
+                        for b in 0..3 {
+                            mat[3 * i + a][3 * j + b] += zz_phase * (w_a * kg[b]);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        },
+        gb_q,
+    )?;
+
+    // 2b. q-independent diagonal on-site reciprocal subtraction (G != 0).
+    enumerate(
+        |m| {
+            if m == [0; 3] {
+                return Ok(());
+            }
+            let mv = Vector3::from(m.map(f64::from));
+            let g = p.b * mv;
+            let g2 = g.norm_squared();
+            if g2 > g_cut2 {
+                return Ok(());
+            }
+            let weight = four_pi_over_omega * (-g2 * inv_4eta2).exp() / g2;
+            let mut structure = Complex64::new(0.0, 0.0);
+            for (i, (ion, s)) in ions.iter().zip(&s_raw).enumerate() {
+                let ph = Complex64::from_polar(ion.charge, TAU * mv.dot(s));
+                phases[i] = ph;
+                structure += ph;
+            }
+            let structure_conj = structure.conj();
+            for (i, &ph) in phases.iter().enumerate() {
+                let coeff = weight * (ph * structure_conj).re;
+                for a in 0..3 {
+                    let c_a = coeff * g[a];
+                    for b in 0..3 {
+                        mat[3 * i + a][3 * i + b] -= Complex64::new(c_a * g[b], 0.0);
+                    }
+                }
+            }
+            Ok(())
+        },
+        p.gb,
+    )?;
+
+    if mat
+        .iter()
+        .flatten()
+        .any(|z| !z.re.is_finite() || !z.im.is_finite())
+    {
+        return Err(PhysicsError::Unrepresentable);
+    }
+    Ok(mat)
+}
+
+/// Convenience wrapper for [`dynamical_matrix`] accepting [`Atom`] slices and
+/// ionic valence charges (`Z_kappa`) with default [`EwaldOptions`].
+pub fn ewald_dynamical_matrix(
+    cell: &Cell,
+    atoms: &[Atom],
+    charges: &[f64],
+    q_frac: [f64; 3],
+) -> Result<Vec<Vec<Complex64>>, PhysicsError> {
+    if atoms.len() != charges.len() {
+        return Err(PhysicsError::EwaldInput);
+    }
+    let ions: Vec<Ion> = atoms
+        .iter()
+        .zip(charges)
+        .map(|(atom, &charge)| Ion {
+            charge,
+            fractional_position: atom.fractional_position,
+        })
+        .collect();
+    dynamical_matrix(cell, &ions, q_frac, EwaldOptions::default())
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dfpt_tests {
+    use super::*;
+
+    fn si_cell() -> Cell {
+        let a = 10.26;
+        Cell::from_user_rows_bohr([
+            [0.0, a / 2.0, a / 2.0],
+            [a / 2.0, 0.0, a / 2.0],
+            [a / 2.0, a / 2.0, 0.0],
+        ])
+        .unwrap()
+    }
+
+    fn max_hermiticity_err(m: &[Vec<Complex64>]) -> f64 {
+        let mut err = 0.0_f64;
+        for (i, row) in m.iter().enumerate() {
+            for (j, &val) in row.iter().enumerate() {
+                err = err.max((val - m[j][i].conj()).norm());
+            }
+        }
+        err
+    }
+
+    fn max_asr_err(m: &[Vec<Complex64>], n_atoms: usize) -> f64 {
+        let mut err = 0.0_f64;
+        for i in 0..n_atoms {
+            for a in 0..3 {
+                for b in 0..3 {
+                    let sum: Complex64 = (0..n_atoms).map(|j| m[3 * i + a][3 * j + b]).sum();
+                    err = err.max(sum.norm());
+                }
+            }
+        }
+        err
+    }
+
+    fn supercell_fd_ewald_dynmat(
+        prim_cell: &Cell,
+        atoms: &[Atom],
+        charges: &[f64],
+        supercell: [usize; 3],
+        q_frac: [f64; 3],
+        delta_bohr: f64,
+    ) -> Vec<Vec<Complex64>> {
+        let [n0, n1, n2] = supercell;
+        let prim_cols = prim_cell.lattice_columns_bohr();
+        let sc_cols = std::array::from_fn(|row| {
+            [
+                prim_cols[row][0] * n0 as f64,
+                prim_cols[row][1] * n1 as f64,
+                prim_cols[row][2] * n2 as f64,
+            ]
+        });
+        let sc_cell = Cell::from_matrix_columns_bohr(sc_cols).unwrap();
+        let n_prim = atoms.len();
+        let mut sc_ions = Vec::new();
+        let mut shifts = Vec::new();
+        for r0 in 0..n0 {
+            for r1 in 0..n1 {
+                for r2 in 0..n2 {
+                    for (k, atom) in atoms.iter().enumerate() {
+                        sc_ions.push(Ion {
+                            charge: charges[k],
+                            fractional_position: [
+                                (atom.fractional_position[0] + r0 as f64) / n0 as f64,
+                                (atom.fractional_position[1] + r1 as f64) / n1 as f64,
+                                (atom.fractional_position[2] + r2 as f64) / n2 as f64,
+                            ],
+                        });
+                        shifts.push(([r0 as i32, r1 as i32, r2 as i32], k));
+                    }
+                }
+            }
+        }
+        let dim = 3 * n_prim;
+        let mut c_fd = vec![vec![Complex64::new(0.0, 0.0); dim]; dim];
+        let opts = EwaldOptions {
+            eta: None,
+            tolerance: 1e-15,
+        };
+        // Displace reference-cell atom (R=0, kp) along axis beta -> yields
+        // Phi_{(R, kappa, alpha), (0, kp, beta)} = Phi_{(0, kappa, alpha), (-R, kp, beta)}.
+        // Therefore C(q)_{kappa a, kp b} = sum_R Phi_{(R, kappa, a), (0, kp, b)} exp(-i 2pi q.R).
+        for kp in 0..n_prim {
+            for beta in 0..3 {
+                let mut d_cart = [0.0; 3];
+                d_cart[beta] = delta_bohr;
+                let d_frac = sc_cell.cartesian_bohr_to_fractional(d_cart);
+
+                let mut plus = sc_ions.clone();
+                let mut minus = sc_ions.clone();
+                for (ax, &df) in d_frac.iter().enumerate() {
+                    plus[kp].fractional_position[ax] += df;
+                    minus[kp].fractional_position[ax] -= df;
+                }
+                let f_plus = forces(&sc_cell, &plus, opts).unwrap();
+                let f_minus = forces(&sc_cell, &minus, opts).unwrap();
+                for (sc_idx, &(r_shift, kappa)) in shifts.iter().enumerate() {
+                    let dot = q_frac[0] * r_shift[0] as f64
+                        + q_frac[1] * r_shift[1] as f64
+                        + q_frac[2] * r_shift[2] as f64;
+                    let phase = Complex64::from_polar(1.0, -TAU * dot);
+                    for alpha in 0..3 {
+                        let phi =
+                            -(f_plus[sc_idx][alpha] - f_minus[sc_idx][alpha]) / (2.0 * delta_bohr);
+                        c_fd[3 * kappa + alpha][3 * kp + beta] += phase * phi;
+                    }
+                }
+            }
+        }
+        c_fd
+    }
+
+    #[test]
+    fn ewald_dynmat_hermiticity_asr_conjugation_periodicity_and_eta_invariance() {
+        let skew = Cell::from_user_rows_bohr([[7.2, 0.5, 0.2], [0.8, 6.8, -0.3], [0.4, 0.6, 8.1]])
+            .unwrap();
+        // Include an atom with negative fractional coordinates to exercise unwrapped C-type phases.
+        let atoms = [
+            Atom::new("A", [-0.125, 0.1, 0.2]),
+            Atom::new("B", [0.37, 0.42, 0.61]),
+            Atom::new("C", [0.71, -0.23, 0.85]),
+        ];
+        let charges = [4.0, -2.5, 3.0];
+
+        // (a) + (b) Gamma q = 0: Hermiticity, ASR, purely real.
+        let c0 = ewald_dynamical_matrix(&skew, &atoms, &charges, [0.0; 3]).unwrap();
+        assert!(max_hermiticity_err(&c0) < 1e-13);
+        assert!(max_asr_err(&c0, atoms.len()) < 1e-13);
+        let max_im = c0
+            .iter()
+            .flatten()
+            .map(|z| z.im.abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_im < 1e-13, "Gamma Ewald C(0) imaginary part {max_im:e}");
+
+        // (c) Non-TRIM wavevector q = (0.25, 0.15, 0.1): Hermiticity, C(-q) = conj(C(q)),
+        // periodicity C(q + G) = C(q), and eta-invariance.
+        let q = [0.25, 0.15, 0.10];
+        let cq = ewald_dynamical_matrix(&skew, &atoms, &charges, q).unwrap();
+        let cmq = ewald_dynamical_matrix(&skew, &atoms, &charges, [-q[0], -q[1], -q[2]]).unwrap();
+        let cqg = ewald_dynamical_matrix(
+            &skew,
+            &atoms,
+            &charges,
+            [q[0] + 2.0, q[1] - 1.0, q[2] + 3.0],
+        )
+        .unwrap();
+        assert!(max_hermiticity_err(&cq) < 1e-13);
+        // Confirm non-TRIM matrix is genuinely complex!
+        let max_im_q = cq
+            .iter()
+            .flatten()
+            .map(|z| z.im.abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_im_q > 1e-3,
+            "expected nonzero imaginary part at non-TRIM q"
+        );
+
+        let mut conj_err = 0.0_f64;
+        let mut period_err = 0.0_f64;
+        for i in 0..cq.len() {
+            for j in 0..cq.len() {
+                conj_err = conj_err.max((cmq[i][j] - cq[i][j].conj()).norm());
+                period_err = period_err.max((cqg[i][j] - cq[i][j]).norm());
+            }
+        }
+        assert!(conj_err < 1e-13, "C(-q) vs conj(C(q)) err={conj_err:e}");
+        assert!(period_err < 1e-13, "C(q+G) vs C(q) err={period_err:e}");
+
+        // eta-invariance at non-TRIM q catches any real/reciprocal phase-sign mismatch!
+        let ions: Vec<Ion> = atoms
+            .iter()
+            .zip(&charges)
+            .map(|(a, &charge)| Ion {
+                charge,
+                fractional_position: a.fractional_position,
+            })
+            .collect();
+        let eta0 = PI.sqrt() / skew.volume_bohr3().cbrt();
+        for factor in [0.7, 1.35] {
+            let c_alt = dynamical_matrix(
+                &skew,
+                &ions,
+                q,
+                EwaldOptions {
+                    eta: Some(eta0 * factor),
+                    tolerance: 1e-15,
+                },
+            )
+            .unwrap();
+            let diff = cq
+                .iter()
+                .flatten()
+                .zip(c_alt.iter().flatten())
+                .map(|(a, b)| (a - b).norm())
+                .fold(0.0_f64, f64::max);
+            assert!(diff < 1e-11, "eta factor {factor} diff={diff:e}");
+        }
+    }
+
+    #[test]
+    fn ewald_dynmat_matches_central_fd_at_gamma_and_commensurate_q() {
+        let cell = si_cell();
+        let atoms = [
+            Atom::new("Si", [0.0, 0.0, 0.0]),
+            Atom::new("Si", [0.25, 0.25, 0.25]),
+        ];
+        let charges = [4.0, 4.0];
+        let delta = 1e-4;
+
+        // 1. Gamma q = (0, 0, 0) on 1x1x1 unit cell.
+        let c_gamma = ewald_dynamical_matrix(&cell, &atoms, &charges, [0.0, 0.0, 0.0]).unwrap();
+        let fd_gamma =
+            supercell_fd_ewald_dynmat(&cell, &atoms, &charges, [1, 1, 1], [0.0; 3], delta);
+        let err_gamma = c_gamma
+            .iter()
+            .flatten()
+            .zip(fd_gamma.iter().flatten())
+            .map(|(a, b)| (a - b).norm())
+            .fold(0.0_f64, f64::max);
+        assert!(err_gamma < 1e-9, "Gamma FD err={err_gamma:e} Ha/Bohr^2");
+
+        // 2. Commensurate q = (0.5, 0, 0) on 2x1x1 supercell.
+        let q_half = [0.5, 0.0, 0.0];
+        let c_half = ewald_dynamical_matrix(&cell, &atoms, &charges, q_half).unwrap();
+        let fd_half = supercell_fd_ewald_dynmat(&cell, &atoms, &charges, [2, 1, 1], q_half, delta);
+        let err_half = c_half
+            .iter()
+            .flatten()
+            .zip(fd_half.iter().flatten())
+            .map(|(a, b)| (a - b).norm())
+            .fold(0.0_f64, f64::max);
+        assert!(err_half < 1e-9, "q=(0.5,0,0) FD err={err_half:e} Ha/Bohr^2");
+
+        // 3. Complex non-TRIM commensurate q = (1/3, 0, 0) on 3x1x1 supercell
+        //    (skewed cell + unequal atoms so imaginary parts are strictly nonzero!).
+        let skew =
+            Cell::from_user_rows_bohr([[5.8, 0.3, 0.0], [0.2, 6.1, 0.4], [0.0, 0.5, 6.4]]).unwrap();
+        let skew_atoms = [
+            Atom::new("A", [0.0, 0.0, 0.0]),
+            Atom::new("B", [0.27, 0.31, 0.41]),
+        ];
+        let skew_charges = [4.0, 2.0];
+        let q_third = [1.0 / 3.0, 0.0, 0.0];
+        let c_third = ewald_dynamical_matrix(&skew, &skew_atoms, &skew_charges, q_third).unwrap();
+        let fd_third =
+            supercell_fd_ewald_dynmat(&skew, &skew_atoms, &skew_charges, [3, 1, 1], q_third, delta);
+        let max_im = c_third
+            .iter()
+            .flatten()
+            .map(|z| z.im.abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_im > 1e-3, "expected complex C_ewald at q=(1/3,0,0)");
+        let err_third = c_third
+            .iter()
+            .flatten()
+            .zip(fd_third.iter().flatten())
+            .map(|(a, b)| (a - b).norm())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            err_third < 1e-9,
+            "q=(1/3,0,0) FD err={err_third:e} Ha/Bohr^2"
+        );
+    }
+}

@@ -167,7 +167,9 @@ One program, VASP-style ([ADR 0053](decisions/0053-single-entry-and-progress-str
 In a directory with `input.toml`:
 
 ```sh
-baandi                 # runs the job of [task]; or: baandi -i other.toml
+baandi                 # runs the job of [task] in input.toml
+baandi other.toml      # positional alias of `baandi -i other.toml`
+baandi -i other.toml   # explicit single-entry input flag
 baandi                 # again, while it runs: shows its live state
 baandi watch [DIR]     # live or final state of a job (DIR: output dir or a dir with input.toml)
 baandi watch --plain   # text view (automatic when stdout is not a terminal); --once prints once
@@ -177,24 +179,79 @@ The `[task]` table selects the job; it is the only selector:
 
 | `type` | runs (alias) | requires |
 | --- | --- | --- |
-| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]` table |
+| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]`, `[md.bomd]`, `[phonon]` or `[workflow]` table |
 | `"relax"` | `baandi relax` (fixed cell) | `[relax]`, `mode` absent or `"ions"` |
 | `"cell-relax"` | `baandi relax` (variable cell) | `[relax]` with `mode = "cell"` or `"ions_cell"` |
+| `"md"` | `baandi md` | `[md.bomd]` |
+| `"phonon"` | `baandi phonon` | `[phonon]` |
 | `"bands"` | `baandi bands` | `[bands]` |
 | `"dos"` | `baandi dos` | |
 | `"nscf"` | `baandi nscf` | `[nscf]` |
 | `"dielectric"` | `baandi dielectric` | `[response]` (R2, ADR 0054) |
 | `"rpa"` | `baandi rpa` | `[response]`, optional `[rpa]` (R3, ADR 0055) |
+| `"subspace"` | `baandi subspace` | `[subspace]` (R4a, ADR 0059) |
+| `"wannier-export"` | `baandi wannier-export` | `[subspace]` (R4b, ADR 0060) |
+| `"crpa"` | `baandi crpa` | `[subspace]` and `[crpa]` (R4B-CRPA, ADR 0063) |
+| `"workflow"` | `baandi workflow` | `[workflow]` ([shared TOML workflows](architecture/shared-toml-workflows.md)) |
 
-Optional keys: `resume = true` (relax, cell-relax; continue from
-`restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]` table never
-selects relaxation by itself, and every inconsistent combination is an input
-error (exit 1). Output goes to `[output] directory` (default `results`,
-relative to the working directory). The subcommands stay as aliases with
-their own arguments (an explicit subcommand ignores `[task]`), and the
-utilities (`validate`, `grid`, `convert`, `eval`, `explain`, `status`,
-`inspect-upf`, `pseudo`, `checkpoint`, `restart`, `preflight-review`) are
-unchanged.
+Optional keys: `resume = true` (relax, cell-relax, md; continue from
+`restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]`,
+`[md.bomd]`, `[phonon]` or `[workflow]` table never selects its task by itself,
+and every inconsistent combination is an input error (exit 1). Passing a
+positional `baandi FILE.toml` is an exact alias of `baandi -i FILE.toml`;
+combining `-i/--input` with a positional path, or passing an unrecognized
+non-`.toml` non-file token, fails closed (exit 1). Output goes to `[output]
+directory` (default `results`, relative to the working directory). The
+subcommands stay as aliases with their own arguments (an explicit subcommand
+ignores `[task]`), and the utilities (`validate`, `grid`, `convert`, `eval`,
+`explain`, `status`, `inspect-upf`, `pseudo`, `checkpoint`, `restart`,
+`preflight-review`) are unchanged. [`negf-bulk`](#zero-bias-bulk-transmission) takes a hopping file outside this task table.
+
+### Shared multi-stage TOML workflows (`baandi workflow`)
+
+Demonstrator v1 chains `scf -> bands` and `scf -> dos` in one normalized plan
+sharing a single certified ground-state SCF artifact across stages, explicit
+named samples (`[[workflow.samples]]`, no implicit Cartesian expansion), and
+subsequent runs. TOML and CLI produce the exact same `NormalizedWorkflowPlan`
+and call the identical underlying `bands` / `dos` engines (no duplicate
+numerical code):
+
+```sh
+baandi validate workflow.toml --json                  # zero-compute preflight + workflow_plan
+baandi workflow workflow.toml --plan-only --json      # zero-compute normalized plan
+baandi workflow.toml                                  # positional alias ([task] type = "workflow")
+baandi -i workflow.toml                               # equivalent flag form
+baandi workflow plain.toml --stages scf,bands,dos \
+  --output-dir results/wf --cache reuse               # explicit CLI form on a plain TOML input
+```
+
+Outputs are written distinctly under `<output_dir>/workflow_plan.json`,
+`<output_dir>/workflow_result.json` (`results.json`), and
+`stages/<stage_id>/` (or `samples/<sample_id>/stages/<stage_id>/`). Certified
+SCF artifacts live immutably under `<cache_dir>/<scf_id>/` (default
+`<output_dir>/.workflow-cache`) using schema `baandi_workflow_scf_state_v2`.
+Cross-run reuse requires the **exact same build** (`ProducerIdentity`: git
+commit, clean/dirty state, enabled Cargo features, backend, target, profile,
+rustc version, and live executable SHA-256) on the pure-Rust `faer` numerical
+path plus SHA-256 and fingerprint verification; legacy `v1` (`code_version`-only),
+unknown-provenance, corrupted, or tampered cache entries fail closed (exit 5).
+Builds linking optional dynamic external runtimes (`--features mkl`,
+`dgemm-timers`, or `mpi`) conservatively disable cross-invocation persistent
+SCF caching with an explicit warning (keeping in-memory SCF sharing for
+`bands` + `dos`, running fresh on subsequent invocations, and failing closed on
+pre-existing entries); BAANDI does not claim to hash the entire OS/libc dynamic
+dependency graph. Use `--cache off` for in-memory sharing on builds without git
+metadata.
+
+Workflow v1 scope (strict fail-closed): single-rank, fixed-occupation,
+nonmagnetic, pure plane-wave reference SCF → `bands` and `dos`. Multi-rank MPI,
+`[hubbard]`, collinear spin, Fermi–Dirac smearing, grand-canonical fixed
+chemical potential, `[embedding]`, `[solvation]`, `[mixed_basis]`, and
+`strict_oracle` fail closed in preflight. See
+[shared TOML workflows](architecture/shared-toml-workflows.md) for the full
+multi-stage task-family inventory (implemented vs planned) and the generic
+`WorkflowStageAdapter` contract, and [example 20](../examples/20-workflow-bands-dos/)
+for a runnable tutorial.
 
 Every job (bare entry or alias) writes, in its output directory:
 
@@ -1920,9 +1977,11 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
 - Every `U_eff = 0`: no operator, no mixer block, no energy change
   (bit-identical to the run without `[hubbard]`); the occupation matrices are
   still reported.
-- `[hubbard]` cannot be combined with `[mixed_basis]` in this slice. The CLI
-  and engine both reject the combination before SCF; neither operator is
-  silently dropped. This also applies to a zero-U Hubbard model.
+- The earlier pure-PW-only slice rejected `[hubbard]` with `[mixed_basis]`.
+  The later #174 slice supports nonmagnetic NC Fermi–Dirac PW+AO SCF with
+  Dudarev U. This does not open Hubbard checkpoints, derivatives or
+  bands/DOS/NSCF. See [agent capability scope](reference/agent-capabilities.md#electronic-scf)
+  before composing it with other options.
 - `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
   dataset): channel start densities `max((rho +- m)/2, 0)` with
   `m = sum_I mu_I rho_atom,I`, each scaled to `(N +- M)/2` (`M` the sector or
@@ -1981,6 +2040,9 @@ USPP/PAW species when the density cutoff (default `4 * ecutwfc_ry`) is below
 
 ### Ultrasoft SCF (USPP-S2c)
 
+The description below records the original S2c slice. For later PAW,
+derivative and symmetry support, use the
+[current augmented scope](reference/agent-capabilities.md#electronic-scf).
 An ultrasoft UPF v2 file (`pseudo_type="US"`, read by the augmented reader of
 USPP-S1) is accepted by `validate` and `run` in the S2 scope (ADR 0067,
 design `docs/roadmap/uspp-paw-design.md` section 9): spin-unpolarized,
@@ -1997,7 +2059,8 @@ spin and starting magnetization, forces, stress and relaxation (derivative
 ledger rows `uspp_overlap`, `uspp_augmentation`; stage S4), bands/DOS/NSCF,
 response/RPA/subspace/cRPA, DFT+U, solvation, embedding, mixed basis, D3
 dispersion, grand-canonical occupations, `REFSCF_RMM`, the strict reference
-path, and checkpoints/restart. PAW stays rejected until stage S3.
+path, and checkpoints/restart. This was the S2c rejection list, not the current
+all-stage limit.
 
 `results.json` gains an additive `uspp` object only for ultrasoft runs:
 `ecutwfc_ry`, `ecutrho_ry`, `smooth_grid`, `dense_grid`,
@@ -2005,3 +2068,116 @@ path, and checkpoints/restart. PAW stays rejected until stage S3.
 `max_s_orthonormality_defect` (largest `max |X^H S X - I|` of the delivered
 map), `augmentation_charge_e` (`sum rho_ij q_ij`), `kept_hx`, `path` and
 `derivatives`. Norm-conserving results are unchanged (no `uspp` key).
+
+## Native phonon DFPT (`[phonon] method = "dfpt"`, Issue #228)
+
+Native linear-response phonon calculations (Density Functional Perturbation
+Theory, [ADR 0071](decisions/0071-phonon-dfpt-linear-response.md)) are exposed
+as an opt-in method inside `[phonon]`. The default remains
+`method = "finite_difference"` (Phase 1B / #210 supercell central finite
+differences) so existing phonon inputs and outputs are unchanged.
+
+Both entry points work identically:
+- `baandi phonon input.toml --output-dir out_dfpt`
+- `baandi -i input.toml` (with `[task] type = "phonon"` and `[output] directory = "out_dfpt"`)
+- `baandi validate input.toml` checks DFPT input syntax, keys, and Phase 1 scope without running SCF.
+
+```toml
+[task]
+type = "phonon"
+
+[basis]
+ecutwfc_ry = 16.0
+kgrid = [2, 2, 2]
+
+[xc]
+functional = "lda-pz"
+
+[output]
+directory = "out_si_dfpt"
+
+[phonon]
+method = "dfpt"                      # default: "finite_difference"
+asr = "simple"                       # "none" | "simple" (default) | "iterative"
+q_points = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]]
+# q_grid = [2, 2, 2]                 # optional uniform Gamma-centered q-mesh (mutually exclusive with q_path)
+# dfpt_sternheimer_tol = 1e-11       # Ha; default 1e-11
+# dfpt_scf_tol = 1e-10               # Ha; default 1e-10
+# dfpt_max_iterations = 100          # default 100
+# dfpt_mixing_beta = 0.7             # (0, 1]; default 0.7
+# dfpt_max_cg_iterations = 300       # default 300
+```
+
+### Keys and defaults
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `phonon.method` | `"finite_difference"` | `"finite_difference"` (#210 supercell FD) or `"dfpt"` (#228 primitive-cell DFPT). |
+| `phonon.q_grid` | absent | Uniform Gamma-centered primitive fractional q-mesh `[nq1, nq2, nq3]` (`nq_i >= 1`, DFPT only; mutually exclusive with `phonon.q_path`). |
+| `phonon.q_points` | `[[0, 0, 0]]` | Explicit primitive fractional wavevectors (ignored when `q_grid` or `q_path` is set). |
+| `phonon.q_path` | absent | Piecewise high-symmetry reciprocal path (mutually exclusive with `q_grid`). |
+| `phonon.asr` | `"simple"` | Acoustic sum rule projection applied to `asr` modes at Gamma (`"none"`, `"simple"`, `"iterative"`). Raw pre-ASR spectra and residuals are always reported separately. |
+| `phonon.dfpt_sternheimer_tol` | `1e-11` | Preconditioned CG projected-residual tolerance in Ha (DFPT only). |
+| `phonon.dfpt_scf_tol` | `1e-10` | Self-consistent induced-potential L2 tolerance in Ha (DFPT only). |
+| `phonon.dfpt_max_iterations` | `100` | Maximum self-consistent DFPT iterations per `(q, kappa, alpha)` mode (DFPT only). |
+| `phonon.dfpt_mixing_beta` | `0.7` | Anderson/Broyden response mixing parameter `beta in (0, 1]` (DFPT only). |
+| `phonon.dfpt_max_cg_iterations` | `300` | Maximum preconditioned CG iterations per Sternheimer solve (DFPT only). |
+
+When `scf.standard_threshold_ha` is omitted under `method = "dfpt"`, the
+ground-state SCF threshold tightens automatically to `1e-12 Ry` (`5e-13 Ha`) so
+that linear-response matrices achieve clean Hermiticity; an explicit
+`scf.standard_threshold_ha` always takes precedence. Uniform `[basis] kgrid`
+meshes are automatically expanded to the full unreduced time-reversal-symmetric
+Monkhorst-Pack mesh required by DFPT.
+
+### Phase 1 supported scope and fail-closed rejections
+
+Supported in Phase 1:
+- Serial single-rank CPU (`ranks == 1`).
+- Spin-unpolarized, fixed integer insulating occupations (`indirect_gap_ha > 1e-4 Ha`).
+- Norm-conserving pure plane-wave UPF v2 pseudopotentials without NLCC.
+- `xc.functional = "lda-pz"` or `"lda-pw"`.
+- `symmetry.mode = "off"` with a time-reversal-symmetric k-mesh (`-k mod Z^3` present with matching weight).
+- Nonpolar harmonic dynamical matrices at arbitrary primitive wavevectors `q` (no macroscopic LO-TO Born-charge / dielectric splitting at `q -> 0`).
+
+Rejected fail-closed **before any SCF run and with zero output files created**:
+- `phonon.q_grid` or any `phonon.dfpt_*` key when `phonon.method = "finite_difference"`.
+- `baandi phonon --timings` (`#217` finite-difference timing sidecar) with `method = "dfpt"`.
+- `phonon.supercell != [1, 1, 1]` with `method = "dfpt"`.
+- Non-LDA XC functionals (e.g. `pbe`), collinear spin, or finite-temperature smearing.
+- `symmetry.mode != "off"`, asymmetric explicit `kpoints`, or `scf.verify = "off"`.
+- USPP/PAW pseudopotentials, NLCC (`core_correction = "T"`), DFT+U (`[hubbard]`), dispersion (`[dispersion]`), solvation (`[solvation]`), embedding (`[embedding]`), PW+AO mixed basis (`[mixed_basis]`), dual density grids (`ecutrho_ry > 4 * ecutwfc_ry` or `smooth_fft_grid`), research pseudo conventions, or multi-rank MPI (`ranks > 1`).
+- Specifying both `phonon.q_grid` and `phonon.q_path`.
+
+Fixed-occupation inputs whose converged ground-state SCF has a vanishing band gap (`indirect_gap_ha <= 1e-4 Ha`) are likewise rejected fail-closed before any DFPT solve with zero output files written.
+
+### Output files (`method = "dfpt"`)
+
+- `results.json`:
+  - `task = "phonon"`, `method = "dfpt"`.
+  - `provenance`: `input_sha256` and per-species `pseudopotentials_sha256`.
+  - `summary`: `scf_energy_ha`, `scf_iterations`, `band_gap_ha`, `q_point_count`, `raw_hermiticity_max_ha_bohr2`, `raw_asr_residual_ha_bohr2`, `raw_gamma_imag_max_ha_bohr2`, `asr_residual_after_ha_bohr2`, `asr_iterations`, `asr_converged`, `asr_status`, `asr_warning`, `q_minus_q_max_diff_ha_bohr2`, `q_minus_q_dynmat_max_diff_au2`, `max_scf_residual_l2`, `max_sternheimer_residual_ha`, `max_occupied_leakage`.
+  - `gamma`: `{ "raw": PhononModeSet, "asr": PhononModeSet }` when Gamma is in `q_points`, or `null` otherwise.
+  - `q_results[]`: per-q-point `q_fractional`, `q_wrapped`, `is_gamma`, `q_kind = "dfpt_direct"`, `reused_kq_count`, `extra_kq_count`, `combined_indirect_gap_ha`, `mode_iterations`, `max_scf_residual_l2`, `max_sternheimer_residual_ha`, `max_occupied_leakage`, `raw_hermiticity_max_ha_bohr2`, `raw_asr_residual_ha_bohr2`, `q_minus_q_max_diff_ha_bohr2`, plus both `raw` and `asr` `PhononModeSet` objects. Negative eigenvalues (`omega^2 < 0`) are preserved verbatim as negative signed frequencies with `is_imaginary = true`.
+- `dynamical_matrices.json`: raw complex C-type `raw_force_constants_ha_bohr2` (`C(q)` in `Ha/Bohr^2`), mass-weighted `raw_dynamical_matrix_au2` (`D(q)` in `a.u.^-2`), electronic response and Ewald splits, on-site local/nonlocal tensors, raw Hermiticity / raw Gamma ASR / `q/-q` defects, and post-ASR `asr_force_constants_ha_bohr2` / `asr_dynamical_matrix_au2` at Gamma (`null` at non-Gamma `q`). Complex entries are `[re, im]`.
+- `phonon_gamma.csv`: written when Gamma is present in `q_points`, with the same `raw_*` and `asr_*` columns as finite-difference runs.
+- `phonon_bands.csv`: all requested `q_points` and modes (`q_kind = "dfpt_direct"`, matching the 18-column finite-difference CSV layout).
+
+## Zero-bias bulk transmission
+
+For a periodic orthonormal Hamiltonian, use the standalone Phase 2a command
+after producing a Wannier90-format hopping file. For example,
+
+```sh
+baandi negf-bulk subspace_hr.dat --output-dir bulk --axis 2 --k-perp 2x2 --energies=-0.05,0,0.05
+```
+
+The file uses eV. Supply energies and broadening in Hartree on the model's
+energy reference. Axis indices start at zero. Check transverse mesh and
+broadening convergence before interpreting the dimensionless transmission in
+`negf_bulk_transmission.csv` and `negf_bulk.json`. Optional `--write-htb`
+requires real principal-layer blocks. The upstream `subspace.frozen_window_ha`
+option enables SMV disentanglement relative to the VBM or Fermi level.
+See the [receipt and singular band-centre limit](validation/negf-phase2-p2a.md).
+This command assumes uniform leads at zero bias. It is outside the TOML task
+and shared workflow inventories.

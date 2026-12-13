@@ -1944,8 +1944,206 @@
     },
     "md": {
       "additionalProperties": false,
-      "description": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+      "description": "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`).",
       "properties": {
+        "bomd": {
+          "additionalProperties": false,
+          "description": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE).",
+          "properties": {
+            "dt_fs": {
+              "description": "Velocity Verlet integration time step (finite and > 0).",
+              "type": "number",
+              "x-baandi": {
+                "default": 1.0,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Velocity Verlet integration time step (finite and > 0).",
+                "origin": "serde",
+                "path": "md.bomd.dt_fs",
+                "required": false,
+                "type": "number",
+                "unit": "fs"
+              }
+            },
+            "ensemble": {
+              "description": "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).",
+              "enum": [
+                "nve"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "nve"
+                ],
+                "default": "nve",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).",
+                "origin": "serde",
+                "path": "md.bomd.ensemble",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "initial_velocities": {
+              "description": "Initial nuclear velocity preparation mode.",
+              "enum": [
+                "zero",
+                "maxwell_boltzmann",
+                "explicit_bohr_per_au",
+                "explicit_ang_per_fs"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "zero",
+                  "maxwell_boltzmann",
+                  "explicit_bohr_per_au",
+                  "explicit_ang_per_fs"
+                ],
+                "default": "zero",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Initial nuclear velocity preparation mode.",
+                "origin": "serde",
+                "path": "md.bomd.initial_velocities",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "mass_overrides_amu": {
+              "additionalProperties": {
+                "description": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+                  "origin": "serde",
+                  "path": "md.bomd.mass_overrides_amu.*",
+                  "required": false,
+                  "type": "number",
+                  "unit": "u"
+                }
+              },
+              "description": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+              "properties": {},
+              "type": "object",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+                "origin": "serde",
+                "path": "md.bomd.mass_overrides_amu",
+                "required": false,
+                "type": "table (free keys)",
+                "unit": "u"
+              }
+            },
+            "remove_com_momentum": {
+              "description": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.",
+              "type": "boolean",
+              "x-baandi": {
+                "default": true,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.",
+                "origin": "serde",
+                "path": "md.bomd.remove_com_momentum",
+                "required": false,
+                "type": "boolean",
+                "unit": "-"
+              }
+            },
+            "seed": {
+              "description": "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 0,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.",
+                "origin": "serde",
+                "path": "md.bomd.seed",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "-"
+              }
+            },
+            "steps": {
+              "description": "Number of Velocity Verlet propagation steps (total frames = steps + 1).",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 100,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Number of Velocity Verlet propagation steps (total frames = steps + 1).",
+                "origin": "serde",
+                "path": "md.bomd.steps",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "temperature_k": {
+              "description": "Target temperature for Maxwell-Boltzmann initial velocities.",
+              "type": "number",
+              "x-baandi": {
+                "default_rule": "required when initial_velocities = \"maxwell_boltzmann\"",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Target temperature for Maxwell-Boltzmann initial velocities.",
+                "origin": "serde",
+                "path": "md.bomd.temperature_k",
+                "required": false,
+                "type": "number",
+                "unit": "K"
+              }
+            },
+            "velocities": {
+              "description": "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).",
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": "array",
+              "x-baandi": {
+                "default_rule": "required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).",
+                "origin": "serde",
+                "path": "md.bomd.velocities",
+                "required": false,
+                "type": "array",
+                "unit": "Bohr/a.u. or A/fs"
+              }
+            },
+            "warm_start": {
+              "description": "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.",
+              "type": "boolean",
+              "x-baandi": {
+                "default": true,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.",
+                "notes": "Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures",
+                "origin": "serde",
+                "path": "md.bomd.warm_start",
+                "required": false,
+                "type": "boolean",
+                "unit": "-"
+              }
+            }
+          },
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE).",
+            "origin": "serde",
+            "path": "md.bomd",
+            "required": false,
+            "type": "table",
+            "unit": "-"
+          }
+        },
         "lammps": {
           "additionalProperties": false,
           "description": "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068).",
@@ -2275,7 +2473,7 @@
       "type": "object",
       "x-baandi": {
         "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-        "meaning": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+        "meaning": "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`).",
         "origin": "serde",
         "path": "md",
         "required": false,
@@ -4315,6 +4513,448 @@
         "path": "performance",
         "required": false,
         "type": "table (free keys)",
+        "unit": "-"
+      }
+    },
+    "phonon": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "q_grid",
+              "q_path"
+            ]
+          }
+        }
+      ],
+      "description": "Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off).",
+      "properties": {
+        "asr": {
+          "description": "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).",
+          "enum": [
+            "none",
+            "simple",
+            "iterative"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "none",
+              "simple",
+              "iterative"
+            ],
+            "default": "simple",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).",
+            "origin": "serde",
+            "path": "phonon.asr",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "asr_max_iterations": {
+          "description": "Maximum iterations when `phonon.asr = \"iterative\"`.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 200,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Maximum iterations when `phonon.asr = \"iterative\"`.",
+            "notes": "if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = \"not_converged\", and a non-null asr_warning",
+            "origin": "serde",
+            "path": "phonon.asr_max_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "asr_tolerance": {
+          "description": "Residual tolerance when `phonon.asr = \"iterative\"`.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-12,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Residual tolerance when `phonon.asr = \"iterative\"`.",
+            "origin": "serde",
+            "path": "phonon.asr_tolerance",
+            "required": false,
+            "type": "number",
+            "unit": "Ha/Bohr^2"
+          }
+        },
+        "dfpt_max_cg_iterations": {
+          "description": "Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only).",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 300,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_max_cg_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "dfpt_max_iterations": {
+          "description": "Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only).",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 100,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_max_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "dfpt_mixing_beta": {
+          "description": "DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.7,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_mixing_beta",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "dfpt_scf_tol": {
+          "description": "DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only).",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_scf_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "dfpt_sternheimer_tol": {
+          "description": "DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only).",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-11,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_sternheimer_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "displacement_bohr": {
+          "description": "Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.01,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference).",
+            "origin": "serde",
+            "path": "phonon.displacement_bohr",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr"
+          }
+        },
+        "evaluate_equilibrium": {
+          "description": "Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference).",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference).",
+            "origin": "serde",
+            "path": "phonon.evaluate_equilibrium",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
+        "mass_overrides_amu": {
+          "additionalProperties": {
+            "description": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+            "type": "number",
+            "x-baandi": {
+              "doc": "docs/roadmap/md-phonons-plan.md",
+              "meaning": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+              "origin": "serde",
+              "path": "phonon.mass_overrides_amu.*",
+              "required": false,
+              "type": "number",
+              "unit": "u"
+            }
+          },
+          "description": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+          "properties": {},
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+            "origin": "serde",
+            "path": "phonon.mass_overrides_amu",
+            "required": false,
+            "type": "table (free keys)",
+            "unit": "u"
+          }
+        },
+        "method": {
+          "description": "Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators).",
+          "enum": [
+            "finite_difference",
+            "dfpt"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "finite_difference",
+              "dfpt"
+            ],
+            "default": "finite_difference",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators).",
+            "origin": "serde",
+            "path": "phonon.method",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "q_grid": {
+          "description": "Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path).",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: evaluate phonon.q_path or phonon.q_points",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "exclusive_with": [
+              "phonon.q_path"
+            ],
+            "meaning": "Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.q_grid",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
+          }
+        },
+        "q_path": {
+          "description": "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "break_before": {
+                "description": "Start a new disconnected path segment at this vertex.",
+                "type": "boolean",
+                "x-baandi": {
+                  "default": false,
+                  "doc": "docs/roadmap/md-phonons-plan.md",
+                  "meaning": "Start a new disconnected path segment at this vertex.",
+                  "origin": "serde",
+                  "path": "phonon.q_path[].break_before",
+                  "required": false,
+                  "type": "boolean",
+                  "unit": "-"
+                }
+              },
+              "fractional": {
+                "description": "Fractional reciprocal-space coordinates of the vertex.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "doc": "docs/roadmap/md-phonons-plan.md",
+                  "meaning": "Fractional reciprocal-space coordinates of the vertex.",
+                  "origin": "serde",
+                  "path": "phonon.q_path[].fractional",
+                  "required": true,
+                  "type": "array[3]",
+                  "unit": "fractional"
+                }
+              },
+              "label": {
+                "description": "High-symmetry point label (e.g. G, X, L).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/roadmap/md-phonons-plan.md",
+                  "meaning": "High-symmetry point label (e.g. G, X, L).",
+                  "origin": "serde",
+                  "path": "phonon.q_path[].label",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "fractional",
+              "label"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: evaluate phonon.q_grid or phonon.q_points",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "exclusive_with": [
+              "phonon.q_grid"
+            ],
+            "meaning": "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.",
+            "notes": "for finite_difference with supercell = [1, 1, 1], non-Gamma path points are rejected fail-closed before any force evaluation; for dfpt, every point along the path is solved directly on the primitive cell",
+            "origin": "serde",
+            "path": "phonon.q_path",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "q_path_intervals": {
+          "description": "Subdivisions per connected segment when `phonon.q_path` is provided.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 20,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Subdivisions per connected segment when `phonon.q_path` is provided.",
+            "origin": "serde",
+            "path": "phonon.q_path_intervals",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "q_path_spacing": {
+          "description": "Optional maximum reciprocal spacing when `phonon.q_path` is provided.",
+          "type": "number",
+          "x-baandi": {
+            "default_rule": "absent: use phonon.q_path_intervals",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Optional maximum reciprocal spacing when `phonon.q_path` is provided.",
+            "origin": "serde",
+            "path": "phonon.q_path_spacing",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr^-1"
+          }
+        },
+        "q_points": {
+          "description": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set).",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ]
+            ],
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set).",
+            "notes": "for finite_difference with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; for dfpt, arbitrary primitive fractional q-points are solved directly",
+            "origin": "serde",
+            "path": "phonon.q_points",
+            "required": false,
+            "type": "array",
+            "unit": "fractional"
+          }
+        },
+        "supercell": {
+          "description": "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              1,
+              1,
+              1
+            ],
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).",
+            "notes": "for finite_difference, [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`) and [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3); for dfpt, supercell must be [1, 1, 1] because arbitrary q-points are solved directly on the primitive cell",
+            "origin": "serde",
+            "path": "phonon.supercell",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
+          }
+        },
+        "symmetrize_force_constants": {
+          "description": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded).",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded).",
+            "origin": "serde",
+            "path": "phonon.symmetrize_force_constants",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
+        "warm_start": {
+          "description": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference).",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference).",
+            "origin": "serde",
+            "path": "phonon.warm_start",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/roadmap/md-phonons-plan.md",
+        "meaning": "Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off).",
+        "origin": "serde",
+        "path": "phonon",
+        "required": false,
+        "type": "table",
         "unit": "-"
       }
     },
@@ -6823,6 +7463,49 @@
             "unit": "-"
           }
         },
+        "disentangle_max_iter": {
+          "description": "Maximum iterations of SMV frozen-window disentanglement.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 200,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Maximum iterations of SMV frozen-window disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_max_iter",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "disentangle_mix": {
+          "description": "Linear mixing factor in (0, 1] for SMV disentanglement.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.5,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Linear mixing factor in (0, 1] for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_mix",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "disentangle_tol": {
+          "description": "Convergence tolerance on Delta Omega_I for SMV disentanglement.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Convergence tolerance on Delta Omega_I for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr^2"
+          }
+        },
         "eigen_tolerance_ha": {
           "description": "Residual certificate of the bands.",
           "type": "number",
@@ -6834,6 +7517,25 @@
             "path": "subspace.eigen_tolerance_ha",
             "required": false,
             "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "frozen_window_ha": {
+          "description": "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: no frozen-window disentanglement",
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.frozen_window_ha",
+            "required": false,
+            "type": "array[2]",
             "unit": "Ha"
           }
         },
@@ -7569,7 +8271,7 @@
     },
     "task": {
       "additionalProperties": false,
-      "description": "Job run by a bare `baandi` (alias subcommands ignore it).",
+      "description": "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it).",
       "properties": {
         "checkpoint_dir": {
           "description": "nscf / rpa: per-k or per-q checkpoint directory.",
@@ -7586,12 +8288,13 @@
           }
         },
         "resume": {
-          "description": "relax / cell-relax: continue from restart.json in the output directory.",
+          "description": "relax / cell-relax / md: continue from restart.json in the output directory.",
           "type": "boolean",
           "x-baandi": {
             "default": false,
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
-            "meaning": "relax / cell-relax: continue from restart.json in the output directory.",
+            "meaning": "relax / cell-relax / md: continue from restart.json in the output directory.",
+            "notes": "for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement",
             "origin": "serde",
             "path": "task.resume",
             "required": false,
@@ -7605,6 +8308,8 @@
             "scf",
             "relax",
             "cell-relax",
+            "md",
+            "phonon",
             "bands",
             "dos",
             "nscf",
@@ -7612,7 +8317,8 @@
             "rpa",
             "subspace",
             "wannier-export",
-            "crpa"
+            "crpa",
+            "workflow"
           ],
           "type": "string",
           "x-baandi": {
@@ -7620,6 +8326,8 @@
               "scf",
               "relax",
               "cell-relax",
+              "md",
+              "phonon",
               "bands",
               "dos",
               "nscf",
@@ -7627,12 +8335,13 @@
               "rpa",
               "subspace",
               "wannier-export",
-              "crpa"
+              "crpa",
+              "workflow"
             ],
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "Job to run.",
-            "notes": "relax / cell-relax need a [relax] table; [relax] without one of them is an error",
+            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type",
             "origin": "serde",
             "path": "task.type",
             "required": false,
@@ -7644,9 +8353,407 @@
       "type": "object",
       "x-baandi": {
         "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
-        "meaning": "Job run by a bare `baandi` (alias subcommands ignore it).",
+        "meaning": "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it).",
         "origin": "serde",
         "path": "task",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
+    "workflow": {
+      "additionalProperties": false,
+      "description": "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts).",
+      "properties": {
+        "cache": {
+          "description": "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).",
+          "enum": [
+            "reuse",
+            "off"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "reuse",
+              "off"
+            ],
+            "default": "reuse",
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).",
+            "origin": "serde",
+            "path": "workflow.cache",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "cache_dir": {
+          "description": "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).",
+          "type": "string",
+          "x-baandi": {
+            "default_rule": "absent: <output.directory>/.workflow-cache",
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).",
+            "origin": "serde",
+            "path": "workflow.cache_dir",
+            "required": false,
+            "type": "string",
+            "unit": "path"
+          }
+        },
+        "samples": {
+          "description": "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bands_nbands": {
+                "description": "Sample override of `bands.nbands` (preserves `scf_id`).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands].nbands",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `bands.nbands` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].bands_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "bands_points_per_segment": {
+                "description": "Sample override of `bands.points_per_segment` (preserves `scf_id`).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands].points_per_segment",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `bands.points_per_segment` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].bands_points_per_segment",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "dos_kgrid": {
+                "description": "Sample override of `dos.dos_kgrid` (preserves `scf_id`).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].dos_kgrid",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.dos_kgrid` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_kgrid",
+                  "required": false,
+                  "type": "array[3]",
+                  "unit": "count"
+                }
+              },
+              "dos_nbands": {
+                "description": "Sample override of `dos.nbands` (preserves `scf_id`).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].nbands",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.nbands` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "dos_sigma_ev": {
+                "description": "Sample override of `dos.sigma_ev` (preserves `scf_id`).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].sigma_ev",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.sigma_ev` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_sigma_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "dos_spacing_ev": {
+                "description": "Sample override of `dos.spacing_ev` (preserves `scf_id`).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].spacing_ev",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.spacing_ev` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_spacing_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "ecutwfc_ry": {
+                "description": "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [basis].ecutwfc_ry",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].ecutwfc_ry",
+                  "required": false,
+                  "type": "number",
+                  "unit": "Ry"
+                }
+              },
+              "id": {
+                "description": "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`.",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`.",
+                  "origin": "serde",
+                  "path": "workflow.samples[].id",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "kgrid": {
+                "description": "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [basis] k-point specification",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].kgrid",
+                  "required": false,
+                  "type": "array[3]",
+                  "unit": "count"
+                }
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: single unparameterized workflow run",
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).",
+            "origin": "serde",
+            "path": "workflow.samples",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "stages": {
+          "description": "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bands_nbands": {
+                "description": "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].bands_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "bands_points_per_segment": {
+                "description": "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].bands_points_per_segment",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "depends_on": {
+                "description": "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).",
+                "type": "string",
+                "x-baandi": {
+                  "default_rule": "absent: none (required for bands/dos, forbidden for scf)",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].depends_on",
+                  "required": false,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "dos_kgrid": {
+                "description": "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_kgrid",
+                  "required": false,
+                  "type": "array[3]",
+                  "unit": "count"
+                }
+              },
+              "dos_nbands": {
+                "description": "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "dos_sigma_ev": {
+                "description": "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_sigma_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "dos_spacing_ev": {
+                "description": "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_spacing_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "id": {
+                "description": "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].id",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "kind": {
+                "description": "Stage kind (`scf`, `bands`, `dos`).",
+                "enum": [
+                  "scf",
+                  "bands",
+                  "dos"
+                ],
+                "type": "string",
+                "x-baandi": {
+                  "allowed": [
+                    "scf",
+                    "bands",
+                    "dos"
+                  ],
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Stage kind (`scf`, `bands`, `dos`).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].kind",
+                  "required": true,
+                  "type": "string (choice)",
+                  "unit": "-"
+                }
+              },
+              "output_subdir": {
+                "description": "Optional relative output subdirectory under the run/sample output root.",
+                "type": "string",
+                "x-baandi": {
+                  "default_rule": "absent: stages/<id>",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Optional relative output subdirectory under the run/sample output root.",
+                  "origin": "serde",
+                  "path": "workflow.stages[].output_subdir",
+                  "required": false,
+                  "type": "string",
+                  "unit": "path"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles).",
+            "origin": "serde",
+            "path": "workflow.stages",
+            "required": true,
+            "type": "array",
+            "unit": "-"
+          }
+        }
+      },
+      "required": [
+        "stages"
+      ],
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/architecture/shared-toml-workflows.md",
+        "meaning": "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts).",
+        "origin": "serde",
+        "path": "workflow",
         "required": false,
         "type": "table",
         "unit": "-"

@@ -170,11 +170,74 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
         ));
     }
     if config.collinear() {
-        return Err(fail(
-            "spin.mode",
-            "[mixed_basis] does not support collinear spin-polarized calculations in Phase 1 (ADR 0065)",
-            "use spin.mode = \"unpolarized\" (or remove [spin])",
-        ));
+        let finite = config
+            .finite_temperature()
+            .map_err(|e| fail("occupations", e, "correct [occupations]"))?;
+        if finite.is_some()
+            && matches!(
+                config.finite_constraint(),
+                dft_physics::occupations::Constraint::Total
+            )
+        {
+            return Err(fail(
+                "spin.constraint",
+                "[mixed_basis] collinear spin S1 supports fixed spin occupations or Fermi-Dirac fixed total_moment only; free-moment collinear spin is deferred to S2",
+                "set spin.total_moment (or spin.n_up and spin.n_down) for constrained collinear spin",
+            ));
+        }
+        if config.starting_magnetization().is_some() {
+            return Err(fail(
+                "spin.starting_magnetization",
+                "[mixed_basis] collinear spin S1 does not support starting_magnetization (deferred to S2)",
+                "remove spin.starting_magnetization",
+            ));
+        }
+        if config.xc.functional.engine() == dft_engine::Functional::LdaPz {
+            return Err(fail(
+                "xc.functional",
+                "[mixed_basis] collinear spin S1 supports lda-pw and pbe only",
+                "set xc.functional = \"lda-pw\" or \"pbe\"",
+            ));
+        }
+        if config.symmetry.mode != crate::config::SymmetryMode::Off {
+            return Err(fail(
+                "symmetry.mode",
+                "[mixed_basis] collinear spin S1 requires symmetry.mode = \"off\"",
+                "set symmetry.mode = \"off\" (or remove [symmetry])",
+            ));
+        }
+        if config.hubbard.is_some() {
+            return Err(fail(
+                "hubbard",
+                "[mixed_basis] collinear spin S1 does not support [hubbard]",
+                "remove [hubbard] or use unpolarized spin",
+            ));
+        }
+        if config.output.as_ref().is_some_and(|o| o.forces) {
+            return Err(fail(
+                "output.forces",
+                "[mixed_basis] collinear spin S1 does not support forces",
+                "set output.forces = false",
+            ));
+        }
+        if config.wants_stress() {
+            return Err(fail(
+                "output.stress",
+                "[mixed_basis] collinear spin S1 does not support stress or variable-cell relaxation",
+                "disable output.stress and variable-cell relaxation",
+            ));
+        }
+        let kpts = config
+            .basis
+            .resolve_kpoints()
+            .map_err(|e| fail("basis.k_points", e, "correct k-point specification"))?;
+        if kpts.len() != 1 || kpts[0].fractional.iter().any(|x| x.abs() > 1e-12) {
+            return Err(fail(
+                "basis.k_points",
+                "[mixed_basis] collinear spin S1 supports Gamma-only single-k calculations; general k-points are deferred",
+                "use Gamma-only basis.kgrid = [1, 1, 1] (or kpoints = \"gamma\")",
+            ));
+        }
     }
     Ok(())
 }
@@ -1218,17 +1281,36 @@ impl Finding {
 /// Success preserves the legacy report; failure explicitly stops dependent checks.
 pub fn inspect(input: &Path) -> serde_json::Value {
     let mut advisory = Vec::new();
+    let mut workflow_plan = None;
     let result = std::fs::read_to_string(input)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", input.display())))
         .and_then(|text| Config::parse_unvalidated_at(&text, input))
         .and_then(|config| {
             advisory = augmented_cutoff_findings(&config, input);
-            check(&config, input)
+            let is_workflow = config.workflow.is_some()
+                || config
+                    .task
+                    .as_ref()
+                    .is_some_and(|t| t.kind == crate::task::TaskType::Workflow);
+            let report = check(&config, input)?;
+            if is_workflow {
+                crate::task::resolve(input).map_err(ConfigError::Invalid)?;
+                let plan = crate::workflow::validate_workflow(
+                    input,
+                    &crate::workflow::CliWorkflowOptions::default(),
+                )
+                .map_err(ConfigError::Invalid)?;
+                workflow_plan = Some(plan);
+            }
+            Ok(report)
         });
     let mut value = match result {
         Ok(report) => serde_json::to_value(report).expect("finite preflight report"),
         Err(error) => failure(error),
     };
+    if let Some(plan) = workflow_plan {
+        value["workflow_plan"] = serde_json::to_value(plan).expect("finite workflow plan");
+    }
     // USPP-S2a: advisory findings are reported with and without a blocker.
     if !advisory.is_empty()
         && let Some(list) = value["findings"].as_array_mut()
@@ -1265,6 +1347,14 @@ pub fn cli_check(
             println!("{}: {:?} = {}", record.key_path, record.text, record.value);
         }
         check(&config, input)?.print();
+        if let Some(plan) = report.get("workflow_plan") {
+            let pid = plan["plan_id"].as_str().unwrap_or("?");
+            let n_stages = plan["stages"].as_array().map_or(0, Vec::len);
+            let n_scf = plan["unique_scf_ids"].as_array().map_or(0, Vec::len);
+            println!(
+                "Workflow plan: {pid} ({n_stages} stage instance(s), {n_scf} unique certified SCF state(s); no compute performed)"
+            );
+        }
         if explain {
             println!(
                 "Only deterministic rules decide validity. Findings are advisory unless severity is error; no edits are applied."

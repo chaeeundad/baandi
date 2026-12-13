@@ -2693,6 +2693,11 @@ impl ReferenceContext {
         crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
         crate::config::preflight::mixed_basis_check(&config)?;
+        if config.mixed_basis.is_some() && config.collinear() {
+            return Err(invalid(
+                "checkpoint.mixed_basis_spin: checkpoint save/resume is not supported with collinear [mixed_basis] in S1",
+            ));
+        }
         if config.hubbard.is_some() {
             return Err(invalid(
                 "checkpoint.hubbard: checkpoint save/resume is not supported with [hubbard] (DFTU-1)",

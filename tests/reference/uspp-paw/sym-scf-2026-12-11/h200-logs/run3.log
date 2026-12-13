@@ -1,0 +1,51 @@
+start 2026-12-11T17:34:39+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T17:34:39+09:00
+lock-acquired 2026-12-11T17:46:20+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 15.59s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 4 tests
+S3 rejection: InvalidInput("reference spin XC requires lda-pw or pbe: legacy polarized lda-pz unavailable")
+PAW collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+USPP collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+test augmented_symmetry_rejects_collinear_spin ... ok
+S3 rejection: InvalidInput("dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"")
+test paw_unsupported_combinations_fail_closed ... ok
+USPP: FFT grid [8, 8, 8], 2 of 8 k, |G| mesh 48 crystal 48
+USPP FD mesh group: F -4.8862897805795 vs full mesh -4.8857920775856; |dF| 4.98e-4 Ha, |d aug| 7.45e-4, max over F/aug/rho_out 7.45e-4 (converged true)
+USPP FD crystal group: F -4.8862897805795 vs full mesh -4.8857920775856; |dF| 4.98e-4 Ha, |d aug| 7.45e-4, max over F/aug/rho_out 7.45e-4 (converged true)
+USPP FD control Skip: max deviation 7.45e-4 (converged true)
+USPP FD control IdentityAtomMap: max deviation 7.45e-4 (converged true)
+USPP FD control NoParity: max deviation 7.45e-4 (converged true)
+USPP k driver mesh group: E -4.8745272931787 vs full mesh -4.8744413129683; max deviation 1.08e-4 (converged false / true)
+USPP k driver crystal group: E -4.8745272931787 vs full mesh -4.8744413129683; max deviation 1.08e-4 (converged false / true)
+
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1920567) panicked at crates/dft-engine/tests/paw_scf.rs:1918:5:
+USPP: ["FD mesh: 7.448528557625345e-4", "FD crystal: 7.448528557625345e-4"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test uspp_symmetry_reproduces_the_full_mesh ... FAILED
+
+thread 'paw_symmetry_reproduces_the_full_mesh' (1920565) panicked at crates/dft-engine/tests/paw_scf.rs:1866:10:
+called `Result::unwrap()` on an `Err` value: Numerical("reference SCF: singular history A at mixing iteration 8: eigenvalues [7.438338020415918e-16, 1.2696148556322132e1] Ry, condition 1.7068528643730848e16; no regularization applied")
+test paw_symmetry_reproduces_the_full_mesh ... FAILED
+
+failures:
+
+failures:
+    paw_symmetry_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.19s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T17:46:37+09:00
+flock_rc=0
+end 2026-12-11T17:46:37+09:00

@@ -1,0 +1,1 @@
+{"case":"uspp-mgo","ecutwfc_ry":100,"ecutrho_ry":400,"grid":[36,36,36],"bands":12,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-78.9053466075267,"e_full_ha":-78.9053466075288,"abs_de_ha":2.132e-12,"aug_sym":5.416499651253,"aug_full":5.416499659406,"wall_sym_s":5.8,"wall_full_s":3.3}

@@ -1,0 +1,33 @@
+start 2026-12-11T11:43:30+00:00 case paw-gan core 11 binary_sha256 86976cf8402f525be5adac3435374d8cbe643a97e09522c52ddd678f127f084b commit bb294cf85faeaf950fd28e108f892c2e297f0bf3
+upf: si_pbe_v1.uspp.F.UPF: OK mg_pbe_v1.4.uspp.F.UPF: OK o_pbe_v1.2.uspp.F.UPF: OK ga_pbe_v1.4.uspp.F.UPF: OK n_pbe_v1.2.uspp.F.UPF: OK Si.pbe-n-kjpaw_psl.1.0.0.UPF: OK Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF: OK O.pbe-n-kjpaw_psl.1.0.0.UPF: OK Ga.pbe-dn-kjpaw_psl.1.0.0.UPF: OK N.pbe-n-kjpaw_psl.1.0.0.UPF: OK 
+
+running 1 test
+test real_upf_symmetry_matches_full_mesh ... {"case":"paw-gan","ecutwfc_ry":100,"ecutrho_ry":400,"grid":[40,40,64],"bands":22,"k_sym":4,"k_full":8,"group_order":12,"converged":[true,true],"e_sym_ha":-306.1509928881192,"e_full_ha":-306.1509928881214,"abs_de_ha":2.217e-12,"aug_sym":14.770992925051,"aug_full":14.770994306543,"wall_sym_s":440.0,"wall_full_s":270.7}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 710.73s
+
+	Command being timed: "taskset -c 11 /home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/target/release/deps/uspp_paw_symmetry_real-4f33889123d2db54 --ignored --nocapture --test-threads=1 real_upf_symmetry_matches_full_mesh"
+	User time (seconds): 707.71
+	System time (seconds): 2.96
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 11:50.73
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 548456
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2349437
+	Voluntary context switches: 4
+	Involuntary context switches: 3199
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 16
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+rc=0 end 2026-12-11T11:55:21+00:00

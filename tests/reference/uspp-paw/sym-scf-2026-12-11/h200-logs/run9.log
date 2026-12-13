@@ -1,0 +1,31 @@
+start 2026-12-11T18:04:55+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:04:55+09:00
+lock-acquired 2026-12-11T18:04:56+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 14.86s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 1 test
+test diag_symmetry_plumbing ... fcc 1 map NC: F sym -4.2499997155063 full -4.2499997158514 |dF| 3.45e-10; aug sym None full None; band_form sym -4.2197961969 full -4.2197961973
+fcc 1 map USPP: F sym -4.3394965166810 full -4.3394964733145 |dF| 4.34e-8; aug sym Some(0.06265012053617852) full Some(0.06265012053618266); band_form sym -4.3300243344 full -4.3300242910
+fcc 1 map PAW: F sym -3.6555505415780 full -3.6555501172518 |dF| 4.24e-7; aug sym Some(0.06083332370907164) full Some(0.06083332370907195); band_form sym -3.6457887646 full -3.6457883403
+fcc 2 maps NC: F sym -4.3695109675124 full -4.3695109675390 |dF| 2.66e-11; aug sym None full None; band_form sym -4.3441132757 full -4.3441132757
+fcc 2 maps USPP: F sym -4.9962968134351 full -4.9962964854105 |dF| 3.28e-7; aug sym Some(0.2981699720809463) full Some(0.29817034057409264); band_form sym -4.9809193448 full -4.9809189548
+fcc 2 maps PAW: F sym -4.3013374870665 full -4.3013375594640 |dF| 7.24e-8; aug sym Some(0.279844864849058) full Some(0.27984523771718195); band_form sym -4.2866439402 full -4.2866438569
+fcc 3 maps NC: F sym -4.3793366249528 full -4.3793366284113 |dF| 3.46e-9; aug sym None full None; band_form sym -4.3534266876 full -4.3534266898
+fcc 3 maps USPP: F sym -5.0227303984640 full -5.0227302901373 |dF| 1.08e-7; aug sym Some(0.24541053096351945) full Some(0.24540992654787616); band_form sym -5.0113318973 full -5.0113318421
+fcc 3 maps PAW: F sym -4.3146583839811 full -4.3146580816112 |dF| 3.02e-7; aug sym Some(0.23824189632769122) full Some(0.23824175322420116); band_form sym -4.3033256917 full -4.3033253631
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 2.84s
+
+paw_scf_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:05:14+09:00
+flock_rc=0
+end 2026-12-11T18:05:14+09:00

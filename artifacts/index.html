@@ -39,10 +39,20 @@ main section{scroll-margin-top:1rem}.section{padding-block:clamp(2rem,5vw,3.8rem
 <p class="intro">Compare the hypothesis, test conditions and method before drawing a conclusion. A regression check, a pilot and a matched comparison with another code answer different questions. Failed and ungated comparisons are marked where they matter.</p>
 <form class="toolbar" id="filters" hidden role="search" aria-label="Filter verification studies">
 <div class="search"><label for="query">Search studies</label><input id="query" type="search" placeholder="Try MgO, QE, Pulay or MPI" autocomplete="off"></div>
-<div class="topic"><label for="topic">Topic</label><select id="topic"><option value="">All topics</option><option>Solvent &amp; embedding</option><option>Numerics &amp; performance</option><option>Electronic response</option></select></div>
+<div class="topic"><label for="topic">Topic</label><select id="topic"><option value="">All topics</option><option>Solvent &amp; embedding</option><option>Numerics &amp; performance</option><option>Electronic response</option><option>Electronic transport</option></select></div>
 <p class="count" id="count" role="status"></p></form>
 <p class="empty" id="empty" hidden>No studies match. Try a different search or choose all topics.</p>
 <div class="grid" id="entries">
+<article class="entry" id="gnr-negf" data-topic="Electronic transport" aria-labelledby="gnr-negf-title">
+<div class="tags"><span class="topic-label">Electronic transport</span><span class="badge caution">Model demo · fixed Hamiltonian</span></div>
+<h3 id="gnr-negf-title">Graphene nanoribbon current turn-on</h3>
+<p class="metric">≈ 1.07 V</p><p class="caption">First lead band edge reached by symmetric bias at zero temperature (estimate)</p>
+<p class="question">Why does the same ribbon conduct in one setting and nearly block current in another?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>Width-7 armchair ribbon, edge-impurity junction, 100 K fixed tight-binding Hamiltonian.</dd><dt>Method</dt><dd>Hold the equilibrium Fermi level inside the gap and widen the symmetric reservoir bias. Compare with the distinct, verified small-bias conduction-band reference.</dd><dt>Result</dt><dd>The in-gap case is effectively off at small bias. Calculated current rises to 13.41 µA at +1.50 V as the bias window reaches available lead states; the finite-temperature onset is not a sharp threshold.</dd><dt>Limits</dt><dd>This model demo does not solve a bias-dependent electrostatic potential or predict an experimental device.</dd></dl>
+</details>
+<div class="links"><a href="gnr-negf-iv-visualizer.html" aria-label="Open interactive report: Graphene nanoribbon current turn-on">Interactive report</a><a href="https://github.com/chaeeundad/baandi/pull/237" aria-label="View NEGF fixed-H evidence">Method and original fixture</a></div>
+</article>
 <article class="entry" id="ces" data-topic="Solvent &amp; embedding" aria-labelledby="ces-title">
 <div class="tags"><span class="topic-label">Solvent &amp; embedding</span><span class="badge caution">Pilot · serial LAMMPS</span></div>
 <h3 id="ces-title">DFT-CES2 at a water–MgO interface</h3>

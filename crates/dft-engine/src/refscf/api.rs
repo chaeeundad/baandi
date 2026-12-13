@@ -33,6 +33,8 @@ pub struct Request {
     pub derivatives: Derivatives,
     /// Export the delivered density/orbitals after derivatives for ionic reuse.
     pub save_ionic_seed: bool,
+    /// Explicit execution backend (`Cpu` by default; `Cuda` opt-in for P1).
+    pub backend: super::record::ExecutionBackend,
 }
 impl Request {
     pub fn new(profile: Profile, points: Vec<KPoint>) -> Self {
@@ -45,6 +47,7 @@ impl Request {
             seed: None,
             derivatives: Derivatives::default(),
             save_ionic_seed: false,
+            backend: super::record::ExecutionBackend::Cpu,
         }
     }
 }
@@ -78,6 +81,8 @@ pub struct Delivered {
     pub run: Run,
     pub derivatives: Observables,
     pub ionic_seed: Option<IonicSeed>,
+    /// Populated only when the run executed on CUDA (`actual_backend == "cuda"`).
+    pub gpu: Option<super::record::GpuRunReport>,
 }
 
 /// Crate-internal timing side-channel for derivative preparation and seed
@@ -429,7 +434,7 @@ async fn solve_continuation_inner(
         potentials: input.potentials,
         options: input.options,
     };
-    let run = if let Some(comm) = &comm {
+    let (run, gpu) = if let Some(comm) = &comm {
         run_request(model(), &mut request, comm, Some(comm.clone()), boundary).await?
     } else {
         run_request(
@@ -454,6 +459,7 @@ async fn solve_continuation_inner(
             stress_done: false,
         },
         ionic_seed: None,
+        gpu,
     };
     let mut timings = DeliveryTimings::default();
     if let Run::Scalar(run) = &mut output.run {
@@ -500,30 +506,64 @@ async fn run_request<K: dft_mpi::Collective>(
     comm: &K,
     owned_comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
-) -> Result<Run, ScfError> {
+) -> Result<(Run, Option<super::record::GpuRunReport>), ScfError> {
+    let points_for_check = request
+        .symmetry
+        .as_ref()
+        .map_or(request.points.as_slice(), |s| s.points());
+    if !request.backend.is_cuda() {
+        let sel = dft_numerics::switches::RunConfig::current()
+            .resolve_backend()
+            .map_err(|_| {
+                ScfError::InvalidInput("invalid [performance] backend/gpu_device switch value")
+            })?;
+        if sel.backend == dft_numerics::switches::ExecutionBackend::Cuda {
+            return Err(ScfError::InvalidInput(
+                "CUDA backend is configured, but this entry point/task does not support CUDA P1; use standalone NC PBE SCF (`baandi run`) or set `[performance] backend = \"cpu\"`",
+            ));
+        }
+    }
+    if request.backend.is_cuda() {
+        super::record::cuda_run::validate_p1_cuda_scope(
+            &input,
+            points_for_check,
+            comm.size(),
+            request.symmetry.is_some(),
+            request.policy.is_some(),
+            request.seed.is_some(),
+            request.derivatives.forces || request.derivatives.stress,
+            request.save_ionic_seed,
+        )?;
+    }
     if input.options.mixed_basis.is_some() {
-        return crate::mixed_basis::run_request(input, request, comm, boundary).await;
+        return crate::mixed_basis::run_request(input, request, comm, boundary)
+            .await
+            .map(|r| (r, None));
     }
     let points = request
         .symmetry
         .as_ref()
         .map_or(request.points.as_slice(), |s| s.points());
     if let Some(policy) = request.policy.take() {
-        return Ok(Run::Electronic(Box::new(
-            electronic::run_continuation(
-                input,
-                request.profile,
-                points,
-                policy,
-                request.band_growth,
-                comm,
-                request.symmetry.as_ref(),
-                None,
-                boundary,
-            )
-            .await?,
-        )));
+        return Ok((
+            Run::Electronic(Box::new(
+                electronic::run_continuation(
+                    input,
+                    request.profile,
+                    points,
+                    policy,
+                    request.band_growth,
+                    comm,
+                    request.symmetry.as_ref(),
+                    None,
+                    boundary,
+                )
+                .await?,
+            )),
+            None,
+        ));
     }
+    let mut gpu_report = None;
     let run = match request.seed.take() {
         Some(IonicSeed::Gamma(seed)) => {
             if request.symmetry.is_some()
@@ -558,19 +598,21 @@ async fn run_request<K: dft_mpi::Collective>(
             driver::run_inner(input, request.profile, comm, owned_comm, boundary).await?
         }
         None => {
-            super::k_driver::run_continuation(
+            super::k_driver::run_continuation_with_backend(
                 input,
                 request.profile,
                 points,
                 comm,
                 request.symmetry.as_ref(),
                 None,
+                request.backend,
+                &mut gpu_report,
                 boundary,
             )
             .await?
         }
     };
-    Ok(Run::Scalar(Box::new(run)))
+    Ok((Run::Scalar(Box::new(run)), gpu_report))
 }
 
 /// Export fixed-cell continuation at an adapter's existing delivery boundary.

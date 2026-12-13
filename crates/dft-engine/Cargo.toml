@@ -12,6 +12,7 @@ workspace = true
 [features]
 default = ["strict-oracle"]
 strict-oracle = []
+cuda = ["dft-numerics/cuda", "dft-physics/cuda", "dft-solvers/cuda"]
 # Test-only negative controls of the becsum symmetrizer
 # (`refscf::uspp::becsum_symmetry_control::with`). Enabled only by this
 # crate's own test builds through the self dev-dependency below; never in a

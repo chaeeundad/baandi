@@ -702,6 +702,20 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         })?;
         drop(span);
         if p.class() != dft_upf::PseudopotentialClass::NormConserving {
+            if crate::run_config::resolve_execution_backend(&config.performance, |n| {
+                std::env::var_os(n)
+            })
+            .is_ok_and(|b| b.is_cuda())
+            {
+                return Err(fail(
+                    &key,
+                    format!(
+                        "{} pseudopotential is unsupported with performance.backend = \"cuda\" (CUDA P1 supports norm-conserving UPF v2 only)",
+                        p.class().name()
+                    ),
+                    "use norm-conserving UPF v2 pseudopotentials or set [performance] backend = \"cpu\"",
+                ));
+            }
             config.validate_uspp_scope()?;
             augmented_any = true;
         }

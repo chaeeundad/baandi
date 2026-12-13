@@ -67,6 +67,104 @@ fn add_negative_density(
     Ok(())
 }
 
+/// Resolve the execution backend (`cpu` or `cuda`) and optional visible
+/// `gpu_device` ordinal with precedence `env > [performance] > default ("cpu")`.
+///
+/// Unlike normal research switches, an unknown backend or malformed `gpu_device`
+/// NEVER falls back to the default — it always returns an explicit error.
+/// Specifying `gpu_device` when `backend == "cpu"` is also an error.
+pub fn resolve_execution_backend(
+    performance: &std::collections::BTreeMap<String, toml::Value>,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<dft_engine::refscf::record::ExecutionBackend, String> {
+    use dft_engine::refscf::record::ExecutionBackend;
+
+    let raw_backend: Option<String> = if let Some(v) = env("BAANDI_BACKEND") {
+        let s = v
+            .into_string()
+            .map_err(|_| "BAANDI_BACKEND: must be valid UTF-8 (\"cpu\" or \"cuda\")".to_string())?;
+        Some(s)
+    } else if let Some(val) = performance.get("backend") {
+        match val {
+            toml::Value::String(s) => Some(s.clone()),
+            other => {
+                return Err(format!(
+                    "[performance] backend: expected string \"cpu\" or \"cuda\", found {}",
+                    other.type_str()
+                ));
+            }
+        }
+    } else {
+        None
+    };
+
+    let backend_name = match raw_backend.as_deref() {
+        None | Some("cpu") => "cpu",
+        Some("cuda") => "cuda",
+        Some(other) => {
+            return Err(format!(
+                "[performance] backend: unknown backend \"{other}\"; expected \"cpu\" or \"cuda\""
+            ));
+        }
+    };
+
+    let raw_device: Option<u32> = if let Some(v) = env("BAANDI_GPU_DEVICE") {
+        let s = v
+            .into_string()
+            .map_err(|_| "BAANDI_GPU_DEVICE: must be a non-negative integer ordinal".to_string())?;
+        let trimmed = s.trim();
+        let parsed = trimmed.parse::<u32>().map_err(|_| {
+            format!(
+                "BAANDI_GPU_DEVICE: invalid device ordinal \"{trimmed}\"; expected non-negative u32 integer"
+            )
+        })?;
+        Some(parsed)
+    } else if let Some(val) = performance.get("gpu_device") {
+        match val {
+            toml::Value::Integer(i) => {
+                let ord = u32::try_from(*i).map_err(|_| {
+                    format!(
+                        "[performance] gpu_device: invalid device ordinal {i}; expected non-negative u32 integer"
+                    )
+                })?;
+                Some(ord)
+            }
+            toml::Value::String(s) => {
+                let trimmed = s.trim();
+                let parsed = trimmed.parse::<u32>().map_err(|_| {
+                    format!(
+                        "[performance] gpu_device: invalid device ordinal \"{trimmed}\"; expected non-negative u32 integer"
+                    )
+                })?;
+                Some(parsed)
+            }
+            other => {
+                return Err(format!(
+                    "[performance] gpu_device: expected non-negative integer ordinal, found {}",
+                    other.type_str()
+                ));
+            }
+        }
+    } else {
+        None
+    };
+
+    match backend_name {
+        "cpu" => {
+            if raw_device.is_some() {
+                return Err(
+                    "[performance] gpu_device cannot be set when backend = \"cpu\"".to_string(),
+                );
+            }
+            Ok(ExecutionBackend::Cpu)
+        }
+        "cuda" => Ok(ExecutionBackend::Cuda {
+            device: raw_device.unwrap_or(0),
+        }),
+        _ => unreachable!(),
+    }
+}
+
 /// The effective value of the `XC_NEGATIVE` switch for `config`, resolved
 /// with the run's rule (environment > input > default; an environment value
 /// outside the allowed set falls back to the default, as in
@@ -132,7 +230,9 @@ pub fn resolve_file(path: &std::path::Path) -> Result<Option<RunConfig>, String>
         .and_then(|x| x.get("negative_density"))
         .and_then(|v| v.as_str());
     add_negative_density(&mut input, negative)?;
-    RunConfig::resolve_env_and_input(&input).map(Some)
+    let cfg = RunConfig::resolve_env_and_input(&input)?;
+    cfg.resolve_backend()?;
+    Ok(Some(cfg))
 }
 
 /// `main`: install the input file's configuration as the process
@@ -155,6 +255,7 @@ pub fn for_run(config: &crate::config::Config) -> Result<(RunConfig, Option<Scop
     let mut input = input_values(&config.performance, &config.profile)?;
     add_negative_density(&mut input, config.xc.negative_density.as_deref())?;
     let resolved = RunConfig::resolve_env_and_input(&input)?;
+    resolved.resolve_backend()?;
     let current = RunConfig::current();
     if current.agreement_hash() == resolved.agreement_hash()
         && switches::TABLE
@@ -264,6 +365,66 @@ mod tests {
         let both =
             resolve("[xc]\nnegative_density = \"abs\"\n[performance]\nxc_negative = \"abs\"\n");
         assert!(both.unwrap_err().contains("not both"));
+    }
+
+    /// Backend resolution: default cpu, valid cuda + gpu_device, reject unknown
+    /// backend and reject gpu_device on cpu without swallowing to default.
+    #[test]
+    fn execution_backend_resolution_fails_closed() {
+        use dft_engine::refscf::record::ExecutionBackend;
+        let parse_perf = |text: &str| {
+            let doc: toml::Table = toml::from_str(text).unwrap();
+            tables_of(&doc).unwrap().0
+        };
+        let no_env = |_: &str| None;
+        assert_eq!(
+            resolve_execution_backend(&parse_perf(""), no_env).unwrap(),
+            ExecutionBackend::Cpu
+        );
+        assert_eq!(
+            resolve_execution_backend(&parse_perf("[performance]\nbackend = \"cpu\"\n"), no_env)
+                .unwrap(),
+            ExecutionBackend::Cpu
+        );
+        assert_eq!(
+            resolve_execution_backend(&parse_perf("[performance]\nbackend = \"cuda\"\n"), no_env)
+                .unwrap(),
+            ExecutionBackend::Cuda { device: 0 }
+        );
+        assert_eq!(
+            resolve_execution_backend(
+                &parse_perf("[performance]\nbackend = \"cuda\"\ngpu_device = 2\n"),
+                no_env
+            )
+            .unwrap(),
+            ExecutionBackend::Cuda { device: 2 }
+        );
+        assert!(
+            resolve_execution_backend(&parse_perf("[performance]\nbackend = \"rocm\"\n"), no_env)
+                .unwrap_err()
+                .contains("unknown backend")
+        );
+        assert!(
+            resolve_execution_backend(
+                &parse_perf("[performance]\nbackend = \"cpu\"\ngpu_device = 0\n"),
+                no_env
+            )
+            .unwrap_err()
+            .contains("gpu_device cannot be set")
+        );
+        assert!(
+            resolve_execution_backend(&parse_perf("[performance]\ngpu_device = 0\n"), no_env)
+                .unwrap_err()
+                .contains("gpu_device cannot be set")
+        );
+        assert!(
+            resolve_execution_backend(
+                &parse_perf("[performance]\nbackend = \"cuda\"\ngpu_device = -1\n"),
+                no_env
+            )
+            .unwrap_err()
+            .contains("invalid device ordinal")
+        );
     }
 
     /// Simulated ranks (threads with a shared communicator): equal

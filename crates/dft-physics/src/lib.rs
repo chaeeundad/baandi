@@ -1,4 +1,6 @@
 //! Gamma-only functionals and pseudopotential operators in Hartree atomic units.
+#[cfg(feature = "cuda")]
+pub mod cuda_complex;
 pub mod data;
 pub mod density;
 pub mod dfpt_terms;

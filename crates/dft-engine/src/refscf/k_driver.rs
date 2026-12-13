@@ -119,7 +119,48 @@ pub(super) async fn run_continuation<K: Collective>(
     seed: Option<super::delivered::KSeed>,
     boundary: &Boundary,
 ) -> Result<Run, ScfError> {
+    let mut gpu_report = None;
+    run_continuation_with_backend(
+        input,
+        profile,
+        points,
+        comm,
+        prepared,
+        seed,
+        super::record::ExecutionBackend::Cpu,
+        &mut gpu_report,
+        boundary,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_continuation_with_backend<K: Collective>(
+    input: StartInput<'_>,
+    profile: Profile,
+    points: &[KPoint],
+    comm: &K,
+    prepared: Option<&super::symmetry::Prepared>,
+    seed: Option<super::delivered::KSeed>,
+    backend: super::record::ExecutionBackend,
+    gpu_report: &mut Option<super::record::GpuRunReport>,
+    boundary: &Boundary,
+) -> Result<Run, ScfError> {
     kpoints::validate(points).map_err(numerical)?;
+    if backend.is_cuda() {
+        super::record::cuda_run::validate_p1_cuda_scope(
+            &input,
+            points,
+            comm.size(),
+            prepared.is_some(),
+            false,
+            seed.is_some(),
+            false,
+            false,
+        )?;
+    }
+    #[cfg(not(feature = "cuda"))]
+    let _ = gpu_report;
     if input.options.hubbard.is_some() || input.options.starting_magnetization.is_some() {
         return Err(ScfError::InvalidInput(
             "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the fixed-occupation unpolarized k driver rejects them",
@@ -235,6 +276,13 @@ pub(super) async fn run_continuation<K: Collective>(
     let occupations: Vec<_> = (0..bands)
         .map(|b| if b < occupied { 2. } else { 0. })
         .collect();
+    #[cfg(feature = "cuda")]
+    let mut resident = match backend {
+        super::record::ExecutionBackend::Cuda { device } => Some(
+            super::record::cuda_run::resident::ResidentRun::new(device, &state, cell, bands)?,
+        ),
+        super::record::ExecutionBackend::Cpu => None,
+    };
     let mut plan = DensityPlan::with_fft(
         &prep_comm,
         cell,
@@ -507,6 +555,52 @@ pub(super) async fn run_continuation<K: Collective>(
         let (mut step, dr2) = loop {
             let clock = Instant::now();
             let step = {
+                #[cfg(feature = "cuda")]
+                let step = if let Some(res) = resident.as_mut() {
+                    solve_map_resident(
+                        &mut state,
+                        comm,
+                        cell,
+                        &n,
+                        &occupations,
+                        ethr,
+                        iteration == 1 && !redo,
+                        full_diagnostics,
+                        &mut calls,
+                        &mut call_indices,
+                        &mut timings,
+                        &mut field_cache,
+                        true,
+                        redo,
+                        false,
+                        res,
+                    )?
+                } else {
+                    solve_map(
+                        &mut state,
+                        comm,
+                        cell,
+                        o.functional,
+                        &n,
+                        &occupations,
+                        ethr,
+                        iteration == 1 && !redo,
+                        full_diagnostics,
+                        rmm.filter(|_| dft_solvers::ref_rmm::scheduled(iteration))
+                            .map(|mut o| {
+                                o.scf_iteration = iteration;
+                                o
+                            }),
+                        &mut calls,
+                        &mut call_indices,
+                        &mut timings,
+                        &mut field_cache,
+                        true,
+                        &mut kept,
+                        &mut symmetry,
+                    )?
+                };
+                #[cfg(not(feature = "cuda"))]
                 let step = solve_map(
                     &mut state,
                     comm,
@@ -583,7 +677,16 @@ pub(super) async fn run_continuation<K: Collective>(
                 // GK10B: the redo solves the same input potential from the
                 // coarse solve's X, whose HX is kept exactly (zero potential
                 // change).
-                state.orbitals = step.solve.eigenvectors;
+                #[cfg(feature = "cuda")]
+                if let Some(res) = resident.as_mut() {
+                    res.accept_output_orbitals()?;
+                } else {
+                    state.orbitals = step.solve.eigenvectors;
+                }
+                #[cfg(not(feature = "cuda"))]
+                {
+                    state.orbitals = step.solve.eigenvectors;
+                }
                 continue;
             }
             break (step, dr2);
@@ -620,6 +723,31 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(solv) = &mut state.solvation {
                 solv.current_tolerance = solv.config.solver.tolerance;
             }
+            #[cfg(feature = "cuda")]
+            if let Some(res) = resident.as_mut() {
+                map::complete_audit_resident(
+                    &mut step,
+                    &mut state,
+                    comm,
+                    cell,
+                    &n,
+                    &occupations,
+                    &mut field_cache,
+                    res,
+                )?;
+            } else {
+                map::complete_audit(
+                    &mut step,
+                    &mut state,
+                    comm,
+                    cell,
+                    o.functional,
+                    &n,
+                    &occupations,
+                    &mut field_cache,
+                )?;
+            }
+            #[cfg(not(feature = "cuda"))]
             map::complete_audit(
                 &mut step,
                 &mut state,
@@ -661,7 +789,17 @@ pub(super) async fn run_continuation<K: Collective>(
             let qe_before = qe_scope.as_ref().map(|s| s.snapshot());
             verification_start_s = Some(start.elapsed().as_secs_f64());
             let clock = Instant::now();
-            state.orbitals = step.solve.eigenvectors.clone();
+            #[cfg(feature = "cuda")]
+            if let Some(res) = resident.as_mut() {
+                res.stage_output_for_verification()?;
+                res.set_kept_preserve(true);
+            } else {
+                state.orbitals = step.solve.eigenvectors.clone();
+            }
+            #[cfg(not(feature = "cuda"))]
+            {
+                state.orbitals = step.solve.eigenvectors.clone();
+            }
             let tol = next_ethr_ry(ethr, dr2, state.electrons);
             if let Some(solv) = &mut state.solvation {
                 solv.current_tolerance = solv.config.solver.tolerance;
@@ -679,6 +817,51 @@ pub(super) async fn run_continuation<K: Collective>(
                 let out = p.rho_out.clone();
                 (std::mem::replace(&mut p.rho_in, out.clone()), out)
             });
+            #[cfg(feature = "cuda")]
+            let check = if let Some(res) = resident.as_mut() {
+                let c = solve_map_resident(
+                    &mut state,
+                    comm,
+                    cell,
+                    &step.density,
+                    &occupations,
+                    tol,
+                    false,
+                    full_diagnostics,
+                    &mut verification_calls,
+                    &mut verification_k_call_indices,
+                    &mut t,
+                    &mut field_cache,
+                    false,
+                    false,
+                    true,
+                    res,
+                )?;
+                res.set_kept_preserve(false);
+                res.restore_stopped_output_after_verification()?;
+                c
+            } else {
+                solve_map(
+                    &mut state,
+                    comm,
+                    cell,
+                    o.functional,
+                    &step.density,
+                    &occupations,
+                    tol,
+                    false,
+                    full_diagnostics,
+                    None, // Verification always uses a converged Davidson solve.
+                    &mut verification_calls,
+                    &mut verification_k_call_indices,
+                    &mut t,
+                    &mut field_cache,
+                    false,
+                    &mut kept,
+                    &mut symmetry,
+                )?
+            };
+            #[cfg(not(feature = "cuda"))]
             let check = solve_map(
                 &mut state,
                 comm,
@@ -870,6 +1053,20 @@ pub(super) async fn run_continuation<K: Collective>(
                     };
                 }
                 let clock = Instant::now();
+                #[cfg(feature = "cuda")]
+                let fields = if let Some(res) = resident.as_mut() {
+                    res.cached_fields(&mut state, comm, cell, &next_planes, &mut field_cache)?
+                } else {
+                    map::cached_fields(
+                        &mut state,
+                        comm,
+                        cell,
+                        o.functional,
+                        &next_planes,
+                        &mut field_cache,
+                    )?
+                };
+                #[cfg(not(feature = "cuda"))]
                 let fields = map::cached_fields(
                     &mut state,
                     comm,
@@ -933,6 +1130,31 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(solv) = &mut state.solvation {
                 solv.current_tolerance = solv.config.solver.tolerance;
             }
+            #[cfg(feature = "cuda")]
+            if let Some(res) = resident.as_mut() {
+                map::complete_audit_resident(
+                    &mut step,
+                    &mut state,
+                    comm,
+                    cell,
+                    &n,
+                    &occupations,
+                    &mut field_cache,
+                    res,
+                )?;
+            } else {
+                map::complete_audit(
+                    &mut step,
+                    &mut state,
+                    comm,
+                    cell,
+                    o.functional,
+                    &n,
+                    &occupations,
+                    &mut field_cache,
+                )?;
+            }
+            #[cfg(not(feature = "cuda"))]
             map::complete_audit(
                 &mut step,
                 &mut state,
@@ -1157,6 +1379,12 @@ pub(super) async fn run_continuation<K: Collective>(
                 drop(next_planes);
             }
             let clock = Instant::now();
+            #[cfg(feature = "cuda")]
+            if let Some(mut res) = resident.take() {
+                let (host_orbitals, report) = res.finish_and_materialize()?;
+                step.solve.eigenvectors = host_orbitals;
+                *gpu_report = Some(report);
+            }
             records.last_mut().expect("current map").map_end_s = start.elapsed().as_secs_f64();
             let mut output = super::record::SetupTimings::default();
             let delivery_comm = refstart::TimedCollective::new(comm);
@@ -1342,7 +1570,16 @@ pub(super) async fn run_continuation<K: Collective>(
             let out = p.rho_out.clone();
             p.advance((paw_parameters > 0).then(|| &x[nd..]), &out, 1.)?;
         }
-        state.orbitals = step.solve.eigenvectors;
+        #[cfg(feature = "cuda")]
+        if let Some(res) = resident.as_mut() {
+            res.accept_output_orbitals()?;
+        } else {
+            state.orbitals = step.solve.eigenvectors;
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            state.orbitals = step.solve.eigenvectors;
+        }
         records.last_mut().expect("current map").map_end_s = start.elapsed().as_secs_f64();
         completed = iteration;
         boundary.emit_state(map_report, checkpoint_state!()).await;
@@ -1397,6 +1634,51 @@ fn solve_map<K: Collective>(
         lean,
         kept,
         symmetry,
+    )?;
+    for (index, k) in step.solve.per_k.iter().enumerate() {
+        indices.extend(std::iter::repeat_n(index, k.calls.len()));
+        calls.extend(k.calls.iter().cloned());
+    }
+    timings.potential += step.timings.potential;
+    timings.diagonalization += step.timings.diagonalization;
+    timings.density += step.timings.density;
+    timings.energy += step.timings.energy;
+    Ok(step)
+}
+#[cfg(feature = "cuda")]
+#[allow(clippy::too_many_arguments)]
+fn solve_map_resident<K: Collective>(
+    state: &mut StartState,
+    comm: &K,
+    cell: &Cell,
+    n: &[f64],
+    occupations: &[f64],
+    ethr: f64,
+    first: bool,
+    diagnostics: bool,
+    calls: &mut Vec<SolveRecord>,
+    indices: &mut Vec<usize>,
+    timings: &mut PhaseTimings,
+    cache: &mut Option<(Vec<f64>, super::map::Fields)>,
+    lean: bool,
+    is_redo: bool,
+    is_verification: bool,
+    resident: &mut super::record::cuda_run::resident::ResidentRun,
+) -> Result<map::Map, ScfError> {
+    let step = map::evaluate_resident(
+        state,
+        comm,
+        cell,
+        n,
+        occupations,
+        ethr,
+        first,
+        diagnostics,
+        cache,
+        lean,
+        is_redo,
+        is_verification,
+        resident,
     )?;
     for (index, k) in step.solve.per_k.iter().enumerate() {
         indices.extend(std::iter::repeat_n(index, k.calls.len()));

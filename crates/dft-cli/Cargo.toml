@@ -31,6 +31,8 @@ dgemm-timers = ["dft-numerics/dgemm-timers"]
 # Grimme D3 dispersion through simple-dftd3 loaded at run time (ADR 0048); the
 # default build has no adapter and rejects a `[dispersion]` table at preflight.
 dftd3 = ["dep:dft-dispersion", "dft-dispersion/dftd3"]
+# Opt-in Linux NVIDIA H200 FP64 CUDA backend (P1: NC PBE complex Bloch SCF).
+cuda = ["dft-engine/cuda", "dft-numerics/cuda", "dft-physics/cuda"]
 
 [dependencies]
 dft-numerics = { path = "../dft-numerics" }

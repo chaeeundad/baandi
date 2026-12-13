@@ -799,6 +799,255 @@ pub(super) fn complete_audit<K: Collective>(
     Ok(())
 }
 
+/// Resident-GPU complex k-point map evaluation (P1.d). Executes fields,
+/// Davidson solves, residuals, kinetic/nonlocal terms, and density
+/// accumulation on GPU while keeping exact CPU energy audit formulas.
+#[cfg(feature = "cuda")]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn evaluate_resident<K: Collective>(
+    state: &mut KStartState,
+    comm: &K,
+    cell: &Cell,
+    input: &[f64],
+    occupations: &[f64],
+    ethr_ry: f64,
+    first_step: bool,
+    diagnostics: bool,
+    cache: &mut Option<(Vec<f64>, Fields)>,
+    lean: bool,
+    is_redo: bool,
+    is_verification: bool,
+    resident: &mut super::record::cuda_run::resident::ResidentRun,
+) -> Result<Map, ScfError> {
+    let mut timings = PhaseTimings::default();
+    let clock = Instant::now();
+    let input_fields = resident.cached_fields(state, comm, cell, input, cache)?;
+    timings.potential = clock.elapsed();
+
+    let (terms, density, diag_time, dens_time) = resident.solve_all_k(
+        state,
+        occupations,
+        ethr_ry,
+        first_step,
+        diagnostics,
+        lean,
+        is_redo,
+        is_verification,
+    )?;
+    timings.diagonalization = diag_time;
+    timings.density = dens_time;
+
+    let bands = occupations.len();
+    let dims = state.grid.dims();
+    let points = dims.iter().product::<usize>();
+    let dv = cell.volume_bohr3() / points as f64;
+    let warm_start = terms.iter().any(|t| t.warm);
+    let k_weights = k_weights(state);
+    let mut band_sum = 0.0;
+    let mut kinetic = 0.0;
+    let mut nonlocal = 0.0;
+    let mut residual_bound = 0.0;
+    let mut residuals = vec![0_f64; bands];
+    let mut per_k = Vec::with_capacity(terms.len());
+
+    for (t, &weight) in terms.into_iter().zip(&k_weights) {
+        let weights: Vec<f64> = occupations.iter().map(|f| f * weight).collect();
+        let mut info = t.per_k;
+        for (w, e) in weights.iter().zip(&info.eigenvalues[..bands]) {
+            band_sum += w * e;
+        }
+        if !lean {
+            for v in &t.kinetic[..bands] {
+                kinetic += v;
+            }
+        }
+        if let Some(v) = t.nonlocal {
+            nonlocal += v;
+        }
+        info.residuals = t.r2.iter().map(|v| v.sqrt()).collect();
+        for j in 0..bands {
+            residuals[j] = residuals[j].max(info.residuals[j]);
+            if !lean {
+                residual_bound += occupations[j] * weight * info.residuals[j];
+            }
+        }
+        per_k.push(info);
+    }
+
+    let clock = Instant::now();
+    if lean {
+        let ewald = state.ewald.energy.0;
+        let harris_foulkes =
+            band_sum - input_fields.hartree + input_fields.xc - input_fields.xc_integral + ewald;
+        let energy = EnergyAudit {
+            xc_floor: None,
+            hubbard: None,
+            paw: None,
+            nlcc: None,
+            solvation: None,
+            embedding: None,
+            kinetic: f64::NAN,
+            local: f64::NAN,
+            nonlocal: f64::NAN,
+            local_zero_mode: f64::NAN,
+            hartree: f64::NAN,
+            xc: f64::NAN,
+            ewald,
+            band_sum,
+            double_counting: double_counting_local(dv, &density, &input_fields.hxc),
+            band_form: f64::NAN,
+            harris_foulkes,
+            functional_difference_bound: f64::NAN,
+        };
+        timings.energy = clock.elapsed();
+        return Ok(Map {
+            solve: Solution {
+                eigenvectors: KOrbitals(Vec::new()),
+                hx: None,
+                per_k,
+            },
+            warm_start,
+            density,
+            residuals,
+            energy,
+            timings,
+            input_fields,
+        });
+    }
+
+    let integrals = integral_locals(
+        kinetic,
+        dv,
+        &density,
+        input,
+        &state.ionic,
+        points,
+        &input_fields,
+    );
+    let output_fields = resident.cached_fields(state, comm, cell, &density, cache)?;
+    let ewald = state.ewald.energy.0;
+    let band_form = band_sum - integrals[2] + output_fields.hartree + output_fields.xc + ewald;
+    let harris_foulkes =
+        band_sum - input_fields.hartree + input_fields.xc - input_fields.xc_integral + ewald;
+    let functional_difference_bound = (output_fields.hartree - input_fields.hartree - integrals[5])
+        .abs()
+        + (output_fields.xc - input_fields.xc - (integrals[4] - integrals[5])).abs()
+        + residual_bound;
+    let energy = EnergyAudit {
+        xc_floor: None,
+        hubbard: None,
+        paw: None,
+        nlcc: output_fields.nlcc,
+        solvation: None,
+        embedding: None,
+        kinetic: integrals[0],
+        local: integrals[1],
+        nonlocal,
+        local_zero_mode: state.electrons * integrals[3],
+        hartree: output_fields.hartree,
+        xc: output_fields.xc,
+        ewald,
+        band_sum,
+        double_counting: integrals[2],
+        band_form,
+        harris_foulkes,
+        functional_difference_bound,
+    };
+    timings.energy = clock.elapsed();
+    Ok(Map {
+        solve: Solution {
+            eigenvectors: KOrbitals(Vec::new()),
+            hx: None,
+            per_k,
+        },
+        warm_start,
+        density,
+        residuals,
+        energy,
+        timings,
+        input_fields,
+    })
+}
+
+/// Resident-GPU deferred audit completion (P1.d): evaluates kinetic/nonlocal
+/// expectations and output fields on GPU without downloading orbitals.
+#[cfg(feature = "cuda")]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn complete_audit_resident<K: Collective>(
+    step: &mut Map,
+    state: &mut KStartState,
+    comm: &K,
+    cell: &Cell,
+    input: &[f64],
+    occupations: &[f64],
+    cache: &mut Option<(Vec<f64>, Fields)>,
+    resident: &mut super::record::cuda_run::resident::ResidentRun,
+) -> Result<(), ScfError> {
+    if step.energy.kinetic.is_nan() {
+        let (kinetic, nonlocal) = resident.audit_kinetic_and_nonlocal(state, occupations)?;
+        let points = state.grid.dims().iter().product::<usize>();
+        let dv = cell.volume_bohr3() / points as f64;
+        let integrals = integral_locals(
+            kinetic,
+            dv,
+            &step.density,
+            input,
+            &state.ionic,
+            points,
+            &step.input_fields,
+        );
+        let fields = resident.cached_fields(state, comm, cell, &step.density, cache)?;
+        let residual = residual_term(&step.solve.per_k, state, occupations);
+        let functional_difference_bound =
+            (fields.hartree - step.input_fields.hartree - integrals[5]).abs()
+                + (fields.xc - step.input_fields.xc - (integrals[4] - integrals[5])).abs()
+                + residual;
+        let e = &mut step.energy;
+        e.kinetic = integrals[0];
+        e.local = integrals[1];
+        e.nonlocal = nonlocal;
+        e.local_zero_mode = state.electrons * integrals[3];
+        e.hartree = fields.hartree;
+        e.xc = fields.xc;
+        e.nlcc = fields.nlcc;
+        e.band_form = e.band_sum - e.double_counting + e.hartree + e.xc + e.ewald;
+        e.functional_difference_bound = functional_difference_bound;
+    } else if step.energy.hartree.is_nan() {
+        let fields = resident.cached_fields(state, comm, cell, &step.density, cache)?;
+        let dv = cell.volume_bohr3() / state.grid.dims().iter().product::<usize>() as f64;
+        let diff_hxc = dv
+            * step
+                .density
+                .iter()
+                .zip(input)
+                .zip(&step.input_fields.hxc)
+                .map(|((a, b), v)| (a - b) * v)
+                .sum::<f64>();
+        let diff_vh = dv
+            * step
+                .density
+                .iter()
+                .zip(input)
+                .zip(&step.input_fields.vh)
+                .map(|((a, b), v)| (a - b) * v)
+                .sum::<f64>();
+        let residual = residual_term(&step.solve.per_k, state, occupations);
+        let e = &mut step.energy;
+        e.hartree = fields.hartree;
+        e.xc = fields.xc;
+        e.nlcc = fields.nlcc;
+        e.band_form = e.band_sum - e.double_counting + e.hartree + e.xc + e.ewald;
+        e.functional_difference_bound = (fields.hartree - step.input_fields.hartree - diff_vh)
+            .abs()
+            + (fields.xc - step.input_fields.xc - (diff_hxc - diff_vh)).abs()
+            + residual;
+    }
+    if !step.energy.total_hartree().is_finite() {
+        return Err(ScfError::NonFinite);
+    }
+    Ok(())
+}
+
 /// One sum over a k pool of two row-partial vectors (kept separate on return).
 pub(super) fn pool_sum<K: Collective>(
     kc: &K,

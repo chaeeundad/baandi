@@ -2584,6 +2584,7 @@ impl Config {
         }
         self.xc.negative_density()?;
         self.check_negative_density(|name| std::env::var_os(name))?;
+        self.check_cuda_backend(|name| std::env::var_os(name))?;
         if self.finite_temperature()?.is_some() {
             // Validation of scf.nbands against band_cap only; the default cap
             // (which needs the electron count) is resolved at preflight.
@@ -2708,6 +2709,204 @@ impl Config {
             "xc.negative_density=abs (effective XC_NEGATIVE, from [xc] negative_density, [performance] xc_negative or BAANDI_XC_NEGATIVE) requires unpolarized PBE without forces, stress or relaxation; unsupported here: {}",
             unsupported.join(", ")
         )))
+    }
+    /// Validate `[performance] backend` / `gpu_device` (and `BAANDI_BACKEND` /
+    /// `BAANDI_GPU_DEVICE`) and enforce the exact P1 CUDA allowlist before any
+    /// device probe, allocation, cache lookup, or job launch (zero silent CPU fallback).
+    pub fn check_cuda_backend(
+        &self,
+        env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<(), ConfigError> {
+        let backend = crate::run_config::resolve_execution_backend(&self.performance, &env)
+            .map_err(ConfigError::Invalid)?;
+        if !backend.is_cuda() {
+            return Ok(());
+        }
+        let mut unsupported = Vec::new();
+        if let Some(t) = &self.task {
+            if t.kind != crate::task::TaskType::Scf {
+                unsupported.push(format!("task.type = \"{}\"", t.kind.name()));
+            }
+            if t.resume {
+                unsupported.push("task.resume = true".to_string());
+            }
+            if t.checkpoint_dir.is_some() {
+                unsupported.push("task.checkpoint_dir".to_string());
+            }
+        }
+        if self.relax.is_some() {
+            unsupported.push("[relax]".to_string());
+        }
+        if self.md.is_some() {
+            unsupported.push("[md]".to_string());
+        }
+        if self.phonon.is_some() {
+            unsupported.push("[phonon]".to_string());
+        }
+        if self.bands.is_some() {
+            unsupported.push("[bands]".to_string());
+        }
+        if self.dos.is_some() {
+            unsupported.push("[dos]".to_string());
+        }
+        if self.nscf.is_some() {
+            unsupported.push("[nscf]".to_string());
+        }
+        if self.response.is_some() {
+            unsupported.push("[response]".to_string());
+        }
+        if self.rpa.is_some() {
+            unsupported.push("[rpa]".to_string());
+        }
+        if self.subspace.is_some() {
+            unsupported.push("[subspace]".to_string());
+        }
+        if self.crpa.is_some() {
+            unsupported.push("[crpa]".to_string());
+        }
+        if self.workflow.is_some() {
+            unsupported.push("[workflow]".to_string());
+        }
+        if self.ces.is_some() {
+            unsupported.push("[ces]".to_string());
+        }
+        if self.dispersion.is_some() {
+            unsupported.push("[dispersion]".to_string());
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) {
+            unsupported.push("output.forces = true".to_string());
+        }
+        if self.output.as_ref().is_some_and(|o| o.stress) {
+            unsupported.push("output.stress = true".to_string());
+        }
+        let env_on = |name: &str| {
+            env(name).is_some_and(|v| {
+                let s = v.to_string_lossy();
+                s.eq_ignore_ascii_case("on") || s == "1" || s.eq_ignore_ascii_case("true")
+            })
+        };
+        let env_off = |name: &str| {
+            env(name).is_some_and(|v| {
+                let s = v.to_string_lossy();
+                s.eq_ignore_ascii_case("off") || s == "0" || s.eq_ignore_ascii_case("false")
+            })
+        };
+        let perf_is_on = |key: &str| match self.performance.get(key) {
+            Some(toml::Value::Boolean(true)) => true,
+            Some(toml::Value::String(s)) => {
+                s.eq_ignore_ascii_case("on") || s == "1" || s.eq_ignore_ascii_case("true")
+            }
+            _ => false,
+        };
+        let perf_is_off = |key: &str| match self.performance.get(key) {
+            Some(toml::Value::Boolean(false)) => true,
+            Some(toml::Value::String(s)) => {
+                s.eq_ignore_ascii_case("off") || s == "0" || s.eq_ignore_ascii_case("false")
+            }
+            _ => false,
+        };
+        if env_on("BAANDI_REFERENCE_STRICT")
+            || perf_is_on("reference_strict")
+            || crate::driver_select::preliminary(self).strict()
+        {
+            unsupported.push("strict_oracle (BAANDI_REFERENCE_STRICT=on)".to_string());
+        }
+        if self.xc.functional.engine() != dft_engine::Functional::Pbe {
+            unsupported.push(format!(
+                "xc.functional = \"{}\"",
+                self.xc.functional.engine().name()
+            ));
+        }
+        if self.collinear() {
+            unsupported.push("collinear spin".to_string());
+        }
+        if self.starting_magnetization().is_some() {
+            unsupported.push("spin.starting_magnetization".to_string());
+        }
+        if self.finite_temperature()?.is_some() {
+            unsupported.push("finite-temperature occupations".to_string());
+        }
+        if self
+            .fixed_chemical_potential_ha()
+            .map_err(ConfigError::Invalid)?
+            .is_some()
+        {
+            unsupported.push("fixed chemical potential".to_string());
+        }
+        if self.mixed_basis.is_some() {
+            unsupported.push("[mixed_basis]".to_string());
+        }
+        if self.hubbard.is_some() {
+            unsupported.push("[hubbard]".to_string());
+        }
+        if self.solvation.is_some() {
+            unsupported.push("[solvation]".to_string());
+        }
+        if self.embedding.is_some() {
+            unsupported.push("[embedding]".to_string());
+        }
+        if self.dual_density_grid() {
+            unsupported.push("dual density grid".to_string());
+        }
+        if self.symmetry.mode != SymmetryMode::Off {
+            unsupported.push("symmetry.mode != \"off\"".to_string());
+        }
+        if self.scf.as_ref().and_then(|s| s.verify.as_deref()) == Some("off") {
+            unsupported.push("scf.verify = \"off\"".to_string());
+        }
+        if env_on("BAANDI_REFSCF_RMM") || perf_is_on("refscf_rmm") {
+            unsupported.push("refscf_rmm = \"on\"".to_string());
+        }
+        if env_on("BAANDI_REFSCF_LADDER") || perf_is_on("refscf_ladder") {
+            unsupported.push("refscf_ladder = \"on\"".to_string());
+        }
+        if env_off("BAANDI_XC_SCREEN_NEGATIVE") || perf_is_off("xc_screen_negative") {
+            unsupported.push("xc_screen_negative = \"off\"".to_string());
+        }
+        if crate::run_config::effective_xc_negative(self, &env).map_err(ConfigError::Invalid)?
+            != "screen"
+        {
+            unsupported.push("xc_negative != \"screen\"".to_string());
+        }
+        let gga_screen_nonzero = env("BAANDI_XC_GGA_SCREEN")
+            .and_then(|v| v.to_string_lossy().parse::<f64>().ok())
+            .is_some_and(|v| v > 0.0)
+            || match self.performance.get("xc_gga_screen") {
+                Some(toml::Value::Float(v)) => *v > 0.0,
+                Some(toml::Value::Integer(v)) => *v > 0,
+                Some(toml::Value::String(s)) => s.parse::<f64>().is_ok_and(|v| v > 0.0),
+                _ => false,
+            };
+        if gga_screen_nonzero {
+            unsupported.push("xc_gga_screen > 0".to_string());
+        }
+        if let Ok(points) = self.basis.resolve_kpoints()
+            && points.len() == 1
+            && points[0].fractional == [0.0; 3]
+        {
+            let gr = self.scf.as_ref().and_then(|s| s.gamma_real.as_deref());
+            if gr != Some("off") {
+                unsupported.push(format!(
+                    "single Gamma point with scf.gamma_real = {:?} (CUDA P1 requires explicit scf.gamma_real = \"off\")",
+                    gr.unwrap_or("auto")
+                ));
+            }
+        }
+        if !unsupported.is_empty() {
+            return Err(ConfigError::Invalid(format!(
+                "performance.backend = \"cuda\" (P1 scope: single-process cold-start nonmagnetic NC UPF v2 PBE fixed-occupation pure-PW single-grid complex-Bloch reference SCF with symmetry off and fixed-point verification on) does not support: {}",
+                unsupported.join(", ")
+            )));
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            Err(ConfigError::Invalid(
+                "performance.backend = \"cuda\" requested, but this binary was built without the `cuda` feature; rebuild with `--features cuda` or set `[performance] backend = \"cpu\"`"
+                    .into(),
+            ))
+        }
+        #[cfg(feature = "cuda")]
+        Ok(())
     }
     /// See [`Basis::dual_density_grid`].
     pub fn dual_density_grid(&self) -> bool {
@@ -3035,6 +3234,106 @@ mod tests {
 
     use super::*;
     const EXAMPLE: &str = include_str!("../../../examples/si_lda.toml");
+
+    #[test]
+    fn cuda_backend_p1_allowlist_and_negative_controls() {
+        let pbe_base = EXAMPLE.replace("functional = \"lda-pz\"", "functional = \"pbe\"");
+        let valid_p1_cuda =
+            format!("{pbe_base}\n[scf]\ngamma_real = \"off\"\n[performance]\nbackend = \"cuda\"\n");
+        // On non-CUDA builds, even a valid P1 CUDA input fails closed with a clear feature error.
+        let res = Config::parse(&valid_p1_cuda);
+        #[cfg(not(feature = "cuda"))]
+        {
+            let err = res.unwrap_err().to_string();
+            assert!(err.contains("built without the `cuda` feature"), "{err}");
+        }
+        #[cfg(feature = "cuda")]
+        {
+            res.unwrap();
+        }
+        // Unknown backend is always rejected (never swallowed to default).
+        let unknown = format!("{pbe_base}\n[performance]\nbackend = \"rocm\"\n");
+        assert!(
+            Config::parse(&unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("unknown backend")
+        );
+        // gpu_device on CPU is always rejected.
+        let dev_cpu = format!("{pbe_base}\n[performance]\nbackend = \"cpu\"\ngpu_device = 0\n");
+        assert!(
+            Config::parse(&dev_cpu)
+                .unwrap_err()
+                .to_string()
+                .contains("gpu_device cannot be set")
+        );
+        // Single Gamma without explicit gamma_real = "off" is rejected (both "on" and auto/omitted).
+        let gamma_on =
+            format!("{pbe_base}\n[scf]\ngamma_real = \"on\"\n[performance]\nbackend = \"cuda\"\n");
+        assert!(
+            Config::parse(&gamma_on)
+                .unwrap_err()
+                .to_string()
+                .contains("gamma_real")
+        );
+        let gamma_auto = format!("{pbe_base}\n[performance]\nbackend = \"cuda\"\n");
+        assert!(
+            Config::parse(&gamma_auto)
+                .unwrap_err()
+                .to_string()
+                .contains("gamma_real")
+        );
+        // LDA rejected on CUDA P1.
+        let lda =
+            format!("{EXAMPLE}\n[scf]\ngamma_real = \"off\"\n[performance]\nbackend = \"cuda\"\n");
+        assert!(
+            Config::parse(&lda)
+                .unwrap_err()
+                .to_string()
+                .contains("xc.functional")
+        );
+        // Symmetry != off rejected.
+        let sym = format!(
+            "{pbe_base}\n[symmetry]\nmode = \"auto\"\n[scf]\ngamma_real = \"off\"\n[performance]\nbackend = \"cuda\"\n"
+        );
+        assert!(
+            Config::parse(&sym)
+                .unwrap_err()
+                .to_string()
+                .contains("symmetry.mode")
+        );
+        // Verification off rejected.
+        let verify_off = format!(
+            "{pbe_base}\n[scf]\ngamma_real = \"off\"\nverify = \"off\"\n[performance]\nbackend = \"cuda\"\n"
+        );
+        assert!(
+            Config::parse(&verify_off)
+                .unwrap_err()
+                .to_string()
+                .contains("scf.verify")
+        );
+        // Forces / stress rejected.
+        let forces = format!(
+            "{pbe_base}\n[scf]\ngamma_real = \"off\"\n[output]\nforces = true\n[performance]\nbackend = \"cuda\"\n"
+        );
+        assert!(
+            Config::parse(&forces)
+                .unwrap_err()
+                .to_string()
+                .contains("output.forces")
+        );
+        // Strict oracle rejected via env override.
+        let mut cfg = Config::parse_unvalidated(&valid_p1_cuda).unwrap();
+        let err = cfg
+            .check_cuda_backend(|name| {
+                (name == "BAANDI_REFERENCE_STRICT").then(|| std::ffi::OsString::from("on"))
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("strict_oracle"), "{err}");
+        cfg.performance.clear();
+        assert!(cfg.check_cuda_backend(|_| None).is_ok());
+    }
     /// GB1: the default FD cap (no scf.nbands, no band_cap) is
     /// max(32, automatic start + two growth steps) of the largest channel
     /// target, so it always leaves empty states (odd or even N); explicit

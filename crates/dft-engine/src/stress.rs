@@ -120,7 +120,9 @@ pub fn forces_and_frozen_stress(
 }
 
 fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
-    if state.options.hubbard.as_ref().is_some_and(|h| h.active()) {
+    if state.options.hubbard.as_ref().is_some_and(|h| h.active())
+        && state.options.mixed_basis.is_none()
+    {
         return Err(ScfError::InvalidInput(
             "observables.stress: active-U stress/relax remains unqualified (DFTU-2)",
         ));

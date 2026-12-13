@@ -1112,11 +1112,8 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             norms[j] = acc;
         }
         ag.sum(comm, &mut norms, &mut sums, active.len())?;
-        let surviving = select_surviving_corrections(
-            &sums[..active.len()],
-            correction_drop_tolerance(o),
-            r,
-        )?;
+        let surviving =
+            select_surviving_corrections(&sums[..active.len()], correction_drop_tolerance(o), r)?;
         let mut kept = 0;
         for (j, norm) in surviving {
             for i in 0..rows {
@@ -1317,7 +1314,14 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         }
         r.unconverged = active.len();
         iterations = step + 1;
-        if should_restart(active.len(), kept, iterations, o.max_iterations, v.cols(), cap) {
+        if should_restart(
+            active.len(),
+            kept,
+            iterations,
+            o.max_iterations,
+            v.cols(),
+            cap,
+        ) {
             let t = clock(o.profile);
             let child_seconds = r.seconds[1] + r.seconds[2];
             products.rotate(comm, &mut ag, (v, true), c, x, r)?;
@@ -1821,7 +1825,8 @@ pub fn solve_resident<O: ResidentComplexOperator>(
                 )
                 .map_err(be)?;
 
-            let surviving = select_surviving_corrections(&norms_sq, correction_drop_tolerance(o), r)?;
+            let surviving =
+                select_surviving_corrections(&norms_sq, correction_drop_tolerance(o), r)?;
             kept = surviving.len();
             if kept > 0 {
                 let src_cols: Vec<u32> = surviving.iter().map(|&(j, _)| j as u32).collect();
@@ -2196,7 +2201,14 @@ pub fn solve_resident<O: ResidentComplexOperator>(
         r.unconverged = active.len();
         iterations = step + 1;
 
-        if should_restart(active.len(), kept, iterations, o.max_iterations, w.v.cols(), cap) {
+        if should_restart(
+            active.len(),
+            kept,
+            iterations,
+            o.max_iterations,
+            w.v.cols(),
+            cap,
+        ) {
             let t = clock(o.profile);
             let child_seconds = r.seconds[1] + r.seconds[2];
             let cur_m = w.v.cols();
@@ -3034,12 +3046,9 @@ mod tests {
         // 2. Surviving corrections filter drops dependent norms and rejects NaN.
         let mut rec = Record::new(1, 5, false, ReducedPlacement::Replicated);
         let iter = &mut rec.setup;
-        let kept = select_surviving_corrections(
-            &[1e-4, 0.0, 1e-34, 4.0],
-            DEPENDENCE_TOLERANCE,
-            iter,
-        )
-        .unwrap();
+        let kept =
+            select_surviving_corrections(&[1e-4, 0.0, 1e-34, 4.0], DEPENDENCE_TOLERANCE, iter)
+                .unwrap();
         assert_eq!(kept.len(), 2);
         assert_eq!(kept[0].0, 0);
         assert_eq!(kept[1].0, 3);

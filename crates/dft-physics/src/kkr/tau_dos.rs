@@ -2139,20 +2139,20 @@ mod tests {
         use std::path::PathBuf;
         use std::time::Instant;
 
-        let pot_csv_path = std::env::var("BAANDI_KKR_POTENTIAL_CSV")
-            .expect("BAANDI_KKR_POTENTIAL_CSV must point to common_potential_al_fcc.csv");
+        let pot_csv_path = std::env::var("KKR_TEST_POTENTIAL_CSV")
+            .expect("KKR_TEST_POTENTIAL_CSV must point to common_potential_al_fcc.csv");
         let out_dir = PathBuf::from(
-            std::env::var("BAANDI_KKR_OUT_DIR")
-                .expect("BAANDI_KKR_OUT_DIR must point to output directory"),
+            std::env::var("KKR_TEST_OUT_DIR")
+                .expect("KKR_TEST_OUT_DIR must point to output directory"),
         );
-        fs::create_dir_all(&out_dir).expect("create BAANDI_KKR_OUT_DIR");
+        fs::create_dir_all(&out_dir).expect("create KKR_TEST_OUT_DIR");
 
-        let pinned_sha = std::env::var("BAANDI_PINNED_SHA")
+        let pinned_sha = std::env::var("KKR_TEST_PINNED_SHA")
             .ok()
             .filter(|s| s.len() == 40 && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')))
             .unwrap_or_else(|| "unpinned".to_string());
 
-        let pot_bytes = fs::read(&pot_csv_path).expect("read BAANDI_KKR_POTENTIAL_CSV");
+        let pot_bytes = fs::read(&pot_csv_path).expect("read KKR_TEST_POTENTIAL_CSV");
         let pot_sha256 = sha256_hex(&pot_bytes);
         let pot_csv = String::from_utf8(pot_bytes).expect("UTF-8 potential CSV");
 

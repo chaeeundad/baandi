@@ -104,7 +104,7 @@ target/release/baandi run "$input" --output-dir results/si
 <a id="what-baandi-can-do-today"></a>
 ## BAANDIで現在できること
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット b6df0274 をもとに 2026-12-13 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 44e9f977 をもとに 2026-12-13 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 2026-12-13 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
 
@@ -145,7 +145,7 @@ target/release/baandi run "$input" --output-dir results/si
 | 局在軌道 | 原子軌道射影とWannier90ファイル交換 | `subspace` は平面波状態を局在軌道に射影し、実空間のホッピングを出力する。`wannier-export` は外部のWannier90向けの入力を書き出し、そのゲージを `subspace` で読み込める。Fermi-Diracの金属と共線スピンに対応。縮退した組を分割するバンド窓は拒否される。[外部との比較](tests/reference/response/r4/README.md)は未実施。 |
 | 静電 | 自己無撞着な連続体implicit solvation(一般化Poisson、線形化Poisson-Boltzmann) | オプションの `[solvation]` 入力。[ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md)で受理され、2026-11-29 にmainへ統合。エネルギー、力、応力に溶媒和の項を含む。`[solvation]` がなければ、結果は純粋な平面波パスとビット単位で同一。厳密オラクルとレガシーのスピン/有限温度パスでは拒否される。PseudoDojo PBEの水分子で有限差分と照合(力の誤差 2.8e-8 Ha/Bohr)し、厳密な恒等式についての 24 個のLean 4による証明あり。他の溶媒和コードや実験との比較はまだない。[報告](docs/research/extensible-dft/gate4-scf-report.md)。 |
 | 静電 | implicit solvent中のgrand-canonical(電極電位固定)DFT | 線形化Poisson-Boltzmann溶媒中の帯電セルに対する、`[occupations]` でのオプションの化学ポテンシャル固定(kappa > 0 が必要)。[ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md)、2026-11-30 にmainへ統合。実擬ポテンシャルを用いたLPB水中のO2のスイープ(単調なmuスイープ、Maxwell関係の誤差 1.4e-9 e)と、公理チェック済みの 59 個のLean 4 の命題で確認。実験や他のコードとは検証していない。自由モーメントと厳密オラクルのパスは拒否される。[報告](docs/research/extensible-dft/gate4-gcdft-report.md)。 |
-| 速度 | MPI分散リファレンスパス | MPIはビルドフィーチャーの背後に実装済みで、その分散リファレンスパスは文書化されたゲートの下で検証済み。k点プールは既定で有効(`auto`、2026-11-27。dev08 MPI 8 ランク: 実行時間 GeTe -11 %、B12 -6 %、IrI3 変化なし。ピークメモリ -17 から -25 %)。GPUは実装のない設計課題のまま。 |
+| 速度 | MPI分散リファレンスパス | MPIはビルドフィーチャーの背後に実装済みで、その分散リファレンスパスは文書化されたゲートの下で検証済み。k点プールは既定で有効(`auto`、2026-11-27。dev08 MPI 8 ランク: 実行時間 GeTe -11 %、B12 -6 %、IrI3 変化なし。ピークメモリ -17 から -25 %)。 |
 | SCF | 不動点検証付きのstandard収束プロファイル | リファレンスドライバーは、独立した検証を伴う唯一の本番用standardパス(ADR 0047)。StrictOracleは明示的な検証とG4Dの例外のために残る。P17Aの数値は、検証なしのレガシープロファイルの歴史的な証拠のまま。 |
 | 物理 | 応力と圧力 | 検証済みのstandard状態(既定。応力の入力は既定で 5e-11 Ha、暫定)または厳密な状態からの、NC凍結基底での歪み微分。ASEによる歪みチェックと別個のPulay推定。実材料のSi/MgOの応力は結論が出ていない。QEとの比較は未実施。[証拠](tests/reference/stress/validation.json)。 |
 | 物理 | 固定セルのイオン緩和 | BFGS(既定)、FIRE、デカルト座標の拘束。リファレンスSCFと実行中のウォームシードを使う。停止規則は原子力のノルム([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md))で、SCF閾値の既定値は力の許容値に連動([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。オプトインの `method = "precon_lbfgs"`(結合グラフのモデルヘシアンを用いる前処理付きL-BFGS、[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md)、状態 Proposed): 2026-11-29 のdev08の実行では、Si8の変種、Si8AlP、水分子、63 原子のSi:Al/P空孔セルで 0.02 eV/A に到達するのに、ネイティブBFGSの 0.23-0.67x の評価回数で済み、ランダムに揺らしたMgO8では同じ回数だった。経過時間はMgO8を除いて評価回数に追従した(実行ごとに一コア、63 原子のセルでは実行ごとに 4 スレッド)。これは少数のケースであり、一般的な高速化の主張ではない。オプティマイザの再開はオプティマイザの状態を復元するが、リファレンスの軌道シードを欠き、新たな原子初期配置へのフォールバックを記録する。CLIでのスピン/FD緩和は使えない。Gammaのみ のMgOはバルクの認定ではない。QEとの比較は未実施。[証拠](tests/reference/relaxation/manifest.json)、[前処理付きL-BFGSの実行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
@@ -166,6 +166,7 @@ target/release/baandi run "$input" --output-dir results/si
 | 使いやすさ | 構造と入力のインポーター、Materials Projectの検索、ライセンスとハッシュのチェック付き擬ポテンシャルのダウンロード、ガイド付きまたは自然言語風のCLI | `baandi-convert`(ワークステーション側、ASEで検証済み)は、構造ファイルまたはMaterials Project IDを入力に変換する([例 14](examples/14-structure-file/))。入口となる `baandi` は `input.toml` の `[task]` で選ばれたジョブを実行する([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md)、Proposed)。実行ファイルはコンパクトな `[structure]` テーブルとPOSCARや拡張XYZファイルをネイティブに読み、selective dynamicsを緩和の拘束として扱う([例 15](examples/15-poscar-input/))。すべてのジョブは `progress.jsonl` ストリームを書き出し、`baandi watch` がそれをリアルタイムに表示する。擬ポテンシャルのダウンロードとガイド付きまたは自然言語のCLIはまだ設計中。 |
 | 基盤 | 汎用のベンチマークと堅牢性のスイート(シリコン専用ではない) | 多様なセル形状、バンド数、擬ポテンシャルで速度と既定値を判断するために使う。 |
 | 応答 | cRPAの遮蔽相互作用パラメータ | 実験的な `crpa` ワークフロー、スライス1([ADR 0063](docs/decisions/0063-crpa-conventions.md)): 制約付きchi0(weighted、bandまたはnone)、既定でMadelung q = 0 ヘッド、KanamoriとHubbardへの縮約を伴う裸および遮蔽されたU/Vテンソル。原子軌道またはWannier90の部分空間上で、絶縁体とFermi-Diracの金属に対応。 SrVO3の試験的なRESPACK比較では裸のUに差が残り、汎用のU/Jは未検証です。 [検証記録](tests/reference/response/crpa/dev08-2026-12-01/README.md) · [RPA/cRPA](docs/roadmap/rpa-crpa-plan.md). |
+| 速度 | オプションのGPUアクセラレーション | 最初の目標は、単一の NVIDIA H200 上でノルム保存型 (NC) PBE SCF 計算と固定点検証を FP64 で行うことです。現時点でサポート対象の GPU 実行環境や GPU ベンチマーク結果はありません。 [#163](https://github.com/chaeeundad/baandi/issues/163) |
 
 ### 計画中、まだ使えないもの
 
@@ -173,7 +174,6 @@ target/release/baandi run "$input" --output-dir results/si
 |---|---|---|
 | 物理 | meta-GGA、ハイブリッド汎関数 | ロードマップと検証オラクルは docs/research/xc-and-manybody-roadmap.md にある。 |
 | 手法 | 電子状態の地形探索: 複数の自己無撞着解、状態の比較、分岐の追跡 | 設計は docs/roadmap/esle.md。ベースラインの完成後に開始。 |
-| 速度 | GPUバックエンド | GPUは実装のない設計課題のまま。 |
 
 <!-- translated-status:end -->
 
@@ -181,7 +181,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 ## 検証結果
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット b6df0274 をもとに 2026-12-13 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 44e9f977 をもとに 2026-12-13 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 `tests/reference` に保存された証拠とリンク先の共線スピンの報告から、`scripts/make_readme_figures.py` が生成します(手で編集しないでください)。参照: リモートサーバーで実行したQuantum ESPRESSO 7.6([検証記録](docs/validation.md)を参照)。保存されているQEの表とカットオフスキャンは、現在のリファレンスドライバーではなく、歴史的なレガシードライバーで生成されたものです。下記のQEとの比較は一つのセル(Siダイヤモンド構造)と、由来が未確認の一つの擬ポテンシャルを対象としたもので、一般的な材料の精度についての主張ではありません。
 
@@ -580,7 +580,7 @@ AlN: LFあり xx = yy / zz ; LFなし xx = yy / zz。ABINITは Si.pz-vbc.UPF を
 
 ## 実装
 
-BAANDIは **Rust** で書かれています。開発と検証はApple Siliconで行い、Quantum ESPRESSOとの比較検証はLinuxサーバーで行います。既定のビルドは純Rustで、オプションのIntel MKLバックエンドはコンパイル時に選択され、再配布はしません。GPUバックエンドは設計課題であり、コードではありません。
+BAANDIは **Rust** で書かれています。開発と検証はApple Siliconで行い、Quantum ESPRESSOとの比較検証はLinuxサーバーで行います。既定のビルドは純Rustで、オプションのIntel MKLバックエンドはコンパイル時に選択され、再配布はしません。CPU実行が既定であり、数値検証の基準です。
 
 実装は独立に開発されています。確立されたコードは検証のための科学的な参照として使い、そのソースはコピーしません。擬ポテンシャルファイルはリポジトリに含まれません。
 
@@ -633,7 +633,7 @@ BAANDIはエージェントに駆動されるようにも作られています�
 ### 性能と検証
 
 - **利用可能:** CPU MPI とオプションの MKL、条件を絞った QE 比較、明示された数学的恒等式の Lean 検証。
-- **進行中:** 同等の精度での CPU ベンチマークと参照検証の拡大。GPU は設計段階。 [Performance](docs/performance/README.md).
+- **進行中:** 同等の精度での CPU ベンチマークと参照検証の拡大。 オプションのGPUアクセラレーションを開発中です。 [#163](https://github.com/chaeeundad/baandi/issues/163) · [Performance](docs/performance/README.md).
 
 この順序は探索的なもので、実装と科学的な要件に応じて変わることがあります。詳細な計画: [docs/roadmap/](docs/roadmap/)。
 

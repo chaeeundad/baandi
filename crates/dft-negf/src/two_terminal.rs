@@ -1155,4 +1155,86 @@ mod tests {
             })
         ));
     }
+
+    #[test]
+    fn decimation_polish_refines_already_accepted_residual_interval_without_relaxing_gate() {
+        let s = SolverSettings::default();
+        let dec = SolverSettings {
+            surface_method: SurfaceMethod::Decimation,
+            ..s
+        };
+        let target_res = (s.dyson_tol * 1e-4).min(1e-12);
+        let h00_1 = fixtures::scalar(C64::new(0.0, 0.0));
+        let h01_1 = fixtures::scalar(C64::new(-1.0, 0.0));
+        let exact_chain_g = |z: C64| -> C64 {
+            let root = (z * z - C64::new(4.0, 0.0)).sqrt();
+            let g1 = (z - root) * 0.5;
+            if g1.im <= 0.0 { g1 } else { (z + root) * 0.5 }
+        };
+
+        // 1. One-entry retarded chain energies where raw Sancho-Rubio decimation
+        //    already satisfies raw_res <= dyson_tol (= 1e-8) but exceeds
+        //    target_res = min(dyson_tol * 1e-4, 1e-12) = 1e-12: Newton-Stein
+        //    polish strictly reduces the Dyson residual to <= target_res while
+        //    preserving retardedness and improving accuracy against exact g.
+        for &e in &[1.0e-4_f64, 5.0e-4, 2.0e-3] {
+            let z = RetardedEnergy::new(e, s.eta).unwrap().z();
+            let raw = surface_green(z, &h00_1, &h01_1, s.decimation).unwrap();
+            let raw_res = greens::surface_dyson_residual(z, &h00_1, &h01_1, &raw.g);
+            assert!(
+                raw_res > target_res && raw_res <= s.dyson_tol,
+                "expected raw decimation residual in ({target_res:.1e}, {:.1e}] at E={e:.1e}, got {raw_res:.3e}",
+                s.dyson_tol
+            );
+
+            let pol_direct = greens::polish_surface_green_newton_stein(
+                z,
+                &h00_1,
+                &h01_1,
+                &raw.g,
+                s.decimation.solve_residual_tol,
+                s.dyson_tol,
+            )
+            .expect("polish should refine already-accepted residual in (target_res, dyson_tol]");
+            let pol_direct_res = greens::surface_dyson_residual(z, &h00_1, &h01_1, &pol_direct);
+            assert!(
+                pol_direct_res <= target_res && pol_direct_res < raw_res,
+                "direct polish did not strictly refine residual to <= {target_res:.1e} at E={e:.1e}: raw={raw_res:.3e} pol={pol_direct_res:.3e}"
+            );
+
+            let pol_checked = lead_surface_green(z, &h00_1, &h01_1, &dec).unwrap();
+            let pol_checked_res = greens::surface_dyson_residual(z, &h00_1, &h01_1, &pol_checked.g);
+            assert!(
+                pol_checked_res <= target_res && pol_checked_res < raw_res,
+                "decimation_checked did not refine accepted residual at E={e:.1e}: raw={raw_res:.3e} pol={pol_checked_res:.3e}"
+            );
+            let g_ex = exact_chain_g(z);
+            assert!(
+                (pol_checked.g[(0, 0)] - g_ex).norm() <= 1e-12,
+                "polished g error {:.3e} at E={e:.1e}",
+                (pol_checked.g[(0, 0)] - g_ex).norm()
+            );
+            assert!(trace(&pol_checked.g).im <= 0.0);
+        }
+
+        // 2. When raw residual is already <= target_res, polish is a clean no-op (None).
+        let z_tight = RetardedEnergy::new(0.5, s.eta).unwrap().z();
+        let raw_tight = surface_green(z_tight, &h00_1, &h01_1, s.decimation).unwrap();
+        let raw_tight_res = greens::surface_dyson_residual(z_tight, &h00_1, &h01_1, &raw_tight.g);
+        assert!(
+            raw_tight_res <= target_res,
+            "expected raw residual <= {target_res:.1e} at E=0.5, got {raw_tight_res:.3e}"
+        );
+        assert!(
+            greens::polish_surface_green_newton_stein(
+                z_tight,
+                &h00_1,
+                &h01_1,
+                &raw_tight.g,
+                s.decimation.solve_residual_tol,
+                s.dyson_tol,
+            )
+            .is_none()
+        );
+    }
 }

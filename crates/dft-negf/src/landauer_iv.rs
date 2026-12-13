@@ -1152,4 +1152,143 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn landauer_iv_without_open_channels_matches_full_transmission_at_both_call_sites() {
+        use crate::device_junction::{
+            AlignmentMode, DeviceMapping, InterfaceTolerances, LeadGauge, WrapAroundPolicy,
+            build_pristine_supercell,
+        };
+        use crate::principal_layer::{DEFAULT_HERMITICITY_TOL, HoppingBlock};
+        use num_complex::Complex64 as C64;
+
+        let blk =
+            |r: i32, v: f64| HoppingBlock::from_col_major([0, 0, r], 1, 1, &[(v, 0.0)]).unwrap();
+        let lead =
+            RealSpaceHamiltonian::new(1, vec![blk(-1, -1.0), blk(0, 0.0), blk(1, -1.0)], "Ha");
+        let mesh = TransverseMesh::gamma_only();
+        let settings = SolverSettings::default();
+
+        // 1. Direct transmission_at vs transmission_at_without_open_channels parity.
+        let pl = build_principal_layer(
+            &lead,
+            TransportAxis::A2,
+            [0.0, 0.0],
+            PackingPolicy::default(),
+            settings.hermiticity_tol,
+        )
+        .unwrap();
+        let bulk_sys = pl.pristine_bulk_system();
+        for &e in &[-1.2_f64, -0.5, 0.25, 0.9, 2.5] {
+            let pt_full = two_terminal::transmission_at(&bulk_sys, e, &settings).unwrap();
+            let pt_no_qz =
+                two_terminal::transmission_at_without_open_channels(&bulk_sys, e, &settings)
+                    .unwrap();
+            assert!(pt_full.open_channels_left.is_some());
+            assert!(pt_full.open_channels_right.is_some());
+            assert!(pt_no_qz.open_channels_left.is_none());
+            assert!(pt_no_qz.open_channels_right.is_none());
+            assert_eq!(
+                pt_no_qz.transmission, pt_full.transmission,
+                "T(E) mismatch at E={e}: no_qz={} full={}",
+                pt_no_qz.transmission, pt_full.transmission
+            );
+        }
+
+        // 2. Call site 1: eval_aligned_device_transmission matches two_terminal::transmission_at.
+        let mut sc = build_pristine_supercell(
+            &lead,
+            TransportAxis::A2,
+            5,
+            WrapAroundPolicy::ZeroAllInterSupercell,
+            0.15,
+            DEFAULT_HERMITICITY_TOL,
+        )
+        .unwrap();
+        sc.blocks
+            .iter_mut()
+            .find(|b| b.r == [0, 0, 0])
+            .unwrap()
+            .matrix[(2, 2)] += C64::new(1.5, 0.0);
+        let spec = DeviceJunctionSpec {
+            left_lead: &lead,
+            right_lead: &lead,
+            device_supercell: &sc,
+            axis: TransportAxis::A2,
+            mapping: DeviceMapping::contiguous(1, 1, 5).unwrap(),
+            wrap_policy: WrapAroundPolicy::ZeroAllInterSupercell,
+            left_packing: PackingPolicy::default(),
+            right_packing: PackingPolicy::default(),
+            left_gauge: LeadGauge::Identity,
+            right_gauge: LeadGauge::Identity,
+            alignment: AlignmentMode::AutoScalar {
+                require_symmetric_shift: Some(1e-12),
+            },
+            tolerances: InterfaceTolerances::exact(),
+            energy_frame: EnergyFrame::LeftLead,
+        };
+        let (report, aligned) = assemble_verified_junction(&spec, &mesh).unwrap();
+        for &e in &[-1.1_f64, -0.3, 0.4, 1.3] {
+            let t_helper = eval_aligned_device_transmission(
+                &aligned,
+                &mesh,
+                spec.energy_frame,
+                report.delta_e_left,
+                e,
+                &settings,
+            )
+            .unwrap();
+            let t_full = two_terminal::transmission_at(
+                &aligned[0].system,
+                e + report.delta_e_left,
+                &settings,
+            )
+            .unwrap()
+            .transmission;
+            assert_eq!(
+                t_helper, t_full,
+                "device helper T(E) mismatch at E={e}: helper={t_helper} full={t_full}"
+            );
+        }
+
+        // 3. Call site 2: bulk_landauer_iv matches landauer_iv_point using full transmission_at.
+        let cfg = LandauerIvConfig::symmetric(0.1, 0.05);
+        let bulk_res = bulk_landauer_iv(
+            &lead,
+            TransportAxis::A2,
+            &mesh,
+            PackingPolicy::default(),
+            &[0.4],
+            &cfg,
+            &settings,
+        )
+        .unwrap();
+        let ref_pt = landauer_iv_point(
+            |e| -> Result<f64, GreensError> {
+                let pt = two_terminal::transmission_at(&bulk_sys, e, &settings)?;
+                Ok(pt.transmission)
+            },
+            0.4,
+            &cfg,
+        )
+        .unwrap();
+        assert!(
+            (bulk_res.points[0].energy_integral - ref_pt.energy_integral).abs() <= 1e-15,
+            "bulk_landauer_iv energy_integral mismatch: {} vs {}",
+            bulk_res.points[0].energy_integral,
+            ref_pt.energy_integral
+        );
+        assert!(
+            (bulk_res.points[0].current_au - ref_pt.current_au).abs() <= 1e-15,
+            "bulk_landauer_iv current_au mismatch: {} vs {}",
+            bulk_res.points[0].current_au,
+            ref_pt.current_au
+        );
+        assert!(
+            (bulk_res.points[0].conductance_au - ref_pt.conductance_au).abs() <= 1e-15,
+            "bulk_landauer_iv conductance_au mismatch: {} vs {}",
+            bulk_res.points[0].conductance_au,
+            ref_pt.conductance_au
+        );
+    }
 }

@@ -51,8 +51,78 @@ pub struct NscfResult {
     /// R2: the plane-wave basis of every k (global row order of
     /// `Bands::rows`; Bloch vector wrapped to [-1/2, 1/2) as in the solve).
     pub bases: Vec<dft_basis::PlaneWaveBasis>,
-    /// R2: FFT grid of the operators (the supplied density grid).
+    /// R2: FFT grid of the operators (the supplied density grid; the smooth
+    /// grid of a USPP/PAW dual-grid run).
     pub grid_dims: [usize; 3],
+    /// USPP/PAW fixed-density record (`None` for every norm-conserving run).
+    pub augmented: Option<AugmentedNscfReport>,
+}
+
+/// The frozen augmented state of a converged USPP/PAW SCF that a
+/// fixed-density solve rebuilds (ticket USPP-PAW-NSCF-BANDS). The density
+/// passed with it is the SCF's delivered TOTAL density `~n + n_aug`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AugmentedScfState {
+    /// Dense (field) grid of the SCF; must equal the supplied density grid.
+    pub dense_grid: [usize; 3],
+    /// Smooth (operator) grid of the SCF (pinned when a dual grid is active).
+    pub smooth_grid: [usize; 3],
+    /// `sum rho_ij q_ij` of the SCF's delivered map (electrons).
+    pub augmentation_charge: f64,
+    /// PAW: the delivered map's one-centre occupancies `rho_ij[s][atom]`
+    /// (row-major blocks, projector-table atom order); `D^PAW` is frozen at
+    /// them. `None` on ultrasoft-only runs.
+    pub paw_rho: Option<Vec<Vec<Vec<f64>>>>,
+    /// Optional in-run reproduction check: the SCF k points and their
+    /// eigenvalues (Ha). When the NSCF points equal these bit for bit, the
+    /// report carries the largest occupied-band deviation.
+    pub scf_points: Vec<KPoint>,
+    pub scf_eigenvalues: Vec<Vec<f64>>,
+}
+impl AugmentedScfState {
+    /// The state of a delivered USPP/PAW run record (no reproduction data).
+    pub fn from_report(report: &super::uspp::UsppReport) -> Self {
+        Self {
+            dense_grid: report.dense_grid,
+            smooth_grid: report.smooth_grid,
+            augmentation_charge: report.augmentation_charge,
+            paw_rho: report.paw.as_ref().map(|p| p.rho_out.clone()),
+            scf_points: Vec::new(),
+            scf_eigenvalues: Vec::new(),
+        }
+    }
+}
+
+/// Run record of a USPP/PAW fixed-density solve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AugmentedNscfReport {
+    /// `"ultrasoft"` or `"paw"` (a run with any PAW species is `"paw"`).
+    pub class: &'static str,
+    pub ecutrho_ha: f64,
+    pub dense_grid: [usize; 3],
+    /// Operator grid (equals `dense_grid` without a dual grid).
+    pub smooth_grid: [usize; 3],
+    /// Smallest certified `lambda_min(S(k))` over the NSCF k points.
+    pub min_overlap_eigenvalue: f64,
+    /// Fresh `max |X^H S X - I|` of the returned bands over every k.
+    pub max_s_orthonormality_defect: f64,
+    /// PAW: `D^PAW` evaluated at the SCF's delivered `rho_ij` and frozen.
+    pub paw_rho_frozen: bool,
+    /// Channel, k, band: `x^H x` (soft norm) and the band's augmentation
+    /// charge `sum_I sum_ab Re(conj(<b_a|x>) <b_b|x>) q_ab`; their sum is the
+    /// band's S-norm (one electron per spin state).
+    pub band_soft_norm: Vec<Vec<Vec<f64>>>,
+    pub band_augmentation: Vec<Vec<Vec<f64>>>,
+    /// Even electron count: `rho_ij` of the lowest N/2 bands with weight
+    /// `2 w_k` (full blocks per atom); with the SCF k points and weights it
+    /// equals the SCF's delivered `becsum`.
+    pub insulator_becsum: Option<Vec<Vec<f64>>>,
+    pub insulator_augmentation_charge: Option<f64>,
+    /// The SCF's delivered augmentation charge (when the state was given).
+    pub scf_augmentation_charge: Option<f64>,
+    /// Largest occupied-band `|eps_NSCF - eps_SCF|` (Ha) when the NSCF points
+    /// are the SCF points of the given state.
+    pub scf_eigenvalue_max_deviation_ha: Option<f64>,
 }
 
 /// Eigensolver of the fixed-density band problem.
@@ -259,6 +329,11 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: invalid bands/tolerance",
         ));
     }
+    // USPP/PAW (ticket USPP-PAW-NSCF-BANDS): the generalized fixed-density
+    // path; it does not persist bands (`store` is not used).
+    if super::uspp::active(input.potentials)? {
+        return super::nscf_uspp::solve_bands(input, density, None, points, band_options, comm);
+    }
     if input.options.mixed_basis.is_some() {
         return crate::mixed_basis_nscf::nscf_bands_with(
             input,
@@ -460,7 +535,53 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         stats,
         bases: state.blocks.iter().map(|b| b.basis.clone()).collect(),
         grid_dims: dims,
+        augmented: None,
     })
+}
+
+/// USPP/PAW fixed-density bands with the frozen SCF state (PAW requires it)
+/// on the registered communicator (or serially). Davidson only; unpolarized.
+pub fn nscf_bands_augmented(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    augmented: &AugmentedScfState,
+    points: &[KPoint],
+    options: BandOptions,
+) -> Result<NscfResult, ScfError> {
+    if let Some(comm) = crate::parallel::SharedComm::active() {
+        nscf_bands_augmented_with(input, density, augmented, points, options, &comm)
+    } else {
+        nscf_bands_augmented_with(
+            input,
+            density,
+            augmented,
+            points,
+            options,
+            &super::metric::Serial,
+        )
+    }
+}
+
+/// Explicit communicator variant of [`nscf_bands_augmented`].
+pub fn nscf_bands_augmented_with<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    augmented: &AugmentedScfState,
+    points: &[KPoint],
+    options: BandOptions,
+    comm: &K,
+) -> Result<NscfResult, ScfError> {
+    if !super::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: an augmented SCF state was given for a norm-conserving run",
+        ));
+    }
+    if !options.tolerance.is_finite() || options.tolerance <= 0. || options.bands == 0 {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: invalid bands/tolerance",
+        ));
+    }
+    super::nscf_uspp::solve_bands(input, density, Some(augmented), points, options, comm)
 }
 
 /// Operator columns per application in the many-band paths.

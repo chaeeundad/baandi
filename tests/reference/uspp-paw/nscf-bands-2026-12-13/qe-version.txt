@@ -1,0 +1,4 @@
+     Program PWSCF v.7.6 starts on 13Dec2026 at  3:49: 6 
+8494949c2c828314f2e83b61d3e4751016bce8d49f00ce29e0d31f9861ea1550  /home/ec2-user/baandi-validation/software/qe-7.6-mkl-cpu/bin/pw.x
+dcd0c8fbf11127f9758090b8172f513fcc16cd5844a02688fe4c381ded72099f  /home/ec2-user/baandi-validation/work/claude-main-nscf-b6df0274/target/release/dft-cli
+c32a57eabdeaa7c0d82008ef991ccc0406285735769fdb65254342ea7e1dedff  /home/ec2-user/baandi-validation/work/claude-main-nscf-b6df0274/nscf.diff

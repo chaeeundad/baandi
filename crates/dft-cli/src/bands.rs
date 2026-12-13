@@ -38,10 +38,26 @@ pub struct Scf {
     pub energy: f64,
     pub iterations: usize,
     pub path: Value,
+    /// USPP/PAW: the frozen augmented state of the delivered map (grids,
+    /// PAW `rho_ij`, SCF eigenvalues); `None` for norm-conserving runs and
+    /// for a density restored from a cache (an augmented NSCF then fails
+    /// closed).
+    pub augmented: Option<refscf::nscf::AugmentedScfState>,
 }
 impl Scf {
     fn scalar(result: ScfResult, options: &ScfOptions) -> Self {
+        let augmented = result.uspp_report().map(|r| {
+            let mut a = refscf::nscf::AugmentedScfState::from_report(r);
+            a.scf_points = result.k_points.iter().map(|k| k.point).collect();
+            a.scf_eigenvalues = result
+                .k_points
+                .iter()
+                .map(|k| k.solution.eigenvalues.clone())
+                .collect();
+            a
+        });
         Self {
+            augmented,
             occupied: vec![result.occupations.iter().filter(|&&f| f > 0.).count()],
             energy: result.total_hartree(),
             iterations: result.history.len(),
@@ -58,6 +74,8 @@ pub struct Spectrum {
     pub occupied: Vec<usize>,
     pub electrons: f64,
     pub tolerance_hartree: f64,
+    /// USPP/PAW record of the fixed-density solve (`None` for NC runs).
+    pub augmented: Option<Value>,
 }
 impl Spectrum {
     pub fn bands(&self) -> usize {
@@ -212,11 +230,34 @@ impl Context {
         for (label, path) in &config.pseudopotentials {
             let path = input.parent().unwrap_or(Path::new(".")).join(path);
             let data = fs::read(&path)?;
-            let p = dft_upf::parse_upf(std::str::from_utf8(&data).map_err(|e| err(2, e))?)
-                .map_err(|e| err(2, e))?;
+            let text = std::str::from_utf8(&data).map_err(|e| err(2, e))?;
+            // USPP-PAW-NSCF-BANDS: the band/DOS/NSCF contexts read ultrasoft
+            // and PAW datasets with the augmented reader; every other
+            // post-SCF command keeps the norm-conserving reader.
+            let p = if allow_mixed_basis {
+                crate::config::preflight::scf_upf(text).map_err(|e| err(2, e))?
+            } else {
+                dft_upf::parse_upf(text).map_err(|e| err(2, e))?
+            };
             inputs.push(fs::canonicalize(&path)?);
             pp.push(json!({"species":label,"path":path,"sha256":sha256(&data),"functional":p.functional()}));
             potentials.push((label.clone(), p));
+        }
+        if potentials
+            .iter()
+            .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving)
+        {
+            config.validate_uspp_scope().map_err(|e| err(1, e))?;
+            if config.collinear() {
+                return Err(err(
+                    1,
+                    "spin: USPP/PAW bands/DOS/NSCF support unpolarized runs only (collinear-spin fixed-density solve is stage S5)",
+                ));
+            }
+        } else {
+            config
+                .validate_nc_dual_grid_derivatives()
+                .map_err(|e| err(1, e))?;
         }
         let upfs: Vec<_> = potentials.iter().map(|(_, p)| p).collect();
         let selection = crate::driver_select::select(
@@ -440,6 +481,9 @@ impl Context {
                     energy: r.energy.total_hartree(),
                     iterations: r.history.len(),
                     path: path_json(&self.options, r.verification.as_ref(), false),
+                    augmented: r
+                        .uspp_report()
+                        .map(refscf::nscf::AugmentedScfState::from_report),
                     density: r.density,
                 }
             }
@@ -474,6 +518,13 @@ impl Context {
             points.len(),
             opts.eigen_tolerance
         );
+        let augmented_run = self
+            .potentials
+            .iter()
+            .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+        if augmented_run {
+            return self.augmented_spectrum(scf, points, count, opts);
+        }
         let (eigenvalues, residuals, electrons) = if self.selection.reference() {
             let result = refscf::nscf::nscf(
                 StartInput {
@@ -523,6 +574,80 @@ impl Context {
             occupied: scf.occupied.clone(),
             electrons,
             tolerance_hartree: opts.eigen_tolerance,
+            augmented: None,
+        })
+    }
+    /// USPP-PAW-NSCF-BANDS: the generalized fixed-density solve from the
+    /// SCF's frozen augmented state, with the in-run checks recorded.
+    fn augmented_spectrum(
+        &self,
+        scf: &Scf,
+        points: &[KPoint],
+        count: usize,
+        opts: ScfOptions,
+    ) -> Result<Spectrum, RunError> {
+        let state = self.augmented_state(scf)?;
+        let result = refscf::nscf::nscf_bands_augmented(
+            StartInput {
+                cell: &self.cell,
+                atoms: &self.atoms,
+                potentials: &self.refs(),
+                options: &opts,
+            },
+            &scf.density,
+            state,
+            points,
+            refscf::nscf::BandOptions::new(
+                count,
+                opts.eigen_tolerance,
+                refscf::nscf::BandSolver::Davidson,
+            ),
+        )
+        .map_err(|e| err(4, e))?;
+        let augmented = augmented_json(&result, scf.occupied[0]);
+        let mut eigenvalues = Vec::new();
+        let mut residuals = Vec::new();
+        for channel in result.channels {
+            let (values, norms) = channel
+                .into_iter()
+                .map(|b| (b.eigenvalues, b.residuals))
+                .unzip();
+            eigenvalues.push(values);
+            residuals.push(norms);
+        }
+        Ok(Spectrum {
+            points: points.to_vec(),
+            eigenvalues,
+            residuals,
+            occupied: scf.occupied.clone(),
+            electrons: result.electrons,
+            tolerance_hartree: opts.eigen_tolerance,
+            augmented,
+        })
+    }
+    /// The SCF's augmented record, or a named rejection (reference driver,
+    /// unpolarized, and a live SCF: a cached density carries no `rho_ij`).
+    pub fn augmented_state<'a>(
+        &self,
+        scf: &'a Scf,
+    ) -> Result<&'a refscf::nscf::AugmentedScfState, RunError> {
+        if !self.selection.reference() {
+            return Err(err(
+                1,
+                "USPP/PAW bands/DOS/NSCF require the reference driver",
+            ));
+        }
+        if scf.density.len() != 1 {
+            return Err(err(
+                1,
+                "USPP/PAW bands/DOS/NSCF: collinear spin is not supported (stage S5); unpolarized only",
+            ));
+        }
+        scf.augmented.as_ref().ok_or_else(|| {
+            err(
+                1,
+                "USPP/PAW bands/DOS/NSCF: the SCF state carries no augmented record (PAW rho_ij, dense/smooth grids); a cached or restored SCF density cannot seed an augmented fixed-density solve, rerun the SCF",
+            )
         })
     }
     pub fn metadata(&self, result: &Spectrum, edges: &Edges, scf: &Scf) -> Value {
@@ -542,6 +667,9 @@ impl Context {
         metadata["nscf"] = self.selection.json();
         metadata["band_data"] = json!({"ordering":"spin_k_band", "shape":[result.eigenvalues.len(), result.points.len(), result.bands()],
             "eigenvalues_ha":result.eigenvalues,"residuals_ha":result.residuals});
+        if let Some(a) = &result.augmented {
+            metadata["augmented"] = a.clone();
+        }
         if let Some(mb) = &self.options.mixed_basis {
             metadata["mixed_basis"] = json!({
                 "ecut_pw_ha": self.options.cutoff_hartree,
@@ -592,6 +720,54 @@ impl Context {
             lengths[0], lengths[1], lengths[2]
         )
     }
+}
+/// USPP/PAW record of a fixed-density solve (`augmented` in bands.json,
+/// dos.json, nscf.json and results.json): class, grids, the S-metric and
+/// augmentation checks. `occupied` bands per k carry 2 electrons with the k
+/// weights of this sampling (a band path's equal weights give a per-point
+/// average, not a Brillouin-zone integral).
+pub fn augmented_json(result: &refscf::nscf::NscfResult, occupied: usize) -> Option<Value> {
+    let a = result.augmented.as_ref()?;
+    let weights: Vec<f64> = result.points.iter().map(|p| p.weight).collect();
+    let weight_sum: f64 = weights.iter().sum();
+    let (mut soft, mut aug) = (0., 0.);
+    let mut s_norm_defect = 0_f64;
+    for (k, w) in weights.iter().enumerate() {
+        for n in 0..a.band_soft_norm[0][k].len() {
+            let (x, q) = (a.band_soft_norm[0][k][n], a.band_augmentation[0][k][n]);
+            s_norm_defect = s_norm_defect.max((x + q - 1.).abs());
+            if n < occupied {
+                soft += 2. * w * x;
+                aug += 2. * w * q;
+            }
+        }
+    }
+    Some(json!({
+        "class": a.class,
+        "ticket": "USPP-PAW-NSCF-BANDS",
+        "method": "fixed total density n = ~n + n_aug of the SCF; V_eff[n]; D_eff = D0 + int V_eff Q (+ D_PAW at the SCF's delivered rho_ij, frozen); projectors and S rebuilt at every k; generalized H x = eps S x (Davidson)",
+        "ecutrho_ha": a.ecutrho_ha,
+        "dense_fft_grid": a.dense_grid,
+        "smooth_fft_grid": a.smooth_grid,
+        "paw_rho_ij_frozen": a.paw_rho_frozen,
+        "min_overlap_eigenvalue": a.min_overlap_eigenvalue,
+        "max_s_orthonormality_defect": a.max_s_orthonormality_defect,
+        "max_band_s_norm_defect": s_norm_defect,
+        "residual_definition": "fresh ||H x - eps S x|| (Ha)",
+        "electron_count": {
+            "occupied_bands": occupied,
+            "k_weight_sum": weight_sum,
+            "soft_electrons": soft,
+            "augmentation_electrons": aug,
+            "total_electrons": soft + aug,
+            "expected_electrons": 2. * occupied as f64 * weight_sum,
+            "definition": "sum_k w_k sum_{n<occupied} 2 (x^H x + sum_ab Re(conj(b_a) b_b) q_ab)",
+        },
+        "insulator_augmentation_charge_e": a.insulator_augmentation_charge,
+        "scf_augmentation_charge_e": a.scf_augmentation_charge,
+        "scf_eigenvalue_max_deviation_ha": a.scf_eigenvalue_max_deviation_ha,
+        "energy_reference_note": "eigenvalues use the BAANDI G=0 convention of the SCF potential; band/DOS views are VBM referenced",
+    }))
 }
 /// SCF path of the density the spectrum was computed at (ADR 0043): profile,
 /// threshold and verification outcome. The NSCF solve itself is always the

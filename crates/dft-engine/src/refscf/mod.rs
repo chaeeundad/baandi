@@ -28,6 +28,7 @@ mod map;
 pub mod memory;
 pub mod metric;
 pub mod nscf;
+mod nscf_uspp;
 pub mod paw;
 pub mod profile;
 pub mod prolong;

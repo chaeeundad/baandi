@@ -841,6 +841,8 @@ pub(in crate::refscf) mod resident {
                 }
 
                 let mut options = ref_davidson::Options::new(bands, ethr_ry / 2.0, occupied);
+                options.residual_guard_max_threshold_ha =
+                    ref_davidson::Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
                 options.first_step = first_step && !first_empty_rule;
                 options.return_hx = true;
                 options.profile = diagnostics;
@@ -882,6 +884,9 @@ pub(in crate::refscf) mod resident {
                     self.primary_solves += 1;
                 }
 
+                let guard_bands = options.residual_guard_count();
+                let guard_active =
+                    guard_bands > 0 && options.occupied_residual_threshold(0).is_some();
                 for retry in 0..6 {
                     calls.push(resident_solve_record(
                         &mut sol,
@@ -889,7 +894,12 @@ pub(in crate::refscf) mod resident {
                         first_step && retry == 0,
                         diagnostics,
                     ));
-                    if sol.converged.iter().filter(|&&v| !v).count() <= 5.max(bands / 4) {
+                    let occupied_done = !guard_active
+                        || sol.converged[..guard_bands].iter().all(|&v| v)
+                        || sol.record.iterations.len() < options.max_iterations;
+                    if occupied_done
+                        && sol.converged.iter().filter(|&&v| !v).count() <= 5.max(bands / 4)
+                    {
                         break;
                     }
                     if retry == 5 {

@@ -67,7 +67,7 @@ fn dual_grid_fails_closed_where_unsupported() {
     // checked at preflight (`nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rejected`).
     for (extra, needle) in [
         ("[symmetry]\nmode = \"auto\"\n", "symmetry.mode"),
-        ("[dos]\n", "dos"),
+        ("[rpa]\n", "rpa"),
     ] {
         let text = format!("{}\n{extra}", with_basis("ecutrho_ry = 240.0"));
         let message = match Config::parse(&text) {
@@ -319,7 +319,7 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     for (extra, needle) in [
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
         // USPP-S4a/S4b: forces and stress are available.
-        ("[dos]\n", "dos"),
+        ("[rpa]\n", "rpa"),
     ] {
         // Single grid (ecutrho absent): the USPP scope check itself answers
         // (with a dual grid the S2a dual-grid checks answer first).

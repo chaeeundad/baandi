@@ -1,0 +1,7 @@
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+SCF near-gap warning: {"code":"fixed_occupation_near_gap","gap_ha":0.0889701565228389,"homo_band_index":7,"homo_k_index":0,"index_base":0,"iteration":2,"lumo_band_index":8,"lumo_k_index":0,"recommendation":"Fixed-occupation band edges overlap or are unresolved at the current eigensolver accuracy. Consider Fermi-Dirac smearing with enough empty bands; this changes the occupation model and requires a smearing-convergence check.","spin_index":0,"threshold_ha":0.31340922571608354}
+SCF near-gap warning: {"code":"fixed_occupation_near_gap","gap_ha":0.03869864404321477,"homo_band_index":7,"homo_k_index":0,"index_base":0,"iteration":3,"lumo_band_index":8,"lumo_k_index":0,"recommendation":"Fixed-occupation band edges overlap or are unresolved at the current eigensolver accuracy. Consider Fermi-Dirac smearing with enough empty bands; this changes the occupation model and requires a smearing-convergence check.","spin_index":0,"threshold_ha":0.43922898417791983}
+SCF converged: -91.623062645870 Ha, 83 iterations
+SCF path: {"adr":"0043","certified":false,"effective_profile":"standard","standard_threshold_ha":1e-15,"switch":"BAANDI_REFERENCE_STRICT","verification":"fixed_point","verification_attempts":1,"verified":true}
+NSCF: 8 k points, 12 bands per channel, solver davidson, residual certificate 0.00000001 Ha
+NSCF done: max certified residual 6.256e-9 Ha; outputs in nscf

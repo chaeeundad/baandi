@@ -668,6 +668,8 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         || !o.threshold.is_finite()
         || o.threshold <= 0.
         || !o.band_threshold(n.saturating_sub(1)).is_finite()
+        || o.residual_tolerance
+            .is_some_and(|t| !t.is_finite() || t <= 0.0)
         || start.rows() != rows
         || start.cols() != n
         || diagonal.len() != rows
@@ -772,6 +774,7 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
     let mut s_valid = n;
     let mut h_valid = n;
     let mut active: Vec<_> = (0..n).collect();
+    let mut check_bands = Vec::with_capacity(o.residual_guard_count());
     let mut converged = vec![false; n];
     let mut changes = if o.profile {
         vec![vec![0.; n]; o.max_iterations]
@@ -841,13 +844,18 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             norms[j] = acc;
         }
         ag.sum(comm, &mut norms, &mut sums, active.len())?;
+        let drop_tol = o.residual_tolerance.map_or(DEPENDENCE_TOLERANCE, |tol| {
+            DEPENDENCE_TOLERANCE
+                .min(tol * 1.0e-3)
+                .max(32.0 * f64::EPSILON)
+        });
         let mut kept = 0;
         for (j, &norm2) in sums[..active.len()].iter().enumerate() {
             let norm = norm2.sqrt();
             if !norm.is_finite() {
                 return Err(error("nonfinite complex correction"));
             }
-            if norm <= DEPENDENCE_TOLERANCE {
+            if norm <= drop_tol {
                 r.dropped_corrections += 1;
                 continue;
             }
@@ -991,20 +999,98 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             r.reduced_order = m;
         }
         active.clear();
-        for i in 0..n {
-            let delta = (values[i] - old[i]).abs();
-            converged[i] = delta < o.band_threshold(i);
-            if !converged[i] {
-                active.push(i);
-            }
+        check_bands.clear();
+        if let Some(res_tol) = o.residual_tolerance {
             if o.profile {
-                changes[step][i] = delta;
-                history[step][i] = [old[i], values[i]];
+                for i in 0..n {
+                    let delta = (values[i] - old[i]).abs();
+                    changes[step][i] = delta;
+                    history[step][i] = [old[i], values[i]];
+                }
+            }
+            products.rotate(comm, &mut ag, (v, true), c, x, r)?;
+            products.rotate(comm, &mut ag, (hv, true), c, hx, r)?;
+            for (j, &value) in values.iter().enumerate() {
+                norms[j] = hx
+                    .column(j)
+                    .iter()
+                    .zip(x.column(j))
+                    .map(|(a, b)| (a - value * b).norm_sqr())
+                    .sum();
+            }
+            ag.sum(comm, &mut norms, &mut sums, n)?;
+            for (i, flag) in converged.iter_mut().enumerate() {
+                let res2 = sums[i];
+                *flag = res2.is_finite() && res2 >= 0.0 && res2.sqrt() <= res_tol;
+                if !*flag {
+                    active.push(i);
+                }
+            }
+            let req = o.occupied;
+            if req > 0 && converged[..req].iter().all(|&v| v) {
+                active.clear();
+            }
+        } else {
+            for i in 0..n {
+                let delta = (values[i] - old[i]).abs();
+                converged[i] = delta < o.band_threshold(i);
+                if converged[i] && o.occupied_residual_threshold(i).is_some() {
+                    check_bands.push(i);
+                }
+                if !converged[i] {
+                    active.push(i);
+                }
+                if o.profile {
+                    changes[step][i] = delta;
+                    history[step][i] = [old[i], values[i]];
+                }
+            }
+            if !check_bands.is_empty() {
+                let width = v.cols();
+                selected.reshape_within_capacity(width, check_bands.len())?;
+                for (j, &b) in check_bands.iter().enumerate() {
+                    selected.column_mut(j).copy_from_slice(c.column(b));
+                }
+                products.rotate(comm, &mut ag, (v, true), selected, x, r)?;
+                products.rotate(comm, &mut ag, (hv, true), selected, hx, r)?;
+                for (j, &b) in check_bands.iter().enumerate() {
+                    let value = values[b];
+                    norms[j] = hx
+                        .column(j)
+                        .iter()
+                        .zip(x.column(j))
+                        .map(|(a, b)| (a - value * b).norm_sqr())
+                        .sum();
+                }
+                ag.sum(comm, &mut norms, &mut sums, check_bands.len())?;
+                let mut demoted = false;
+                for (j, &b) in check_bands.iter().enumerate() {
+                    let r_tol = o
+                        .occupied_residual_threshold(b)
+                        .expect("checked band is occupied");
+                    let res2 = sums[j];
+                    if !res2.is_finite() || res2.sqrt() >= r_tol {
+                        converged[b] = false;
+                        demoted = true;
+                    }
+                }
+                if demoted {
+                    active.clear();
+                    for (i, &flag) in converged.iter().enumerate() {
+                        if !flag {
+                            active.push(i);
+                        }
+                    }
+                }
             }
         }
         r.unconverged = active.len();
         iterations = step + 1;
-        if !active.is_empty() && iterations < o.max_iterations && v.cols() + active.len() > cap {
+        if !active.is_empty()
+            && kept > 0
+            && iterations < o.max_iterations
+            && v.cols() + active.len() > cap
+        {
             let t = clock(o.profile);
             let child_seconds = r.seconds[1] + r.seconds[2];
             products.rotate(comm, &mut ag, (v, true), c, x, r)?;
@@ -1076,7 +1162,7 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             r.seconds[6] += (elapsed(t) - (r.seconds[1] + r.seconds[2] - child_seconds)).max(0.);
         }
         r.communication = comm.snapshot().difference(before);
-        if active.is_empty() || iterations == o.max_iterations {
+        if active.is_empty() || kept == 0 || iterations == o.max_iterations {
             break;
         }
     }
@@ -1781,5 +1867,691 @@ mod tests {
         assert!(!ext.extend(&d, ratio).unwrap());
         assert_eq!(ext.order(), 5);
         assert_eq!(ext.basis_transform().unwrap(), before);
+    }
+
+    #[test]
+    fn occupied_residual_guard_prevents_early_ritz_change_retirement() {
+        let dim = 28;
+        let bands = 4;
+        let occupied = 2;
+        let h = border_fixture(dim, 17, false);
+        let diag_full: Vec<f64> = (0..dim).map(|i| h[(i, i)].re).collect();
+        let mut o = Options::new(bands, 5e-14, occupied);
+        o.max_iterations = 60;
+        o.return_hx = true;
+        o.profile = true;
+        for b in 0..occupied {
+            assert!(o.occupied_residual_threshold(b).is_some());
+        }
+        for b in occupied..bands {
+            assert!(o.occupied_residual_threshold(b).is_none());
+        }
+        let r_tol = o.occupied_residual_threshold(0).unwrap();
+        assert!(
+            (r_tol - (Options::OCCUPIED_RESIDUAL_GAP_SCALE_HA.sqrt() * 5e-14_f64.sqrt())).abs()
+                < 1e-22
+        );
+
+        let run_for = |ranks: usize| -> (Vec<f64>, Matrix, Vec<f64>) {
+            let per_rank = dft_mpi::simulate(ranks, |comm| {
+                let counts = dft_mpi::block_counts(dim, comm.size());
+                let start_row: usize = counts[..comm.rank()].iter().sum();
+                let rows: Vec<usize> = (start_row..start_row + counts[comm.rank()]).collect();
+                let diag: Vec<f64> = rows.iter().map(|&g| diag_full[g]).collect();
+                let mut x0 = Matrix::zeros(rows.len(), bands).unwrap();
+                for j in 0..bands {
+                    for (i, &g) in rows.iter().enumerate() {
+                        x0[(i, j)] = C::new(
+                            if g == j {
+                                1.0
+                            } else {
+                                0.03 * ((g + j) as f64).sin()
+                            },
+                            0.02 * ((g * 3 + j) as f64).cos(),
+                        );
+                    }
+                }
+                let mut op = Dense {
+                    h: h.clone(),
+                    rows: rows.clone(),
+                };
+                let sol = solve(comm, &mut op, &x0, &diag, o).unwrap();
+                assert!(sol.converged[..occupied].iter().all(|&v| v));
+                let hx = sol.hx.as_ref().unwrap();
+                let mut res_sq = vec![0.0; bands];
+                for (j, slot) in res_sq.iter_mut().enumerate() {
+                    let ev = sol.eigenvalues[j];
+                    let local: f64 = hx
+                        .column(j)
+                        .iter()
+                        .zip(sol.eigenvectors.column(j))
+                        .map(|(&a, &b)| (a - ev * b).norm_sqr())
+                        .sum();
+                    let mut sum = [0.0];
+                    comm.tree_sum_f64(&[local], &mut sum).unwrap();
+                    *slot = sum[0];
+                }
+                let mut full_x = Matrix::zeros(dim, occupied).unwrap();
+                for j in 0..occupied {
+                    for (i, &g) in rows.iter().enumerate() {
+                        full_x[(g, j)] = sol.eigenvectors[(i, j)];
+                    }
+                }
+                reduce(comm, &mut full_x).unwrap();
+                let residuals: Vec<f64> = res_sq.iter().map(|v| v.sqrt()).collect();
+                (sol.eigenvalues, full_x, residuals)
+            });
+            per_rank.into_iter().next().unwrap()
+        };
+
+        let (ev1, x1, res1) = run_for(1);
+        let (ev4, x4, res4) = run_for(4);
+        for b in 0..occupied {
+            assert!(
+                res1[b] < r_tol,
+                "1-rank band {b} residual {:e} >= r_tol {:e}",
+                res1[b],
+                r_tol
+            );
+            assert!(
+                res4[b] < r_tol,
+                "4-rank band {b} residual {:e} >= r_tol {:e}",
+                res4[b],
+                r_tol
+            );
+            assert!((ev1[b] - ev4[b]).abs() < 1e-13);
+        }
+        // Occupied subspace projector distance ||X_1 X_1^H - X_4 X_4^H||_F directly
+        // (avoids sqrt(2*(n - overlap_f2)) floating-point cancellation near 1e-16).
+        let mut diff_f2 = 0.0;
+        for a in 0..dim {
+            for b in 0..dim {
+                let p1: C = (0..occupied).map(|k| x1[(a, k)] * x1[(b, k)].conj()).sum();
+                let p4: C = (0..occupied).map(|k| x4[(a, k)] * x4[(b, k)].conj()).sum();
+                diff_f2 += (p1 - p4).norm_sqr();
+            }
+        }
+        let proj_dist = diff_f2.sqrt();
+        assert!(proj_dist < 1e-11, "occupied projector dist {proj_dist:e}");
+
+        // Conditional activation regression: NSCF sentinel f64::MIN_POSITIVE and
+        // early/mid-SCF thresholds must NOT activate the tight residual guard.
+        let mut o_nscf = Options::new(bands, f64::MIN_POSITIVE, bands);
+        o_nscf.max_iterations = 40;
+        o_nscf.return_hx = true;
+        assert!(o_nscf.occupied_residual_threshold(0).is_none());
+        let mut o_early = Options::new(bands, 1e-6, occupied);
+        o_early.max_iterations = 40;
+        o_early.return_hx = true;
+        assert!(o_early.occupied_residual_threshold(0).is_none());
+
+        dft_mpi::simulate(1, |comm| {
+            let rows: Vec<usize> = (0..dim).collect();
+            let mut x0 = Matrix::zeros(dim, bands).unwrap();
+            for j in 0..bands {
+                for (i, &g) in rows.iter().enumerate() {
+                    x0[(i, j)] = C::new(
+                        if g == j {
+                            1.0
+                        } else {
+                            0.03 * ((g + j) as f64).sin()
+                        },
+                        0.02 * ((g * 3 + j) as f64).cos(),
+                    );
+                }
+            }
+            let mut op = Dense {
+                h: h.clone(),
+                rows: rows.clone(),
+            };
+            let sol_nscf = solve(comm, &mut op, &x0, &diag_full, o_nscf).unwrap();
+            assert!(
+                sol_nscf.record.iterations.len() < o_nscf.max_iterations,
+                "NSCF sentinel f64::MIN_POSITIVE must converge without demotion collapse"
+            );
+            let hx = sol_nscf.hx.as_ref().unwrap();
+            for (j, &ev) in sol_nscf.eigenvalues.iter().enumerate().take(bands) {
+                let res = hx
+                    .column(j)
+                    .iter()
+                    .zip(sol_nscf.eigenvectors.column(j))
+                    .map(|(&a, &b)| (a - ev * b).norm_sqr())
+                    .sum::<f64>()
+                    .sqrt();
+                assert!(
+                    res < 1e-8,
+                    "NSCF band {j} residual {res:e} did not converge"
+                );
+            }
+            let sol_early = solve(comm, &mut op, &x0, &diag_full, o_early).unwrap();
+            assert!(sol_early.converged[..occupied].iter().all(|&v| v));
+            assert!(
+                sol_early.record.iterations.len() < sol_nscf.record.iterations.len(),
+                "early-SCF solve should stop earlier than NSCF sentinel"
+            );
+
+            // Narrowed residual_guard_bands regression: at the 5e-14 Ha floor,
+            // disabling the guard (`residual_guard_bands = 0`) leaves bands on
+            // the Ritz-change rule only, while narrowing to `k < occupied`
+            // enforces `r_tol` on `0..k` without changing `band_threshold`.
+            let mut o_disabled = Options::new(bands, 5e-14, occupied);
+            o_disabled.residual_guard_bands = 0;
+            o_disabled.max_iterations = 40;
+            o_disabled.return_hx = true;
+            assert!(o_disabled.occupied_residual_threshold(0).is_none());
+            assert_eq!(o_disabled.band_threshold(0), 5e-14);
+            let sol_disabled = solve(comm, &mut op, &x0, &diag_full, o_disabled).unwrap();
+            assert!(sol_disabled.converged[..occupied].iter().all(|&v| v));
+
+            let mut o_narrow = Options::new(bands, 5e-14, occupied);
+            o_narrow.residual_guard_bands = 1;
+            o_narrow.max_iterations = 40;
+            o_narrow.return_hx = true;
+            let r_tol_narrow = o_narrow.occupied_residual_threshold(0).unwrap();
+            assert!(o_narrow.occupied_residual_threshold(1).is_none());
+            assert_eq!(o_narrow.band_threshold(1), 5e-14);
+            let sol_narrow = solve(comm, &mut op, &x0, &diag_full, o_narrow).unwrap();
+            assert!(sol_narrow.converged[..occupied].iter().all(|&v| v));
+            let hx_narrow = sol_narrow.hx.as_ref().unwrap();
+            let ev0 = sol_narrow.eigenvalues[0];
+            let res0 = hx_narrow
+                .column(0)
+                .iter()
+                .zip(sol_narrow.eigenvectors.column(0))
+                .map(|(&a, &b)| (a - ev0 * b).norm_sqr())
+                .sum::<f64>()
+                .sqrt();
+            assert!(
+                res0 < r_tol_narrow,
+                "guarded band 0 residual {res0:e} >= r_tol {r_tol_narrow:e}"
+            );
+        });
+    }
+
+    #[test]
+    fn explicit_residual_tolerance_overcomes_ulp_ritz_stagnation_counterexample() {
+        // Synthetic counterexample reproducing the latent NSCF defect:
+        // H is block-diagonal (5 + 15). Bands 0..4 start exact; band 4 (eig 0.75 Ha,
+        // ULP = 1.11e-16 Ha) has a 2e-10 contamination in the virtual block so its
+        // Ritz-value error (~9e-20 Ha) underflows 0.5*ULP -> delta == 0.0 on iter 1,
+        // while its true residual is > 1e-11 Ha (~1.5e-10 Ha).
+        let dim = 20;
+        let bands = 5;
+        let tol = 1e-11;
+        let mut h = Matrix::zeros(dim, dim).unwrap();
+        let low_eigs = [0.50, 0.55, 0.60, 0.65, 0.75];
+        for (i, &e) in low_eigs.iter().enumerate() {
+            h[(i, i)] = C::new(e, 0.0);
+        }
+        for i in bands..dim {
+            h[(i, i)] = C::new(3.0 + 0.1 * (i - bands) as f64, 0.0);
+            if i + 1 < dim {
+                let off = C::new(0.8, 0.4);
+                h[(i, i + 1)] = off;
+                h[(i + 1, i)] = off.conj();
+            }
+        }
+        let diag_full: Vec<f64> = (0..dim).map(|i| h[(i, i)].re).collect();
+        let alpha = 2.0e-10_f64;
+        let inv_norm = 1.0 / (1.0 + alpha * alpha).sqrt();
+
+        for ranks in [1, 3] {
+            dft_mpi::simulate(ranks, |comm| {
+                let counts = dft_mpi::block_counts(dim, comm.size());
+                let offset: usize = counts[..comm.rank()].iter().sum();
+                let rows: Vec<usize> = (offset..offset + counts[comm.rank()]).collect();
+                let diag: Vec<f64> = rows.iter().map(|&g| diag_full[g]).collect();
+                let mut x0 = Matrix::zeros(rows.len(), bands).unwrap();
+                for (i, &g) in rows.iter().enumerate() {
+                    if g < 4 {
+                        x0[(i, g)] = C::new(1.0, 0.0);
+                    } else if g == 4 {
+                        x0[(i, 4)] = C::new(inv_norm, 0.0);
+                    } else if g == 5 {
+                        x0[(i, 4)] = C::new(alpha * inv_norm, 0.0);
+                    }
+                }
+                let mut op = Dense {
+                    h: h.clone(),
+                    rows: rows.clone(),
+                };
+
+                // Helper computing fresh ||H X - X E||_2 per band via apply_block.
+                let fresh_residuals = |op: &mut Dense, sol: &Solution| -> Vec<f64> {
+                    let mut hx = Matrix::zeros(rows.len(), bands).unwrap();
+                    op.apply_block(comm, &sol.eigenvectors, &mut hx).unwrap();
+                    let mut local = vec![0.0; bands];
+                    let mut global = vec![0.0; bands];
+                    for (j, slot) in local.iter_mut().enumerate() {
+                        let ev = sol.eigenvalues[j];
+                        *slot = hx
+                            .column(j)
+                            .iter()
+                            .zip(sol.eigenvectors.column(j))
+                            .map(|(&a, &b)| (a - ev * b).norm_sqr())
+                            .sum();
+                    }
+                    comm.tree_sum_f64(&local, &mut global).unwrap();
+                    global.into_iter().map(f64::sqrt).collect()
+                };
+
+                // 1. Control (`f64::MIN_POSITIVE`, `residual_tolerance: None`):
+                //    exits prematurely on iter 1 due to ULP Ritz stagnation with
+                //    band-4 fresh residual still > 1e-11 Ha.
+                let mut o_ctrl = Options::new(bands, f64::MIN_POSITIVE, bands);
+                o_ctrl.max_iterations = 20;
+                let sol_ctrl = solve(comm, &mut op, &x0, &diag, o_ctrl).unwrap();
+                assert_eq!(sol_ctrl.record.iterations.len(), 1);
+                assert!(sol_ctrl.converged.iter().all(|&v| v));
+                let ctrl_res = fresh_residuals(&mut op, &sol_ctrl);
+                assert!(
+                    ctrl_res[4] > tol,
+                    "control should stall above tol={tol:e}, got {:e}",
+                    ctrl_res[4]
+                );
+
+                // 2. Fix (`residual_tolerance = Some(tol)`):
+                //    retires exact bands 0..3 after iter 0, keeps only band 4 active,
+                //    and converges all 5 bands cleanly below `tol` in 1 call.
+                let mut o_fix = Options::new(bands, f64::MIN_POSITIVE, bands);
+                o_fix.max_iterations = 20;
+                o_fix.residual_tolerance = Some(tol);
+                let sol_fix = solve(comm, &mut op, &x0, &diag, o_fix).unwrap();
+                assert!(
+                    sol_fix.record.iterations.len() > 1
+                        && sol_fix.record.iterations.len() < o_fix.max_iterations,
+                    "expected clean multi-step convergence in 1 call, got {} iters",
+                    sol_fix.record.iterations.len()
+                );
+                assert_eq!(sol_fix.record.iterations[1].active_bands, vec![4]);
+                assert!(sol_fix.converged.iter().all(|&v| v));
+                let fix_res = fresh_residuals(&mut op, &sol_fix);
+                for (b, &r) in fix_res.iter().enumerate() {
+                    assert!(
+                        r <= tol,
+                        "ranks {ranks} band {b} fresh residual {r:e} > tol {tol:e}"
+                    );
+                }
+
+                // 3. Invalid residual_tolerance must fail closed collectively.
+                for bad_tol in [0.0, -1e-11, f64::NAN, f64::INFINITY] {
+                    let mut o_bad = Options::new(bands, 1e-8, bands);
+                    o_bad.residual_tolerance = Some(bad_tol);
+                    assert!(solve(comm, &mut op, &x0, &diag, o_bad).is_err());
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn buffered_residual_tolerance_clears_cut_near_degenerate_multiplet() {
+        // Synthetic counterexample reproducing the DFPT NSCF cut-multiplet stall:
+        // bands 4 and 5 are separated by delta = 4e-6 Ha and delocalized across
+        // distinct diagonal entries so diagonal preconditioning is inexact.
+        // Without buffer bands (n = 5, cap = 10), contraction discards band 5 and
+        // band 4 stalls well above tol = 1e-11 Ha; with buffer bands (n = 9,
+        // occupied = 5), all 5 requested bands converge in 1 call and stop early.
+        let dim = 27;
+        let bands = 5;
+        let solve_bands = 9;
+        let tol = 1e-11;
+        let mut eigs = vec![0.0; dim];
+        let low = [-0.04, 0.38, 0.383, 0.66, 0.732434, 0.732438, 0.740];
+        eigs[..low.len()].copy_from_slice(&low);
+        for (idx, slot) in eigs.iter_mut().enumerate().skip(low.len()) {
+            *slot = 0.90 + 0.45 * (idx - low.len()) as f64;
+        }
+
+        // Deterministic unitary Q from Givens rotations.
+        let mut q = Matrix::zeros(dim, dim).unwrap();
+        for i in 0..dim {
+            q[(i, i)] = C::new(1.0, 0.0);
+        }
+        let apply_givens = |m: &mut Matrix, p: usize, r: usize, theta: f64, phi: f64| {
+            let ct = theta.cos();
+            let st = theta.sin();
+            let ep = C::new(phi.cos(), phi.sin());
+            let em = ep.conj();
+            for row in 0..dim {
+                let qp = m[(row, p)];
+                let qr = m[(row, r)];
+                m[(row, p)] = qp * ct - qr * (em * st);
+                m[(row, r)] = qp * (ep * st) + qr * ct;
+            }
+        };
+        for b in [4usize, 5, 6] {
+            for k in 7..dim {
+                let theta = 0.22 / (1.0 + 0.25 * (k - 7) as f64);
+                let phi = 0.7 * b as f64 + 0.43 * k as f64;
+                apply_givens(&mut q, b, k, theta, phi);
+            }
+        }
+        for k in 7..(dim - 1) {
+            apply_givens(&mut q, k, k + 1, 0.18, 0.5 * k as f64);
+        }
+
+        // H = Q diag(eigs) Q^H, explicitly hermitized.
+        let mut h = Matrix::zeros(dim, dim).unwrap();
+        for i in 0..dim {
+            for j in 0..dim {
+                let mut sum = C::new(0.0, 0.0);
+                for (k, &ev) in eigs.iter().enumerate() {
+                    sum += q[(i, k)] * C::new(ev, 0.0) * q[(j, k)].conj();
+                }
+                h[(i, j)] = sum;
+            }
+        }
+        for i in 0..dim {
+            h[(i, i)] = C::new(h[(i, i)].re, 0.0);
+            for j in (i + 1)..dim {
+                let avg = (h[(i, j)] + h[(j, i)].conj()) * 0.5;
+                h[(i, j)] = avg;
+                h[(j, i)] = avg.conj();
+            }
+        }
+        let diag_full: Vec<f64> = (0..dim).map(|i| h[(i, i)].re).collect();
+
+        // Full X5: cols 0..4 exact, col 4 mixes Q[:,4] + 2e-5 Q[:,5] + 5e-2 Q[:,7].
+        let mut x5_full = Matrix::zeros(dim, bands).unwrap();
+        for col in 0..4 {
+            for row in 0..dim {
+                x5_full[(row, col)] = q[(row, col)];
+            }
+        }
+        let mut norm2 = 0.0;
+        for row in 0..dim {
+            let v = q[(row, 4)] + q[(row, 5)] * 2.0e-5 + q[(row, 7)] * 5.0e-2;
+            x5_full[(row, 4)] = v;
+            norm2 += v.norm_sqr();
+        }
+        let inv = 1.0 / norm2.sqrt();
+        for row in 0..dim {
+            x5_full[(row, 4)] *= inv;
+        }
+
+        // Extend X5 -> X9 by 2-pass CGS of canonical basis vectors (mirroring extend_k_orbitals).
+        let mut x9_full = Matrix::zeros(dim, solve_bands).unwrap();
+        for col in 0..bands {
+            for row in 0..dim {
+                x9_full[(row, col)] = x5_full[(row, col)];
+            }
+        }
+        let mut filled = bands;
+        for basis_idx in 0..dim {
+            if filled == solve_bands {
+                break;
+            }
+            let mut col = vec![C::new(0.0, 0.0); dim];
+            col[basis_idx] = C::new(1.0, 0.0);
+            for _ in 0..2 {
+                for prev in 0..filled {
+                    let dot: C = (0..dim).map(|r| x9_full[(r, prev)].conj() * col[r]).sum();
+                    for (r, slot) in col.iter_mut().enumerate() {
+                        *slot -= dot * x9_full[(r, prev)];
+                    }
+                }
+            }
+            let nrm = col.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+            if nrm > 1e-6 {
+                for (r, &v) in col.iter().enumerate() {
+                    x9_full[(r, filled)] = v / nrm;
+                }
+                filled += 1;
+            }
+        }
+        assert_eq!(filled, solve_bands);
+
+        for ranks in [1, 3] {
+            dft_mpi::simulate(ranks, |comm| {
+                let counts = dft_mpi::block_counts(dim, comm.size());
+                let offset: usize = counts[..comm.rank()].iter().sum();
+                let rows: Vec<usize> = (offset..offset + counts[comm.rank()]).collect();
+                let diag: Vec<f64> = rows.iter().map(|&g| diag_full[g]).collect();
+                let slice_start = |full: &Matrix, cols: usize| -> Matrix {
+                    let mut m = Matrix::zeros(rows.len(), cols).unwrap();
+                    for j in 0..cols {
+                        for (i, &g) in rows.iter().enumerate() {
+                            m[(i, j)] = full[(g, j)];
+                        }
+                    }
+                    m
+                };
+                let x5 = slice_start(&x5_full, bands);
+                let x9 = slice_start(&x9_full, solve_bands);
+                let mut op = Dense {
+                    h: h.clone(),
+                    rows: rows.clone(),
+                };
+                let fresh_leading_res =
+                    |op: &mut Dense, sol: &Solution, count: usize| -> Vec<f64> {
+                        let mut lead = Matrix::zeros(rows.len(), count).unwrap();
+                        for j in 0..count {
+                            lead.column_mut(j)
+                                .copy_from_slice(sol.eigenvectors.column(j));
+                        }
+                        let mut hx = Matrix::zeros(rows.len(), count).unwrap();
+                        op.apply_block(comm, &lead, &mut hx).unwrap();
+                        let mut local = vec![0.0; count];
+                        let mut global = vec![0.0; count];
+                        for (j, slot) in local.iter_mut().enumerate() {
+                            let ev = sol.eigenvalues[j];
+                            *slot = hx
+                                .column(j)
+                                .iter()
+                                .zip(lead.column(j))
+                                .map(|(&a, &b)| (a - ev * b).norm_sqr())
+                                .sum();
+                        }
+                        comm.tree_sum_f64(&local, &mut global).unwrap();
+                        global.into_iter().map(f64::sqrt).collect()
+                    };
+
+                // 1. Unbuffered (n = 5, occupied = 5): stalls well above 1e-11 Ha even after 5 calls.
+                let mut o_unbuf = Options::new(bands, f64::MIN_POSITIVE, bands);
+                o_unbuf.max_iterations = 20;
+                o_unbuf.residual_tolerance = Some(tol);
+                let mut vecs = x5;
+                let mut unbuf_max = f64::INFINITY;
+                for _ in 0..5 {
+                    let sol = solve(comm, &mut op, &vecs, &diag, o_unbuf).unwrap();
+                    unbuf_max = fresh_leading_res(&mut op, &sol, bands)
+                        .into_iter()
+                        .fold(0.0_f64, f64::max);
+                    vecs = sol.eigenvectors;
+                }
+                assert!(
+                    unbuf_max > 1e-9,
+                    "expected unbuffered cut-multiplet stall > 1e-9 Ha, got {unbuf_max:e}"
+                );
+
+                // 2. Buffered (n = 9, occupied = 5): converges all 5 requested bands in 1 call
+                //    and stops early without waiting for buffer bands 5..9.
+                let mut o_buf = Options::new(solve_bands, f64::MIN_POSITIVE, bands);
+                o_buf.max_iterations = 20;
+                o_buf.residual_tolerance = Some(tol);
+                let sol_buf = solve(comm, &mut op, &x9, &diag, o_buf).unwrap();
+                assert!(
+                    sol_buf.record.iterations.len() < o_buf.max_iterations,
+                    "buffered solve should finish in 1 call, got {} iters",
+                    sol_buf.record.iterations.len()
+                );
+                assert!(sol_buf.converged[..bands].iter().all(|&v| v));
+                let buf_res = fresh_leading_res(&mut op, &sol_buf, bands);
+                for (b, &r) in buf_res.iter().enumerate() {
+                    assert!(
+                        r <= tol,
+                        "ranks {ranks} buffered band {b} residual {r:e} > tol {tol:e}"
+                    );
+                }
+
+                // 3. occupied == 0 must NOT vacuously stop early; requires all solve_bands.
+                let mut o_zero = Options::new(solve_bands, f64::MIN_POSITIVE, 0);
+                o_zero.max_iterations = 20;
+                o_zero.residual_tolerance = Some(tol);
+                let sol_zero = solve(comm, &mut op, &x9, &diag, o_zero).unwrap();
+                assert!(
+                    sol_zero.record.iterations.len() > sol_buf.record.iterations.len(),
+                    "occupied == 0 must not stop on empty prefix"
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn occupied_residual_guard_tight_scf_subfloor_window_and_guard_off_control() {
+        // Covers the sub-floor tight-SCF regime (6e-14 < tau <= 1e-12 Ha) where
+        // low-nelec cells reach O(1e-13 Ha) before clamping to the 5e-14 Ha floor,
+        // plus guard-off / above-ceiling unaffected controls.
+        let dim = 28;
+        let bands = 4;
+        let occupied = 2;
+        let h = border_fixture(dim, 17, false);
+        let diag_full: Vec<f64> = (0..dim).map(|i| h[(i, i)].re).collect();
+
+        let make_start = |rows: &[usize]| -> Matrix {
+            let mut x0 = Matrix::zeros(rows.len(), bands).unwrap();
+            for j in 0..bands {
+                for (i, &g) in rows.iter().enumerate() {
+                    x0[(i, j)] = C::new(
+                        if g == j {
+                            1.0
+                        } else {
+                            0.03 * ((g + j) as f64).sin()
+                        },
+                        0.02 * ((g * 3 + j) as f64).cos(),
+                    );
+                }
+            }
+            x0
+        };
+
+        let solve_full = |ranks: usize, o: Options| -> (Vec<f64>, Matrix, Vec<f64>) {
+            let per_rank = dft_mpi::simulate(ranks, |comm| {
+                let counts = dft_mpi::block_counts(dim, comm.size());
+                let start_row: usize = counts[..comm.rank()].iter().sum();
+                let rows: Vec<usize> = (start_row..start_row + counts[comm.rank()]).collect();
+                let diag: Vec<f64> = rows.iter().map(|&g| diag_full[g]).collect();
+                let x0 = make_start(&rows);
+                let mut op = Dense {
+                    h: h.clone(),
+                    rows: rows.clone(),
+                };
+                let sol = solve(comm, &mut op, &x0, &diag, o).unwrap();
+                assert!(sol.converged[..occupied].iter().all(|&v| v));
+                let hx = sol.hx.as_ref().unwrap();
+                let mut res_sq = vec![0.0; bands];
+                for (j, slot) in res_sq.iter_mut().enumerate() {
+                    let ev = sol.eigenvalues[j];
+                    let local: f64 = hx
+                        .column(j)
+                        .iter()
+                        .zip(sol.eigenvectors.column(j))
+                        .map(|(&a, &b)| (a - ev * b).norm_sqr())
+                        .sum();
+                    let mut sum = [0.0];
+                    comm.tree_sum_f64(&[local], &mut sum).unwrap();
+                    *slot = sum[0];
+                }
+                let mut full_x = Matrix::zeros(dim, occupied).unwrap();
+                for j in 0..occupied {
+                    for (i, &g) in rows.iter().enumerate() {
+                        full_x[(g, j)] = sol.eigenvectors[(i, j)];
+                    }
+                }
+                reduce(comm, &mut full_x).unwrap();
+                (
+                    sol.eigenvalues,
+                    full_x,
+                    res_sq.into_iter().map(f64::sqrt).collect(),
+                )
+            });
+            per_rank.into_iter().next().unwrap()
+        };
+
+        // 1. Tight-SCF sub-floor regime (1e-13 Ha and 1e-12 Ha): guard active across 1 vs 4 ranks.
+        for tau in [1.0e-13, 1.0e-12] {
+            let mut o = Options::new(bands, tau, occupied);
+            o.residual_guard_max_threshold_ha =
+                Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
+            o.max_iterations = 60;
+            o.return_hx = true;
+            let r_tol = o
+                .occupied_residual_threshold(0)
+                .expect("guard must be active in (6e-14, 1e-12] Ha");
+            assert!(o.occupied_residual_threshold(occupied).is_none());
+
+            let (ev1, x1, res1) = solve_full(1, o);
+            let (ev4, x4, res4) = solve_full(4, o);
+            for b in 0..occupied {
+                assert!(
+                    res1[b] < r_tol,
+                    "tau={tau:e} 1-rank band {b} res {:e} >= {:e}",
+                    res1[b],
+                    r_tol
+                );
+                assert!(
+                    res4[b] < r_tol,
+                    "tau={tau:e} 4-rank band {b} res {:e} >= {:e}",
+                    res4[b],
+                    r_tol
+                );
+                assert!(
+                    (ev1[b] - ev4[b]).abs() < 1e-12,
+                    "tau={tau:e} ev diff {:e}",
+                    (ev1[b] - ev4[b]).abs()
+                );
+            }
+            let mut proj_diff_sq = 0.0;
+            for i in 0..dim {
+                for j in 0..dim {
+                    let mut p1 = C::new(0.0, 0.0);
+                    let mut p4 = C::new(0.0, 0.0);
+                    for b in 0..occupied {
+                        p1 += x1[(i, b)] * x1[(j, b)].conj();
+                        p4 += x4[(i, b)] * x4[(j, b)].conj();
+                    }
+                    proj_diff_sq += (p1 - p4).norm_sqr();
+                }
+            }
+            assert!(
+                proj_diff_sq.sqrt() < 1e-10,
+                "tau={tau:e} occupied subspace projector diff {:e} >= 1e-10",
+                proj_diff_sq.sqrt()
+            );
+        }
+
+        // 2. Guard-off unaffected controls (> 1e-12 Ha, default 5e-9 Ha, and NSCF MIN_POSITIVE):
+        // default Options must be bit-identical to explicit residual_guard_bands = 0.
+        for tau in [1.01e-12, 5.0e-9, f64::MIN_POSITIVE] {
+            let mut o_default = Options::new(bands, tau, occupied);
+            o_default.residual_guard_max_threshold_ha =
+                Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
+            o_default.max_iterations = 60;
+            o_default.return_hx = true;
+            assert!(
+                o_default.occupied_residual_threshold(0).is_none(),
+                "guard must remain inactive at tau={tau:e}"
+            );
+            let mut o_off = o_default;
+            o_off.residual_guard_bands = 0;
+
+            let (ev_def, x_def, _) = solve_full(4, o_default);
+            let (ev_off, x_off, _) = solve_full(4, o_off);
+            let def_bits: Vec<u64> = ev_def.iter().map(|v| v.to_bits()).collect();
+            let off_bits: Vec<u64> = ev_off.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(
+                def_bits, off_bits,
+                "tau={tau:e} eigenvalues altered outside guard window"
+            );
+            for j in 0..occupied {
+                for i in 0..dim {
+                    assert_eq!(
+                        (x_def[(i, j)].re.to_bits(), x_def[(i, j)].im.to_bits()),
+                        (x_off[(i, j)].re.to_bits(), x_off[(i, j)].im.to_bits()),
+                        "tau={tau:e} eigenvector bit mismatch at ({i},{j})"
+                    );
+                }
+            }
+        }
     }
 }

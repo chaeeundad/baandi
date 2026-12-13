@@ -445,14 +445,17 @@ fn gpu_peer_python_comparator_selftest_passes() {
     );
 }
 
+type SignedMode5x7x9Fixture = (Vec<f64>, Vec<u32>, [(f64, f64); 4], [(f64, f64); 4]);
+
 /// Helper for the 5x7x9 signed-mode local-potential fixture:
 /// - `q = (1, -1, 2)`, `g = (-1, 2, -1)`
 /// - `V(r) = 0.23 + 0.7 * cos(2*pi*q.r) - 0.4 * sin(2*pi*q.r)` Ha
 /// - Sole PW coefficient `0.6 + 0.8i` at `g`
 /// - Deliberately unsorted gather Millers `[g - q, (2, -2, 0), g + q, g]`
 ///   `= [(-2, 3, -3), (2, -2, 0), (0, 1, 1), (-1, 2, -1)]`
+///
 /// Returns `(v_r, g_to_fft_linear, direct_discrete_sum_re_im, expected_analytic_re_im)`.
-fn signed_mode_5x7x9_fixture() -> (Vec<f64>, Vec<u32>, [(f64, f64); 4], [(f64, f64); 4]) {
+fn signed_mode_5x7x9_fixture() -> SignedMode5x7x9Fixture {
     let (nx, ny, nz) = (5_usize, 7_usize, 9_usize);
     let n_grid = nx * ny * nz;
     let q = [1_i32, -1, 2];

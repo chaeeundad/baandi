@@ -140,7 +140,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI로 지금 할 수 있는 것
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-13에 기준 커밋 b6df0274에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-13에 기준 커밋 44e9f977에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 2026-12-13 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
 
@@ -181,7 +181,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 국소 궤도 | 원자궤도 사영과 Wannier90 파일 교환 | `subspace`는 평면파 상태를 국소 궤도에 사영하고 실공간 hopping을 내보냅니다. `wannier-export`는 외부 Wannier90용 입력을 쓰며, 그 게이지는 `subspace`가 읽을 수 있습니다. Fermi-Dirac 금속과 공선 스핀을 지원하며, 축퇴된 묶음을 쪼개는 밴드 창은 거부됩니다. [외부 비교](tests/reference/response/r4/README.md)는 대기 중입니다. |
 | 정전기 | 자기일관 연속체 implicit solvation(일반화 Poisson, 선형화 Poisson-Boltzmann) | 선택적 `[solvation]` 입력으로, [ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md)에서 채택되어 2026-11-29에 main에 병합되었습니다. 에너지, 힘, 응력에 용매 항이 포함되며, `[solvation]`이 없으면 결과가 순수 평면파 경로와 비트 단위로 같습니다. strict-oracle 경로와 legacy 스핀/유한 T 경로에서는 거부됩니다. PseudoDojo PBE 물 분자로 유한 차분과 대조해 확인했고(힘 오차 2.8e-8 Ha/Bohr), 정확한 항등식에 대한 24개의 Lean 4 증명이 있습니다. 다른 용매 코드나 실험과의 비교는 아직 없습니다. [보고서](docs/research/extensible-dft/gate4-scf-report.md). |
 | 정전기 | Implicit 용매 안의 grand-canonical(고정 전극 전위) DFT | 선형화 Poisson-Boltzmann 용매 안의 대전된 셀에 대해 `[occupations]`에서 선택적으로 화학 퍼텐셜을 고정합니다(kappa > 0 필요). [ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30에 main에 병합. 실제 의사퍼텐셜을 쓴 LPB 물 속 O2 훑기(mu를 단조롭게 훑음, Maxwell 관계 오차 1.4e-9 e)와 공리 검사를 거친 59개의 Lean 4 명제로 확인했습니다. 실험이나 다른 코드와는 검증되지 않았으며, 자유 자기모멘트 경로와 strict-oracle 경로는 거부됩니다. [보고서](docs/research/extensible-dft/gate4-gcdft-report.md). |
-| 속도 | MPI 분산 reference 경로 | MPI는 빌드 기능 뒤에 구현되어 있으며, 분산 reference 경로는 문서화된 관문에서 검증되었습니다. k점 풀은 기본으로 켜져 있습니다(`auto`, 2026-11-27. dev08 MPI 8 rank: 실행 시간 GeTe -11 %, B12 -6 %, IrI3 변화 없음; 최대 메모리 -17에서 -25 %). GPU는 구현 없이 설계 주제로 남아 있습니다. |
+| 속도 | MPI 분산 reference 경로 | MPI는 빌드 기능 뒤에 구현되어 있으며, 분산 reference 경로는 문서화된 관문에서 검증되었습니다. k점 풀은 기본으로 켜져 있습니다(`auto`, 2026-11-27. dev08 MPI 8 rank: 실행 시간 GeTe -11 %, B12 -6 %, IrI3 변화 없음; 최대 메모리 -17에서 -25 %). |
 | SCF | 고정점 검증을 갖춘 standard 수렴 프로파일 | Reference 드라이버가 독립 검증을 갖춘 유일한 실제 계산용 standard 경로입니다(ADR 0047). StrictOracle은 명시적 검증과 G4D 예외용으로 남아 있습니다. P17A 수치는 검증되지 않은 legacy 프로파일의 예전 근거로 남아 있습니다. |
 | 물리 | 응력과 압력 | 검증된 standard 상태(기본. 응력 입력의 기본값은 5e-11 Ha, 잠정) 또는 strict 상태에서의 NC 고정 기저 변형 도함수. ASE 변형 검사와 별도의 Pulay 추정. 실제 Si/MgO 재료 응력은 판단 불가, QE와의 비교는 대기 중. [근거](tests/reference/stress/validation.json). |
 | 물리 | 고정 셀 이온 완화 | BFGS(기본), FIRE, 직교좌표 제약을 reference SCF와 실시간 warm seed로 수행합니다. 종료 조건은 원자 힘 노름이고([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 `method = "precon_lbfgs"`(결합 그래프 모형 Hessian을 쓰는 전처리 L-BFGS, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), 상태 Proposed): 2026-11-29의 dev08 실행에서 Si8 변형들, Si8AlP, 물 분자, 63원자 Si:Al/P 빈자리 셀에서 0.02 eV/A에 도달하는 데 기본 BFGS 대비 0.23-0.67x의 계산 횟수가 필요했고, 흔든 MgO8에서는 같은 횟수였습니다. 벽시계 시간은 MgO8을 빼면 계산 횟수를 따라갔습니다(실행당 코어 하나, 63원자 셀은 실행당 4 스레드). 이는 적은 사례 집합이며 일반적인 속도 향상 주장이 아닙니다. 최적화기 재개는 최적화기 상태를 복원하지만 reference 궤도 seed가 없어서, 새 원자 시작 대체 경로를 기록합니다. CLI 스핀/FD 완화는 여전히 불가합니다. Gamma만 쓴 MgO는 벌크 자격 검증이 아니며, QE와의 비교는 대기 중. [근거](tests/reference/relaxation/manifest.json); [전처리 L-BFGS 실행](tests/reference/relax-precon/dev08-2026-11-29/). |
@@ -202,6 +202,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 사용 편의성 | 구조 및 입력 가져오기, Materials Project 조회, 라이선스와 해시 검사를 하는 의사퍼텐셜 내려받기, 안내형 또는 자연어 방식 CLI | `baandi-convert`(워크스테이션 쪽, ASE로 확인)는 구조 파일이나 Materials Project id를 입력으로 바꿉니다([예제 14](examples/14-structure-file/)). 진입점 하나인 `baandi`가 `input.toml`의 `[task]`가 고른 작업을 실행합니다([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). 실행 파일은 간결한 `[structure]` 표와 POSCAR나 extended XYZ 파일을 직접 읽고, selective dynamics를 완화 제약으로 씁니다([예제 15](examples/15-poscar-input/)). 모든 작업은 `baandi watch`가 실시간으로 보여 주는 `progress.jsonl` 스트림을 씁니다. 의사퍼텐셜 내려받기와 안내형 또는 자연어 CLI는 아직 설계 중입니다. |
 | 기반 시설 | 일반 벤치마크 및 견고성 모음(실리콘 전용이 아님) | 여러 셀 모양, 밴드 수, 의사퍼텐셜에서 속도와 기본값을 판단하는 데 씁니다. |
 | 응답 | cRPA 차폐 상호작용 파라미터 | 실험적 `crpa` 워크플로, 1차분([ADR 0063](docs/decisions/0063-crpa-conventions.md)): constrained chi0(weighted, band 또는 none), 기본값인 Madelung q = 0 head, Kanamori 및 Hubbard 축약을 포함한 bare/screened U/V 텐서. 원자궤도 또는 Wannier90 부분공간에서, 절연체와 Fermi-Dirac 금속에 대해 동작합니다. SrVO3의 실험적 RESPACK 비교에서 비차폐 U 차이가 남았습니다. U/J의 일반적 검증은 미완료입니다. [근거](tests/reference/response/crpa/dev08-2026-12-01/README.md) · [RPA/cRPA](docs/roadmap/rpa-crpa-plan.md). |
+| 속도 | 선택형 GPU 가속 | 첫 목표는 NVIDIA H200 한 대에서 FP64로 노름 보존형(NC) PBE SCF 계산과 고정점 검증을 수행하는 것입니다. 아직 지원되는 GPU 실행 환경이나 GPU 벤치마크 결과는 없습니다. [#163](https://github.com/chaeeundad/baandi/issues/163) |
 
 ### 계획 단계, 아직 없음
 
@@ -209,7 +210,6 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 |---|---|---|
 | 물리 | meta-GGA, 하이브리드 범함수 | 로드맵과 검증 oracle은 docs/research/xc-and-manybody-roadmap.md에 있습니다. |
 | 방법 | 전자 상태 지형 탐색: 여러 자기일관 해, 상태 비교, 갈래 추적 | 설계는 docs/roadmap/esle.md에 있으며, 기본 기능이 완성된 뒤에 시작합니다. |
-| 속도 | GPU 백엔드 | GPU는 구현 없이 설계 주제로 남아 있습니다. |
 
 <!-- translated-status:end -->
 
@@ -217,7 +217,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 
 ## 검증 결과
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-13에 기준 커밋 b6df0274에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-13에 기준 커밋 44e9f977에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 `tests/reference`에 저장된 근거와 연결된 공선 스핀 보고서로부터 `scripts/make_readme_figures.py`가 생성합니다(손으로 고치지 마세요). 참조: 원격 서버에서 실행한 Quantum ESPRESSO 7.6([검증 기록](docs/validation.md) 참고). 저장된 QE 표와 cutoff 훑기는 현재 reference 드라이버가 아니라 예전 legacy 드라이버로 만든 것입니다. 아래 QE 비교는 셀 하나(Si 다이아몬드)와 출처가 확인되지 않은 의사퍼텐셜 하나만 다루며, 일반적인 재료 정확도에 대한 주장이 아닙니다.
 
@@ -616,7 +616,7 @@ AlN: LF 포함 xx = yy / zz ; LF 제외 xx = yy / zz. ABINIT는 Si.pz-vbc.UPF를
 
 ## 구현
 
-BAANDI는 **Rust**로 작성되었습니다. 개발과 검증은 Apple Silicon에서 하고, Quantum ESPRESSO와의 비교 검증은 Linux 서버에서 합니다. 기본 빌드는 순수 Rust이며, 선택적 Intel MKL 백엔드는 컴파일 시점에 고르고 재배포하지 않습니다. GPU 백엔드는 설계 주제이지 코드가 아닙니다.
+BAANDI는 **Rust**로 작성되었습니다. 개발과 검증은 Apple Silicon에서 하고, Quantum ESPRESSO와의 비교 검증은 Linux 서버에서 합니다. 기본 빌드는 순수 Rust이며, 선택적 Intel MKL 백엔드는 컴파일 시점에 고르고 재배포하지 않습니다. CPU 실행이 기본이며 수치 검증의 기준입니다.
 
 구현은 독립적으로 개발됩니다. 기존 코드는 검증을 위한 과학적 참조로 쓰며, 그 소스는 복사하지 않고, 의사퍼텐셜 파일은 저장소에 포함되지 않습니다.
 
@@ -669,7 +669,7 @@ BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한�
 ### 성능과 검증
 
 - **사용 가능:** CPU MPI와 선택형 MKL, 특정 조건의 QE 교차 비교, 명시된 수학적 성질의 Lean 검증.
-- **진행 중:** 동일 정확도 CPU 벤치마크와 더 넓은 기준 계산 검증. GPU는 설계 단계입니다. [Performance](docs/performance/README.md).
+- **진행 중:** 동일 정확도 CPU 벤치마크와 더 넓은 기준 계산 검증. 선택형 GPU 가속을 개발하고 있습니다. [#163](https://github.com/chaeeundad/baandi/issues/163) · [Performance](docs/performance/README.md).
 
 순서는 탐색적이며 구현과 과학적 요구에 따라 바뀔 수 있습니다. 자세한 계획: [docs/roadmap/](docs/roadmap/).
 

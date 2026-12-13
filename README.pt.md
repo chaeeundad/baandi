@@ -122,7 +122,7 @@ Leia mais em [primeiros passos](docs/getting-started.md), [CLI](docs/cli.md) e [
 <a id="what-baandi-can-do-today"></a>
 ## O que o BAANDI pode fazer hoje
 
-> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-12-13 a partir do commit base b6df0274; se os números ou o texto divergirem, o README.md em inglês prevalece.
+> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-12-13 a partir do commit base 44e9f977; se os números ou o texto divergirem, o README.md em inglês prevalece.
 
 Estado em 2026-12-13, escrito para quem executa cálculos. Fonte: `docs/feature-status.json` (esta seção é gerada por `scripts/make_readme_figures.py`).
 
@@ -163,7 +163,7 @@ Estado em 2026-12-13, escrito para quem executa cálculos. Fonte: `docs/feature-
 | Orbitais localizados | Projeção em orbitais atômicos e troca de arquivos com Wannier90 | `subspace` projeta estados de ondas planas em orbitais localizados e exporta hoppings no espaço real. `wannier-export` grava entradas para o programa externo Wannier90, cujo gauge pode ser lido por `subspace`. Metais com Fermi-Dirac e spin colinear são suportados; uma janela de bandas que divide um grupo degenerado é rejeitada. A [comparação externa](tests/reference/response/r4/README.md) está pendente. |
 | Eletrostática | Solvatação implícita contínua autoconsistente (Poisson generalizado, Poisson-Boltzmann linearizado) | Entrada opcional `[solvation]`, aceita no [ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md) e incorporada ao main em 2026-11-29. Energia, forças e tensões incluem os termos de solvatação; sem `[solvation]` os resultados são bit a bit idênticos aos do caminho puro de ondas planas. Rejeitada nos caminhos do oráculo estrito e nos caminhos legados de spin/T finita. Verificada em uma molécula de água PBE do PseudoDojo contra diferenças finitas (erro de força 2.8e-8 Ha/Bohr) e com 24 provas em Lean 4 das identidades exatas; ainda sem comparação com outro código de solvatação nem com experimentos. [Relatório](docs/research/extensible-dft/gate4-scf-report.md). |
 | Eletrostática | DFT grande canônico (potencial de eletrodo fixo) em solvente implícito | Potencial químico fixo opcional em `[occupations]` para células carregadas em um solvente de Poisson-Boltzmann linearizado (kappa > 0 obrigatório), [ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), incorporado ao main em 2026-11-30. Verificado com uma varredura de O2 com pseudopotencial real em água LPB (varredura monotônica em mu, erro da relação de Maxwell 1.4e-9 e) e 59 enunciados em Lean 4 com axiomas verificados. Não validado contra experimentos nem contra outro código; os caminhos de momento livre e do oráculo estrito são rejeitados. [Relatório](docs/research/extensible-dft/gate4-gcdft-report.md). |
-| Velocidade | Caminho de referência distribuído com MPI | O MPI está implementado atrás de uma feature de compilação; seu caminho de referência distribuído é validado sob gates documentados. Os pools de pontos k vêm ativados por padrão (`auto`, 2026-11-27; dev08 MPI 8 ranks: tempo de parede GeTe -11 %, B12 -6 %, IrI3 neutro; pico de memória -17 a -25 %). GPU continua sendo um tema de projeto sem implementação. |
+| Velocidade | Caminho de referência distribuído com MPI | O MPI está implementado atrás de uma feature de compilação; seu caminho de referência distribuído é validado sob gates documentados. Os pools de pontos k vêm ativados por padrão (`auto`, 2026-11-27; dev08 MPI 8 ranks: tempo de parede GeTe -11 %, B12 -6 %, IrI3 neutro; pico de memória -17 a -25 %). |
 | SCF | Perfil de convergência padrão com verificação de ponto fixo | O driver de referência é o único caminho padrão de produção, com verificação independente (ADR 0047). O StrictOracle permanece para validação explícita e para a exceção G4D. Os números do P17A continuam como evidência histórica, não verificada, do perfil legado. |
 | Física | Tensões e pressão | Derivadas de deformação NC com base congelada a partir de um estado padrão verificado (padrão; as entradas de tensão usam por padrão 5e-11 Ha, provisório) ou de um estado estrito; verificação de deformação com o ASE e estimativa de Pulay separada; tensões reais de materiais Si/MgO inconclusivas; comparação com o QE pendente. [Evidência](tests/reference/stress/validation.json). |
 | Física | Relaxação iônica a célula fixa | BFGS (padrão), FIRE e restrições cartesianas com SCF de referência e sementes a quente ao vivo; o critério de parada é a norma das forças atômicas ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) e o limiar SCF padrão está vinculado à tolerância de força ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). `method = "precon_lbfgs"` opt-in (L-BFGS precondicionado com uma hessiana-modelo baseada no grafo de ligações, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), estado Proposed): nas execuções no dev08 de 2026-11-29 precisou de 0.23-0.67x as avaliações do BFGS nativo para chegar a 0.02 eV/A nas variantes de Si8, Si8AlP, uma molécula de água e células de 63 átomos de Si:Al/P com vacância, e da mesma contagem em MgO8 perturbado (rattled); o tempo de parede acompanhou a contagem de avaliações, exceto em MgO8 (um núcleo por execução; 4 threads por execução para as células de 63 átomos). É um conjunto pequeno de casos e não é uma afirmação geral de aceleração. A retomada do otimizador restaura o estado do otimizador, mas não tem a semente de orbitais de referência e registra um fallback para um novo início atômico. A relaxação com spin/FD na CLI continua indisponível. MgO apenas em Gamma não é qualificação de bulk; comparação com o QE pendente. [Evidência](tests/reference/relaxation/manifest.json); [execuções do L-BFGS precondicionado](tests/reference/relax-precon/dev08-2026-11-29/). |
@@ -184,6 +184,7 @@ Estado em 2026-12-13, escrito para quem executa cálculos. Fonte: `docs/feature-
 | Usabilidade | Importadores de estrutura e de entrada, consulta ao Materials Project, download de pseudopotenciais com verificações de licença e hash, uma CLI guiada ou em estilo de linguagem natural | `baandi-convert` (lado da estação de trabalho, verificado com ASE) transforma um arquivo de estrutura ou um id do Materials Project em uma entrada ([exemplo 14](examples/14-structure-file/)); um único ponto de entrada `baandi` executa o job escolhido por `[task]` em `input.toml` ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). O executável lê nativamente uma tabela compacta `[structure]` e arquivos POSCAR ou XYZ estendido, com dinâmica seletiva como restrições de relaxação ([exemplo 15](examples/15-poscar-input/)); todo job grava um fluxo `progress.jsonl` que `baandi watch` mostra ao vivo. O download de pseudopotenciais e uma CLI guiada ou em linguagem natural ainda estão em projeto. |
 | Infraestrutura | Suíte geral de benchmark e robustez (não apenas silício) | Usada para julgar velocidade e valores padrão em muitas formas de célula, números de bandas e pseudopotenciais. |
 | Resposta | Parâmetros de interação blindada do cRPA | Fluxo de trabalho experimental `crpa`, fatia 1 ([ADR 0063](docs/decisions/0063-crpa-conventions.md)): chi0 restrito (ponderado, por bandas ou nenhum), cabeça de Madelung em q = 0 por padrão, tensores U/V nus e blindados com reduções de Kanamori e de Hubbard, em subespaços de orbitais atômicos ou do Wannier90 tanto para isolantes como para metais com Fermi-Dirac. Comparação experimental de SrVO3 com RESPACK. Persiste diferença em U nu. Sem validação geral de U/J. [Evidência](tests/reference/response/crpa/dev08-2026-12-01/README.md) · [RPA/cRPA](docs/roadmap/rpa-crpa-plan.md). |
+| Velocidade | Aceleração opcional por GPU | O primeiro objetivo é realizar um cálculo SCF PBE com pseudopotenciais de norma conservada (NC) em FP64 em uma única NVIDIA H200, incluindo a verificação do ponto fixo. Ainda não há ambiente de execução em GPU com suporte nem resultados de benchmarks em GPU. [#163](https://github.com/chaeeundad/baandi/issues/163) |
 
 ### Planejado, ainda não disponível
 
@@ -191,7 +192,6 @@ Estado em 2026-12-13, escrito para quem executa cálculos. Fonte: `docs/feature-
 |---|---|---|
 | Física | meta-GGA, funcionais híbridos | O roteiro e os oráculos de validação estão em docs/research/xc-and-manybody-roadmap.md. |
 | Método | Exploração da paisagem de estados eletrônicos: várias soluções autoconsistentes, comparação de estados, acompanhamento de ramos | Projeto em docs/roadmap/esle.md; começa depois que a base estiver completa. |
-| Velocidade | Backends de GPU | GPU continua sendo um tema de projeto sem implementação. |
 
 <!-- translated-status:end -->
 
@@ -199,7 +199,7 @@ Estado em 2026-12-13, escrito para quem executa cálculos. Fonte: `docs/feature-
 
 ## Resultados de validação
 
-> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-12-13 a partir do commit base b6df0274; se os números ou o texto divergirem, o README.md em inglês prevalece.
+> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-12-13 a partir do commit base 44e9f977; se os números ou o texto divergirem, o README.md em inglês prevalece.
 
 Gerado por `scripts/make_readme_figures.py` a partir da evidência armazenada em `tests/reference` e do relatório colinear vinculado (não editar à mão). Referência: Quantum ESPRESSO 7.6 executado em um servidor remoto (veja o [registro de validação](docs/validation.md)). A tabela do QE armazenada e a varredura de cutoff foram produzidas pelo driver legado histórico, não pelo driver de referência atual. A comparação com o QE abaixo cobre uma célula (Si diamante) e um pseudopotencial de procedência não verificada; não é uma afirmação sobre a precisão geral para materiais.
 
@@ -598,7 +598,7 @@ Outros resultados verificados: o PBE (xcx) concorda com as formas fechadas publi
 
 ## Implementação
 
-O BAANDI é escrito em **Rust**. O desenvolvimento e a validação rodam em Apple Silicon, e a validação contra o Quantum ESPRESSO roda em um servidor Linux. O build padrão é Rust puro; um backend opcional Intel MKL é selecionado em tempo de compilação e não é redistribuído. Backends de GPU são um tema de projeto, não código.
+O BAANDI é escrito em **Rust**. O desenvolvimento e a validação rodam em Apple Silicon, e a validação contra o Quantum ESPRESSO roda em um servidor Linux. O build padrão é Rust puro; um backend opcional Intel MKL é selecionado em tempo de compilação e não é redistribuído. A CPU continua sendo a opção padrão e a referência numérica.
 
 A implementação é desenvolvida de forma independente. Códigos estabelecidos servem como referências científicas para validação; seu código-fonte não é copiado, e arquivos de pseudopotencial não fazem parte do repositório.
 
@@ -651,7 +651,7 @@ O BAANDI também está sendo construído para ser conduzido por agentes, o que �
 ### Desempenho e verificação
 
 - **Disponível:** MPI em CPU e MKL opcional, comparações específicas com QE e verificação em Lean de identidades matemáticas declaradas.
-- **Em andamento:** Benchmarks de CPU com precisão equivalente e ampliação da validação de referência. GPU está em projeto. [Performance](docs/performance/README.md).
+- **Em andamento:** Benchmarks de CPU com precisão equivalente e ampliação da validação de referência. A aceleração opcional por GPU está em desenvolvimento. [#163](https://github.com/chaeeundad/baandi/issues/163) · [Performance](docs/performance/README.md).
 
 A ordem é exploratória e pode mudar conforme a implementação e as necessidades científicas. Planos detalhados: [docs/roadmap/](docs/roadmap/).
 

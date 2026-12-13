@@ -1,7 +1,7 @@
 {
   "id": "dft-dftu2",
   "category": "dft",
-  "label": "DFT+U forces and stress",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/78"
+  "label": "DFT+U derivatives under development, starting with guarded pure-PW forces",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/208"
 }

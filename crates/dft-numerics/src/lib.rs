@@ -1,4 +1,5 @@
 //! Reusable complex FFTs with explicit plane-wave normalization.
+pub mod cuda_backend;
 pub mod fused;
 pub mod fused_fold;
 pub mod fused_pair;
@@ -369,6 +370,8 @@ impl Fft3d for RustFftPlan3d {
 
 /// True when this build runs the real Davidson products through MKL dgemm.
 pub const MKL_BACKEND: bool = cfg!(feature = "mkl");
+/// True when this build includes the opt-in FP64 CUDA adapter (`--features cuda`).
+pub const CUDA_BACKEND: bool = cfg!(feature = "cuda");
 /// Per-call-site dgemm timers (site, calls, nanoseconds summed over threads, flops);
 /// empty unless built with the `dgemm-timers` feature.
 pub fn dgemm_site_report() -> Vec<(&'static str, u64, u64, u64)> {

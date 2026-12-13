@@ -11,6 +11,7 @@ members = [
     "crates/dft-engine",
     "crates/dft-cli",
     "crates/dft-mkl",
+    "crates/dft-cuda",
     "crates/dft-mpi",
     "crates/dft-dispersion",
     "crates/dft-lammps",

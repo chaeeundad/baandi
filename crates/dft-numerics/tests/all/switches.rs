@@ -240,8 +240,11 @@ fn legacy_defaults_are_unchanged() {
     // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, polarized path by default (#158; distinct switch).
     assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
     // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches, NC_XC_UNPOLARIZED_C,
-    // three USPP-QIJ/SLAB-VAC switches, NO_NOTIFY, TEST_HANDOFF_DIR and TEST_SAFE_POINT_DIR.
-    assert_eq!(TABLE.len(), 92);
+    // three USPP-QIJ/SLAB-VAC switches, NO_NOTIFY, TEST_HANDOFF_DIR, TEST_SAFE_POINT_DIR,
+    // and P1 GPU switches BACKEND + GPU_DEVICE.
+    assert_eq!(value(Id::BACKEND), Value::Raw(None));
+    assert_eq!(value(Id::GPU_DEVICE), Value::Raw(None));
+    assert_eq!(TABLE.len(), 94);
 }
 
 #[test]
@@ -344,4 +347,61 @@ fn ces_exchange_keeps_aliases_errors_and_environment_only_scope() {
         switches::resolve(spec, Some(OsStr::new("invalid_transport"))).1,
         Source::InvalidToError
     );
+}
+
+#[test]
+fn backend_and_gpu_device_switches_are_strict_and_never_swallowed() {
+    use dft_numerics::switches::{BackendSelection, ExecutionBackend, RunConfig, Table};
+    use std::ffi::{OsStr, OsString};
+
+    assert_eq!(switches::table_of(Id::BACKEND), Table::Performance);
+    assert_eq!(switches::table_of(Id::GPU_DEVICE), Table::Performance);
+    assert_eq!(
+        switches::resolve(switches::switch(Id::BACKEND), Some(OsStr::new("rocm"))).1,
+        Source::InvalidToError
+    );
+    assert_eq!(
+        switches::resolve(switches::switch(Id::GPU_DEVICE), Some(OsStr::new("-1"))).1,
+        Source::InvalidToError
+    );
+
+    // Default -> CPU, no device.
+    let def = RunConfig::from_pairs(&[]).unwrap();
+    assert_eq!(
+        def.resolve_backend().unwrap(),
+        BackendSelection {
+            backend: ExecutionBackend::Cpu,
+            gpu_device: None,
+        }
+    );
+
+    // Explicit CUDA with device 0.
+    let cuda = RunConfig::from_pairs(&[("backend", "cuda"), ("gpu_device", "0")]).unwrap();
+    assert_eq!(
+        cuda.resolve_backend().unwrap(),
+        BackendSelection {
+            backend: ExecutionBackend::Cuda,
+            gpu_device: Some(0),
+        }
+    );
+
+    // CPU with gpu_device set must be rejected.
+    let bad_cpu_dev = RunConfig::from_pairs(&[("backend", "cpu"), ("gpu_device", "0")]).unwrap();
+    assert!(bad_cpu_dev.resolve_backend().is_err());
+
+    // Unset backend (implicit cpu) with gpu_device set must also be rejected.
+    let bad_implicit_cpu = RunConfig::from_pairs(&[("gpu_device", "0")]).unwrap();
+    assert!(bad_implicit_cpu.resolve_backend().is_err());
+
+    // Invalid input backend is rejected at RunConfig::from_pairs.
+    assert!(RunConfig::from_pairs(&[("backend", "metal")]).is_err());
+    assert!(RunConfig::from_pairs(&[("gpu_device", "abc")]).is_err());
+
+    // Invalid environment backend is NEVER swallowed to default.
+    let bad_env = RunConfig::resolve_with(
+        |name| (name == "BAANDI_BACKEND").then(|| OsString::from("auto")),
+        &[],
+    )
+    .unwrap();
+    assert!(bad_env.resolve_backend().is_err());
 }

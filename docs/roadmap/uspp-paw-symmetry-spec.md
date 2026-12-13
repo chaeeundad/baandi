@@ -751,3 +751,182 @@ Run on `main` `da501d8a` plus test code only (`uspp_paw_symmetry_real.rs`); no e
   - Transposed-D precheck: 0.5 on both kinds.
 
 Record: `tests/reference/uspp-paw/sym-scf-2026-12-11/ec2-c3-p1-2026-12-12/README.md`.
+
+## 11. Forces and stress with symmetry, unpolarized single grid (2026-12-13)
+
+Written by: claude-main (lane B). Ticket: `tickets/USPP-PAW-SYM-DERIVS.md`.
+Base: `main` `b6df0274`. Evidence:
+`tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md`.
+
+### 11.1 Scope lifted
+
+Forces and frozen-Miller stress of USPP and PAW runs with crystal symmetry
+(mesh group, reduced k mesh) are accepted for **unpolarized,
+fixed-occupation runs on a single density grid**, in the engine
+(`forces::validate`) and in the CLI (`symmetry.mode = "auto"`). Everything
+else stays rejected, by name:
+
+| combination with symmetry | engine (`forces::validate`) | CLI (`Config::validate_uspp_scope`) |
+|---|---|---|
+| collinear spin | rejected (state is not `ElectronicState::Fixed`) | rejected: "collinear spin" |
+| Fermi-Dirac occupations | rejected | rejected: "Fermi-Dirac occupations" |
+| dual density grid (`ecutrho > 4 ecutwfc` or a smooth grid) | rejected | rejected: "a dual density grid"; not validated by these gates |
+| relaxation | n/a | rejected: "relaxation" (lane A owns seeded starts) |
+| Pulay cutoff scan | n/a | rejected: "Pulay cutoff scan" |
+| crystal density group | rejected for every class (unchanged) | n/a (`density_group = "mesh"` default) |
+| DFT+U, solvation, embedding, NSCF/bands/DOS, MPI-specific USPP paths | unchanged (rejected as before) | unchanged |
+
+The dual grid is not validated by the gates of section 11.3 and stays
+rejected; lifting it needs the same gates on a dual-grid fixture.
+
+### 11.2 What changed in the derivative pass
+
+1. **Becsum.** The derivative pass accumulates `rho_ij` from the
+   irreducible k points (weights summed to the full mesh) and then replaces
+   it by its Wigner-D group average `rho^J = (1/|G|) sum_S D(R_S) rho^{S^-1(J)}
+   D(R_S)^T` (`forces::symmetrized_occupancy`, the same `BecsumSymmetrizer`,
+   operations, atom map and test controls as the SCF; `refscf::uspp`
+   now builds both through one function). It is used for `D^PAW[rho]`, the
+   augmentation force and the augmentation stress. With an empty symmetry
+   list the occupancy is returned unchanged (bit-identical).
+2. **Records.** The nonlocal-plus-overlap records (`<beta|psi>` products
+   with `D^eff - eps q`) stay per irreducible k point; they are linear in the
+   orbital set, so the assembled force is symmetrized afterwards with the
+   atom map and the rotation (`forces::symmetrize`) and the stress with
+   `R sigma R^T` (`stress::symmetrize`), as for NC.
+3. **Antisymmetric-part check.** For an augmented state with symmetry the
+   1e-10 Ha/Bohr^3 antisymmetric-part check runs on the group average of the
+   raw stress (the full-star tensor): the raw tensor summed over the
+   irreducible k points alone need not be symmetric, only its star average
+   is. NC and symmetry-off states are unchanged. Under the negative controls
+   of section 11.3 the averaged tensor keeps an antisymmetric part of about
+   7e-9 Ha/Bohr^3 and the check rejects the stress.
+4. The #224 guard now rejects an augmented state with symmetry only when it
+   is spin-polarized, Fermi-Dirac, or on a dual grid.
+
+### 11.3 Gates on EC2 (real files, 2026-12-13)
+
+Pre-registered (section 8 item 2, section 4 item 4), unchanged: both arms
+converged, `|dE| <= 1e-10` Ha, becsum atom by atom `<= 1e-10`,
+`max |dF| <= 1e-6` Ha/Bohr, `max |dsigma| <= 1e-8` Ha/Bohr^3. Arms share
+files (GBRV USPP, PSlibrary PAW, SHA-256 in the evidence README), cutoffs,
+FFT grid (taken from the symmetry run), bands, threshold, verification and
+start; the symmetry arm uses the mesh group on the 2x2x2 mesh. Test:
+`dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs`.
+
+| case | thr (Ry) | grid | \|G\| | k sym/full | \|dE\| Ha | becsum | max\|dF\| Ha/Bohr | max\|dsigma\| Ha/Bohr^3 | max\|F\| | max\|sigma_offdiag\| |
+|---|---|---|---|---|---|---|---|---|---|---|
+| uspp-si-distorted | 1e-13 | 30^3 | 12 | 4/8 | 0 | 1.6e-15 | 5.5e-16 | 2.2e-17 | 1.94e-2 | 8.8e-5 |
+| paw-si-distorted | 1e-13 | 30^3 | 12 | 4/8 | 3.6e-14 | 6.0e-12 | 3.4e-14 | 6.4e-16 | 1.95e-2 | 8.9e-5 |
+| uspp-si-strained | 1e-13 | 30^3 | 8 | 5/8 | 0 | 8.6e-16 | 5.9e-16 | 2.4e-17 | 9.1e-3 | 1.8e-4 |
+| paw-si-strained | 1e-13 | 30^3 | 8 | 5/8 | 2.8e-14 | 1.8e-12 | 4.0e-13 | 3.6e-15 | 9.2e-3 | 1.8e-4 |
+| uspp-mgo-distorted | 1e-19 | 25^3 | 6 | 4/8 | 8.5e-14 | 3.0e-12 | 5.3e-12 | 1.2e-12 | 3.8e-3 | 1.8e-4 |
+| paw-mgo-distorted | 1e-19 | 25^3 | 6 | 4/8 | 1.1e-13 | 8.0e-11 | 9.2e-12 | 1.7e-13 | 3.8e-3 | 1.9e-4 |
+| uspp-mgo-c3 | 1e-20 | 36^3 | 3 | 4/8 | 2.8e-13 | 2.0e-13 | 1.6e-13 | 2.4e-15 | 1.5e-2 | 1.8e-6 |
+| paw-mgo-c3 | 1e-20 | 36^3 | 3 | 4/8 | 0 | 5.7e-11 | 5.6e-12 | 1.4e-13 | 1.5e-2 | 1.8e-6 |
+
+All pass. **Threshold finding (not a gate change).** At the 1e-13 Ry SCF
+threshold the MgO becsum differences miss the 1e-10 gate while energy,
+forces and stress pass by orders of magnitude: mgo-distorted 2.9e-10
+(USPP) and 2.9e-8 (PAW), PAW C3 1.2e-7. The cause is convergence of the
+**full-mesh** arm: its own becsum departs from its group average by 3.1e-10
+(PAW mgo-distorted) and 3.7e-8 (PAW C3) at 1e-13, while the symmetry arm is
+symmetric by construction. Scans (max |d becsum|, in brackets the
+full-mesh self-asymmetry):
+
+| case | 1e-13 | 1e-15 | 1e-16 | 1e-17 | 1e-18 | 1e-19 | 1e-20 | 1e-21 |
+|---|---|---|---|---|---|---|---|---|
+| paw-mgo-distorted | 2.9e-8 | 3.8e-9 (3.1e-10) | | 1.9e-10 (8.8e-12) | | 8.0e-11 (9.0e-12) | | |
+| paw-mgo-c3 | 1.2e-7 (3.7e-8) | | 2.5e-9 (1.2e-9) | 8.2e-10 (3.5e-10) | 3.2e-10 (5.8e-11) | 1.07e-10 (1.3e-11), 600 it.; not converged in 200 | 5.7e-11 (1.1e-11), 1000 it. | not converged in 1000 |
+
+The fixtures therefore run at 1e-19 Ry (distorted MgO) and 1e-20 Ry with up
+to 1000 SCF iterations (C3 MgO) on both arms; the gate is unchanged. The
+becsum gate is the tightest of the four and on PAW it is SCF-threshold
+limited, close to the convergence floor (1e-21 Ry does not converge).
+
+**Negative controls (C3 MgO, SCF and derivative pass under the control).**
+
+| kind | control | end-to-end max\|dF\| (gate ratio) | derivative-only max\|dF\| | stress | \|dE\| Ha |
+|---|---|---|---|---|---|
+| USPP | TransposeD | 3.08e-5 (30.8x) | 3.9e-3 | rejected: antisymmetric norm 6.9e-9 > 1e-10 | 9.2e-6 |
+| USPP | IdentityAtomMap | 3.08e-5 (30.8x) | 3.9e-3 | rejected: antisymmetric norm 6.9e-9 > 1e-10 | 9.2e-6 |
+| PAW | TransposeD | 2.65e-5 (26.5x) | 8.2e-3 | rejected: antisymmetric norm 3.5e-9 > 1e-10 | 1.3e-5 |
+| PAW | IdentityAtomMap | SCF refused (negative XC density, -6.5e-3 Bohr^-3) | 8.2e-3 | derivative-only: rejected, antisymmetric norm 3.8e-9 | n/a |
+
+The PAW controls ran at 1e-13 Ry (`out5`; detection does not depend on the
+threshold; the production arm of that run passes forces and stress and
+misses becsum, as in the scan).
+
+For USPP both controls give the same numbers on this fixture (the
+closed-form precheck of section 10.9 gives exactly 1/3 for both). The stress under a
+control is not compared with the gate: the averaged tensor keeps an
+antisymmetric part and `frozen_stress` refuses it.
+
+**Finite differences of the symmetry-on energy** (si-distorted, the group
+re-detected at every displaced or strained geometry and restricted to the
+operations that permute the frozen grid; frozen Miller set):
+
+| kind | force atom 2 x: analytic / FD (h = 1e-3) / diff | gate | stress xy: analytic / FD (h = 5e-4) / diff (Richardson diff) | gate |
+|---|---|---|---|---|
+| USPP | -1.9391164647e-2 / -1.9391155572e-2 / 9.1e-9 | 1e-6 | 8.8263113379e-5 / 8.8263297783e-5 / 1.8e-10 (7.6e-12) | 1e-7 |
+| PAW | -1.9494814816e-2 / -1.9494808505e-2 / 6.3e-9 | 1e-6 | 8.9072840978e-5 / 8.9073021628e-5 / 1.8e-10 (1.2e-11) | 1e-7 |
+
+The displaced geometries keep |G| = 2 (6 k), the strained ones |G| = 4 (6 k).
+
+**CLI end to end** (`baandi run` TOML, `symmetry.mode = "auto"` against
+`"off"`, forces and stress, si-distorted, explicit grid 30^3, 12 density
+operations, 4/8 k): USPP |dE| 0, max|dF| 5.5e-16, max|dsigma| 2.2e-17;
+PAW |dE| 3.6e-14, max|dF| 3.4e-14, max|dsigma| 6.4e-16; augmentation
+terms present in both per-term tables.
+
+**MPI.** The EC2 box has Open MPI 4.1.2 (`/usr/lib64/openmpi`), so
+`dft-cli --features mpi` was built (separate target dir) and the CLI
+si-distorted input (`symmetry.mode = "auto"`, forces and stress, 4 of 8 k,
+12 operations) was run with `mpirun -np 1` and `-np 2` under
+`BAANDI_REFSCF_K_POOLS` = off (distributed plane-wave layout), on (2 pools)
+and auto (chose 2 pools). Against `-np 1`:
+
+| kind | arm | \|dE\| Ha | max\|dF\| Ha/Bohr | max\|dsigma\| Ha/Bohr^3 |
+|---|---|---|---|---|
+| USPP | np2, pools off | 7.1e-15 | 3.1e-17 | 4.6e-18 |
+| USPP | np2, pools on / auto | 5.3e-15 | 2.7e-16 | 4.2e-18 |
+| PAW | np2, pools off | 6.4e-14 | 2.3e-14 | 3.0e-16 |
+| PAW | np2, pools on / auto | 5.0e-14 | 1.0e-14 | 5.3e-16 |
+
+Not bit-identical across rank counts (the documented rounding class of the
+pool and distributed layouts); every difference is below 1e-12 relative
+(largest relative energy difference 1.4e-15). The `-np 1` energies equal
+the threads-only CLI run to the printed 13 digits. Pools on and auto are
+bit-identical to each other, and a second independent run of all eight
+arms (same binary, same rank and pool counts) was bit-identical to the
+first. Not run: more than 2 ranks, MgO or C3 under
+MPI.
+
+**Identity.** With an empty symmetry list `symmetrized_occupancy` returns
+its input and the antisymmetric check is unchanged, so symmetry-off
+augmented results are bit-identical; NC states never reach the new code
+(no augmented species). Regression suites on the same tree: `paw_scf`,
+`uspp_scf`, `refscf_forces`, `uspp_paw_derivatives` (guard test), `forces`,
+`grid_symmetry`, `paw_cli`, `uspp_cli`, `uspp_paw_derivatives_cli`, all
+pass (release, EC2).
+
+### 11.4 Limits and open questions
+
+- Dual density grid, collinear spin, Fermi-Dirac and relaxation with
+  symmetry stay rejected; each needs its own gates.
+- The `USPP-S4` ticket lists tighter symmetry gates (forces <= 1e-8,
+  stress <= 1e-9) than section 8 item 2. Every case above also meets those
+  (largest force difference 9.2e-12, stress 1.2e-12), but the gate applied
+  is the one of section 8.
+- The becsum gate needs 1e-19 to 1e-20 Ry SCF thresholds on the MgO
+  fixtures (PAW C3 also up to 1000 iterations), close to the convergence
+  floor (see above). An absolute 1e-10 becsum gate for PAW is therefore
+  marginal; whether it should become relative to the largest entry (3.4 on
+  PAW C3) is an open question for the owner. The gate was not changed.
+- Fixture note: a first Si fixture with the atoms at 0 and 0.262 (1, 1, 1)
+  made the bond-centre inversion non-symmorphic (translation 131/500); the
+  symmetry-compatible FFT grid became about 500^3 and the run aborted on a
+  2 GB allocation (an earlier unbounded run reached about 40 GB RSS on
+  EC2). The fixtures are centred on the inversion centre. The grid choice
+  for such a translation is a usability limit of `compatible_fft_grid`, not
+  of this change.

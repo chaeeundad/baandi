@@ -33,8 +33,13 @@ fn force_admission_keeps_stress_relax_and_other_routes_gated() {
         Config::parse(&finite.replace("forces=true", "forces=false"))
             .expect("finite-temperature Hubbard energies remain available");
         let stress = input.replace("forces=true", "forces=true\nstress=true");
+        Config::parse(&stress).expect("serial NC fixed-occupation pure PW stress configuration");
+        let stress_pulay = input.replace(
+            "forces=true",
+            "forces=true\nstress=true\nstress_pulay_assessment=true",
+        );
         assert!(
-            Config::parse(&stress)
+            Config::parse(&stress_pulay)
                 .unwrap_err()
                 .to_string()
                 .contains("stress")

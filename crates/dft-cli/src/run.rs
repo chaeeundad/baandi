@@ -2367,20 +2367,30 @@ fn execute_mode_inner(
         if !electronic_route || mode.observe || mode.agent {
             return Err(error(1, crate::hubbard_out::ROUTE));
         }
-        if config.output.as_ref().is_some_and(|o| o.forces) && crate::parallel::size() > 1 {
+        let hubbard_forces = config.output.as_ref().is_some_and(|o| o.forces);
+        let hubbard_stress = config.output.as_ref().is_some_and(|o| o.stress);
+        if (hubbard_forces || hubbard_stress) && crate::parallel::size() > 1 {
             return Err(error(
                 1,
-                "hubbard forces: multi-rank delivery is unqualified; use one rank",
+                if hubbard_stress && !hubbard_forces {
+                    "hubbard stress: multi-rank delivery is unqualified; use one rank"
+                } else {
+                    "hubbard forces: multi-rank delivery is unqualified; use one rank"
+                },
             ));
         }
-        if config.output.as_ref().is_some_and(|o| o.forces)
+        if (hubbard_forces || hubbard_stress)
             && refs
                 .iter()
                 .any(|p| p.potential.class() != dft_upf::PseudopotentialClass::NormConserving)
         {
             return Err(error(
                 1,
-                "hubbard forces: requires norm-conserving datasets; USPP/PAW remain unqualified",
+                if hubbard_stress && !hubbard_forces {
+                    "hubbard stress: requires norm-conserving datasets; USPP/PAW remain unqualified"
+                } else {
+                    "hubbard forces: requires norm-conserving datasets; USPP/PAW remain unqualified"
+                },
             ));
         }
         opts.hubbard = Some(Box::new(

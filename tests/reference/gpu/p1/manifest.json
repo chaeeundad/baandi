@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "stage": "P1",
+  "description": "Frozen CPU baseline and strict-oracle manifests for BAANDI GPU P1 (FP64 NC PBE complex SCF on H200), recorded prior to GPU execution.",
+  "pinned_main_sha": "44e9f97717e54e0b7a0c99c6e4157e30cdfbf611",
+  "design_doc_sha256": "385fb80bfeebc08ad9d8d6acbab4613b82a6bbe3afd75658311cf074abdb1a6a",
+  "baseline_host": "NVIDIA H200 host CPU (single-threaded deterministic, pinned 44e9f977 release)",
+  "baseline_binary_sha256": "011c1c29f60a5e21b49073d1eaee1f758bd1e914e03a6ac705e0e790c696f8b3",
+  "external_pseudopotentials": {
+    "dataset": "PseudoDojo NC-SR v0.4 PBE standard (external, not committed to git)",
+    "Si": {
+      "filename": "Si.upf",
+      "sha256": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282",
+      "pseudo_type": "NC",
+      "functional": "PBE",
+      "core_correction": true,
+      "z_valence": 4.0,
+      "n_projectors": 6
+    },
+    "Mg": {
+      "filename": "Mg.upf",
+      "sha256": "15cdd9380687a47a1f4bc4ab5fe1f0c6d9c50891350fd8534c8f292b3ce0be14",
+      "pseudo_type": "NC",
+      "functional": "PBE",
+      "core_correction": false,
+      "z_valence": 10.0,
+      "n_projectors": 4
+    },
+    "O": {
+      "filename": "O.upf",
+      "sha256": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11",
+      "pseudo_type": "NC",
+      "functional": "PBE",
+      "core_correction": true,
+      "z_valence": 6.0,
+      "n_projectors": 5
+    }
+  },
+  "cases": {
+    "case1_si2_gamma_complex": {
+      "template_toml": "case1_si2_gamma_complex.toml",
+      "gate_mode": "strict",
+      "standard_threshold_ha": 1e-10,
+      "ecutwfc_ry": 40.0,
+      "fft_grid": [30, 30, 30],
+      "n_plane_waves": 1139,
+      "n_density_g": 9257,
+      "bands": 8,
+      "k_count": 1,
+      "k_weights": [1.0],
+      "volume_bohr3": 270.10716120683634,
+      "expected_electrons": 8.0,
+      "nlcc_core_electrons": 1.4482828670400307,
+      "species_sha256": {
+        "Si": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282"
+      },
+      "cpu_baseline": {
+        "driver": "reference",
+        "gamma_real_used": false,
+        "verified": true,
+        "iterations": 8,
+        "total_energy_ha": -7.83568015120039,
+        "density_sha256": "461f79304546d8ee25439ef1a3653ed607dff612998a71e72361a63c74c5530f",
+        "verification_coulomb_error_ha": 1.3259826332180307e-13
+      },
+      "strict_oracle": {
+        "driver": "strict_oracle",
+        "iterations": 14,
+        "total_energy_ha": -7.835680151203653,
+        "cpu_vs_oracle_delta_energy_ha": 3.26316751397826e-12
+      }
+    },
+    "case1b_si2_gamma_complex_std": {
+      "template_toml": "case1b_si2_gamma_complex_std.toml",
+      "gate_mode": "standard",
+      "standard_threshold_ha": 5e-9,
+      "ecutwfc_ry": 40.0,
+      "fft_grid": [30, 30, 30],
+      "n_plane_waves": 1139,
+      "n_density_g": 9257,
+      "bands": 8,
+      "k_count": 1,
+      "k_weights": [1.0],
+      "volume_bohr3": 270.10716120683634,
+      "expected_electrons": 8.0,
+      "nlcc_core_electrons": 1.4482828670400307,
+      "species_sha256": {
+        "Si": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282"
+      },
+      "cpu_baseline": {
+        "driver": "reference",
+        "gamma_real_used": false,
+        "verified": true,
+        "iterations": 7,
+        "total_energy_ha": -7.83568015116434,
+        "density_sha256": "1c1b00ccb0b042abb00df6b8d5f0e8e0f20fe513c919e71853fda487f937edc2",
+        "verification_coulomb_error_ha": 6.403512031221796e-13
+      },
+      "strict_oracle": {
+        "driver": "strict_oracle",
+        "iterations": 14,
+        "total_energy_ha": -7.835680151203653,
+        "cpu_vs_oracle_delta_energy_ha": 3.931344139118664e-11
+      }
+    },
+    "case2_si2_k222_shifted": {
+      "template_toml": "case2_si2_k222_shifted.toml",
+      "gate_mode": "strict",
+      "standard_threshold_ha": 1e-10,
+      "ecutwfc_ry": 40.0,
+      "fft_grid": [30, 30, 30],
+      "n_plane_waves": 1152,
+      "n_density_g": 9257,
+      "bands": 8,
+      "k_count": 4,
+      "k_weights": [0.25, 0.25, 0.25, 0.25],
+      "volume_bohr3": 270.10716120683634,
+      "expected_electrons": 8.0,
+      "nlcc_core_electrons": 1.4482828670400307,
+      "species_sha256": {
+        "Si": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282"
+      },
+      "cpu_baseline": {
+        "driver": "reference",
+        "gamma_real_used": false,
+        "verified": true,
+        "iterations": 7,
+        "total_energy_ha": -8.456091265542637,
+        "density_sha256": "b8fae7f283e1afac4be980dbfa5197addb20e3a50da92434e1548eeb117e0d96",
+        "verification_coulomb_error_ha": 9.128674215012298e-13
+      },
+      "strict_oracle": {
+        "driver": "strict_oracle",
+        "iterations": 11,
+        "total_energy_ha": -8.456091265574882,
+        "cpu_vs_oracle_delta_energy_ha": 3.2244429348793346e-11
+      }
+    },
+    "case3_mgo_k222_nlcc": {
+      "template_toml": "case3_mgo_k222_nlcc.toml",
+      "gate_mode": "strict",
+      "standard_threshold_ha": 1e-10,
+      "ecutwfc_ry": 90.0,
+      "fft_grid": [36, 36, 36],
+      "n_plane_waves": 1837,
+      "n_density_g": 14361,
+      "bands": 12,
+      "k_count": 8,
+      "k_weights": [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
+      "volume_bohr3": 125.8875835750732,
+      "expected_electrons": 16.0,
+      "nlcc_core_electrons": 0.5651302400692323,
+      "species_sha256": {
+        "Mg": "15cdd9380687a47a1f4bc4ab5fe1f0c6d9c50891350fd8534c8f292b3ce0be14",
+        "O": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+      },
+      "cpu_baseline": {
+        "driver": "reference",
+        "gamma_real_used": false,
+        "verified": true,
+        "iterations": 9,
+        "total_energy_ha": -76.01934364430059,
+        "density_sha256": "47de18b0ef7d93f57b2ca9baeaaec64db3abab142e1a10a46fd5c2a33762a3db",
+        "verification_coulomb_error_ha": 3.575721536733496e-11
+      },
+      "strict_oracle": {
+        "driver": "strict_oracle",
+        "iterations": 13,
+        "total_energy_ha": -76.01934364431301,
+        "cpu_vs_oracle_delta_energy_ha": 1.2420287021086551e-11
+      }
+    },
+    "case4_si8_disp_gamma_complex": {
+      "template_toml": "case4_si8_disp_gamma_complex.toml",
+      "gate_mode": "strict",
+      "standard_threshold_ha": 1e-10,
+      "ecutwfc_ry": 30.0,
+      "fft_grid": [36, 36, 36],
+      "n_plane_waves": 2969,
+      "n_density_g": 23871,
+      "bands": 20,
+      "k_count": 1,
+      "k_weights": [1.0],
+      "volume_bohr3": 1081.025676667682,
+      "expected_electrons": 32.0,
+      "nlcc_core_electrons": 5.7931314681601105,
+      "species_sha256": {
+        "Si": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282"
+      },
+      "cpu_baseline": {
+        "driver": "reference",
+        "gamma_real_used": false,
+        "verified": true,
+        "iterations": 14,
+        "total_energy_ha": -33.47305625573782,
+        "density_sha256": "6c245d41e84163323c16d100d7eb35ef462869fae70c4e20070a7ddb829884cc",
+        "verification_coulomb_error_ha": 1.764760311352486e-11,
+        "post_scf_cpu_forces_max_abs_ha_bohr": 0.005364496805124675,
+        "post_scf_cpu_stress_pressure_ha_bohr3": 0.00037088194215179233
+      },
+      "strict_oracle": {
+        "driver": "strict_oracle",
+        "iterations": 14,
+        "total_energy_ha": -33.47305625574057,
+        "cpu_vs_oracle_delta_energy_ha": 2.7498003873915877e-12
+      }
+    }
+  },
+  "synthetic_edge_fixtures": [
+    {
+      "id": "syn_no_core_no_proj",
+      "description": "No-core (core_correction=F), zero-projector (p=0) synthetic NC PBE cell testing p=0 safe GPU apply_block and no-NLCC PBE spectral path.",
+      "lattice_bohr": [[7.0, 0.0, 0.0], [0.0, 7.0, 0.0], [0.0, 0.0, 7.0]],
+      "fft_grid": [14, 14, 14],
+      "ecutwfc_ry": 8.0,
+      "nbands": 5,
+      "cpu_baseline_total_energy_ha": -1.1056211244682617
+    },
+    {
+      "id": "syn_multi_proj_noncubic",
+      "description": "Multi-projector (l=0,0,1 with off-diagonal D_ij block coupling) in a skewed noncubic triclinic cell.",
+      "lattice_bohr": [[7.2, 0.4, 0.0], [0.3, 6.8, 0.2], [0.0, 0.5, 7.5]],
+      "fft_grid": [15, 15, 16],
+      "ecutwfc_ry": 8.0,
+      "nbands": 6,
+      "cpu_baseline_total_energy_ha": -0.8787804517861136
+    },
+    {
+      "id": "syn_rect_odd_even_grid",
+      "description": "Elongated rectangular cell with mixed odd/even FFT dimensions [15, 16, 18] exercising Nyquist zeroing on even axes and non-cubic plane layouts.",
+      "lattice_bohr": [[6.0, 0.0, 0.0], [0.0, 7.5, 0.0], [0.0, 0.0, 9.0]],
+      "fft_grid": [15, 16, 18],
+      "ecutwfc_ry": 8.0,
+      "nbands": 6,
+      "cpu_baseline_total_energy_ha": -0.849561138262745
+    },
+    {
+      "id": "syn_tile_boundary",
+      "description": "Odd band count (nbands=9) crossing typical GPU transform tile boundaries (t=4, t=8) with tail tile handling and exact 2-fold/3-fold degenerate spectrum.",
+      "lattice_bohr": [[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]],
+      "fft_grid": [18, 18, 18],
+      "ecutwfc_ry": 10.0,
+      "nbands": 9,
+      "cpu_baseline_total_energy_ha": -0.8365335701676032
+    }
+  ]
+}

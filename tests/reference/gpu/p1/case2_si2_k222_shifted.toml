@@ -1,0 +1,32 @@
+# P1 Case 2: Si2 diamond shifted 2x2x2 k-mesh (complex Bloch multi-k)
+# Replace /absolute/path/to/pseudo with $PSEUDO_DIR before running.
+[structure]
+name = "Si2 diamond k222 shifted (P1 Case 2)"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si  0.0   0.0   0.0
+Si  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [2, 2, 2]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[scf]
+gamma_real = "off"
+threads = 1
+seed = 2026
+verify = "fixed_point"
+standard_threshold_ha = 1e-10
+
+[symmetry]
+mode = "off"

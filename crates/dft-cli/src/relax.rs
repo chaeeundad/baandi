@@ -1101,6 +1101,12 @@ pub(crate) fn execute_with_external_forces(
     let bytes = fs::read(input)?;
     let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| error(1, e))?, input)
         .map_err(|e| error(1, e))?;
+    if config.hubbard.is_some() {
+        return Err(error(
+            1,
+            "relax: relaxation with [hubbard] is unsupported (forces/stress are DFTU-2)",
+        ));
+    }
     crate::config::preflight::embedding_check(&config).map_err(|e| error(1, e))?;
     crate::config::preflight::mixed_basis_check(&config).map_err(|e| error(1, e))?;
     if config.compat.reference() {

@@ -90,15 +90,27 @@ QM/MM workflow; it is not native `md`.
   and [symmetry scope](../roadmap/uspp-paw-symmetry-spec.md).
 - **PW+AO (opt-in `[mixed_basis]`):** nonmagnetic NC SCF and supported
   non-Hubbard bands/DOS/NSCF, symmetry, checkpoint v2 and frozen-Miller stress/cell relaxation are
-  separate qualified slices. The Γ-only NC **constrained collinear SCF**
-  slice (#199) permits fixed spin occupations or Fermi–Dirac at fixed
-  `total_moment`; do not add free moment, non-Γ, symmetry auto, MPI,
-  derivatives, DFT+U or post-SCF jobs to that spin slice.
-- **Dudarev DFT+U:** the PW+AO NC nonmagnetic Fermi–Dirac SCF slice (#174)
-  is public; the pure-PW reference spin/FD path has its own restrictions.
-  Neither opens active-U PW+AO derivatives, relaxation, bands/DOS/NSCF or
-  checkpoint/restart on this main snapshot. Obtain U from declared evidence;
-  cRPA output is not automatically injected into the Hubbard solver.
+  separate qualified slices. For collinear NC spin (`lda-pw`/`pbe`,
+  `xc.pw92_prefactor = "modified"`, `symmetry.mode = "off"`,
+  `scf.verify = "fixed_point"`), PW+AO supports fixed spin, Fermi–Dirac
+  fixed-`total_moment`, and free-moment (`Constraint::Total`) SCF (both `U = 0`
+  and Dudarev `+U`, multi-k, with `starting_magnetization`); do not add
+  symmetry auto, MPI, forces/stress/relax/MD/phonon, `lda-pz`, `original`
+  PW92 prefactor, Thomas-Fermi preconditioning, shared `[workflow]` stages, or
+  checkpoint/restart to that spin slice.
+- **Dudarev DFT+U:** qualified NC SCF and frozen-$V_U$ `bands`/`dos`/`nscf`
+  slices cover (a) nonmagnetic fixed-insulator PW+AO & pure-PW `+U`
+  (emitting `hubbard_pdos.csv` and provenance v2), and (b) collinear 2-spin NC
+  PW+AO & pure-PW `+U` (`FixedSpin`, `SpinFermiDirac` fixed-`total_moment`,
+  and free-moment `Constraint::Total`, `lda-pw`/`pbe`, `modified` PW92
+  prefactor, `symmetry.mode = "off"`, `scf.verify = "fixed_point"`, emitting
+  spin-resolved `bands.json`/`dos.json`/`nscf.json` with v3 per-spin provenance
+  hashes, `time_reversal = false` on spin-split DOS, `DOSCAR` ISPIN=2, and
+  capacity-1.0 `hubbard_pdos_up.csv` / `hubbard_pdos_dn.csv`). Active-U
+  derivatives (forces/stress/relax/MD/phonon), shared `[workflow]` stages,
+  response/RPA/subspace/cRPA, USPP/PAW, noncollinear/SOC, and collinear `+U`
+  checkpoint/restart remain fail-closed. Obtain U from declared evidence; cRPA
+  output is not automatically injected into the Hubbard solver.
 
 ## MCP interfaces
 

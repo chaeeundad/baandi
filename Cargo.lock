@@ -666,6 +666,7 @@ dependencies = [
  "dft-solvers",
  "dft-units",
  "dft-upf",
+ "sha2",
 ]
 
 [[package]]

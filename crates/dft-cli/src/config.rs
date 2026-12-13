@@ -2889,20 +2889,21 @@ impl Config {
             return Ok(());
         };
         h.validate(&labels).map_err(ConfigError::Invalid)?;
-        let fd = self.finite_temperature()?.is_some();
-        if !(self.collinear() || fd) {
-            return invalid(crate::hubbard_out::ROUTE.into());
-        }
         if self.compat.reference() {
             return invalid(
                 "hubbard: compat.mode = \"reference\" is unsupported with [hubbard]".into(),
             );
         }
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
+            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
+            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
+        }
         for (present, key) in [
             (self.relax.is_some(), "relax"),
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
+            (self.phonon.is_some(), "phonon"),
+            (self.md.is_some(), "md"),
+            (self.ces.is_some(), "ces"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
@@ -2910,14 +2911,120 @@ impl Config {
         ] {
             if present {
                 return invalid(format!(
-                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U NSCF, no forces)"
+                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U response/subspace, no forces)"
                 ));
             }
         }
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
-            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
-            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
-            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
+        let task = self
+            .task
+            .as_ref()
+            .map_or(crate::task::TaskType::Scf, |t| t.kind);
+        match task {
+            crate::task::TaskType::Scf
+            | crate::task::TaskType::Bands
+            | crate::task::TaskType::Dos
+            | crate::task::TaskType::Nscf => {}
+            other => {
+                return invalid(format!(
+                    "task.type: task.type = \"{}\" is unsupported with [hubbard] (only scf, bands, dos, nscf are supported)",
+                    other.name()
+                ));
+            }
+        }
+        let postscf_table = if self.bands.is_some() {
+            Some("bands")
+        } else if self.dos.is_some() {
+            Some("dos")
+        } else if self.nscf.is_some() {
+            Some("nscf")
+        } else {
+            None
+        };
+        let postscf_task = matches!(
+            task,
+            crate::task::TaskType::Bands | crate::task::TaskType::Dos | crate::task::TaskType::Nscf
+        );
+        let stage2_postscf = postscf_table.is_some() || postscf_task;
+        let fd = self.finite_temperature()?.is_some();
+        if stage2_postscf {
+            let key = postscf_table.unwrap_or_else(|| task.name());
+            if self.collinear() {
+                if self.xc.functional.engine() == dft_engine::Functional::LdaPz {
+                    return invalid(format!(
+                        "{key}: collinear frozen-V_U [{key}] with [hubbard] supports lda-pw and pbe only"
+                    ));
+                }
+                if self.xc.prefactor()? != dft_engine::Pw92Prefactor::Modified {
+                    return invalid(format!(
+                        "{key}: collinear frozen-V_U [{key}] with [hubbard] requires xc.pw92_prefactor = \"modified\""
+                    ));
+                }
+                if self
+                    .scf
+                    .as_ref()
+                    .and_then(|s| s.reference_preconditioning.as_deref())
+                    == Some("tf")
+                {
+                    return invalid(format!(
+                        "{key}: collinear frozen-V_U [{key}] with [hubbard] does not support Thomas-Fermi preconditioning"
+                    ));
+                }
+            } else if fd {
+                return invalid(format!(
+                    "{key}: [{key}] with [hubbard] supports fixed-occupation insulators only (unpolarized Fermi-Dirac post-SCF is unsupported)"
+                ));
+            }
+            if self.symmetry.mode != SymmetryMode::Off {
+                return invalid(
+                    "symmetry.mode: frozen-V_U bands/dos/nscf with [hubbard] requires symmetry.mode = \"off\""
+                        .into(),
+                );
+            }
+            if self.scf.as_ref().map(Scf::verify).transpose()?.flatten() == Some(false) {
+                return invalid(
+                    "scf.verify: frozen-V_U bands/dos/nscf with [hubbard] requires Verification::FixedPoint (scf.verify = \"off\" is rejected)"
+                        .into(),
+                );
+            }
+            if crate::driver_select::requested(self).driver
+                == crate::driver_select::Driver::StrictOracle
+            {
+                return invalid(
+                    "hubbard: frozen-V_U bands/dos/nscf is unsupported with BAANDI_REFERENCE_STRICT / strict_oracle"
+                        .into(),
+                );
+            }
+            if self.solvation.is_some()
+                || self.embedding.is_some()
+                || self.ces.is_some()
+                || self
+                    .fixed_chemical_potential_ha()
+                    .map_err(ConfigError::Invalid)?
+                    .is_some()
+            {
+                return invalid(
+                    "hubbard: frozen-V_U bands/dos/nscf cannot be combined with [solvation], [embedding], [ces], or fixed chemical potential"
+                        .into(),
+                );
+            }
+            if self.pseudo.local_mesh()? != dft_engine::LocalMesh::Baandi
+                || self.pseudo.radial_even_rule()? != dft_engine::RadialEvenRule::Simpson3_8
+            {
+                return invalid(
+                    "pseudo: frozen-V_U bands/dos/nscf with [hubbard] requires pseudo.local_mesh = \"baandi\" and pseudo.radial_even_rule = \"simpson_3_8\""
+                        .into(),
+                );
+            }
+            if self.mixed_basis.is_some()
+                && self.nscf.as_ref().and_then(|n| n.band_solver.as_deref()) == Some("chebyshev")
+            {
+                return invalid(
+                    "nscf.band_solver: \"chebyshev\" is unsupported with [mixed_basis] and [hubbard] (use \"davidson\" or \"dense\")"
+                        .into(),
+                );
+            }
+        } else if !(self.collinear() || fd) {
+            return invalid(crate::hubbard_out::ROUTE.into());
         }
         Ok(())
     }

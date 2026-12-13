@@ -1977,11 +1977,28 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
 - Every `U_eff = 0`: no operator, no mixer block, no energy change
   (bit-identical to the run without `[hubbard]`); the occupation matrices are
   still reported.
-- The earlier pure-PW-only slice rejected `[hubbard]` with `[mixed_basis]`.
-  The later #174 slice supports nonmagnetic NC Fermi–Dirac PW+AO SCF with
-  Dudarev U. This does not open Hubbard checkpoints, derivatives or
-  bands/DOS/NSCF. See [agent capability scope](reference/agent-capabilities.md#electronic-scf)
-  before composing it with other options.
+- Qualified frozen-$V_U$ post-SCF (`baandi bands`, `baandi dos`, `baandi nscf`)
+  with `[hubbard]` is supported for (a) nonmagnetic NC fixed-occupation
+  insulators (`symmetry.mode = "off"`, `scf.verify = "fixed_point"`, emitting
+  v2 provenance and `hubbard_pdos.csv`), and (b) collinear 2-spin NC PW+AO and
+  pure-PW states (`FixedSpin`, `SpinFermiDirac` fixed-`total_moment`, and
+  free-moment `Constraint::Total`; `xc.functional = "lda-pw" | "pbe"`,
+  `xc.pw92_prefactor = "modified"`, `symmetry.mode = "off"`,
+  `scf.verify = "fixed_point"`, plain preconditioning). Collinear frozen-$V_U$
+  post-SCF rebuilds `atomic` or full-AO Löwdin `ortho-atomic` projectors fresh
+  at every NSCF `k'`, threads both spin channels (`0 = up`, `1 = down`) with
+  per-spin `V_U^sigma` and `SpinXc`, emits v3 per-spin provenance hashes
+  (`density_up_sha256`, `density_dn_sha256`, `n_in_spin_sha256`,
+  `n_out_spin_sha256`, `v_frozen_spin_sha256`, `provenance_sha256`), disables
+  time-reversal folding on spin-split DOS (`time_reversal = false`), and writes
+  capacity-1.0 `hubbard_pdos_up.csv` and `hubbard_pdos_dn.csv` alongside
+  `DOSCAR` (`ISPIN=2`). Non-Hubbard collinear `[mixed_basis]` post-SCF,
+  unpolarized Fermi-Dirac `+U` post-SCF, shared `[workflow]` stages with
+  `[hubbard]` or `[mixed_basis]`, active-`U` forces/stress/relax/MD/phonon,
+  response/RPA/subspace/cRPA, USPP/PAW, noncollinear/SOC, `chebyshev` with
+  `[mixed_basis]`, and collinear `+U` checkpoint/restart remain fail-closed.
+  See [agent capability scope](reference/agent-capabilities.md#electronic-scf)
+  before composing options.
 - `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
   dataset): channel start densities `max((rho +- m)/2, 0)` with
   `m = sum_I mu_I rho_atom,I`, each scaled to `(N +- M)/2` (`M` the sector or

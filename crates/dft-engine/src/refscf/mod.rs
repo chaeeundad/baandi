@@ -16,6 +16,7 @@ pub mod driver;
 pub mod dual_grid;
 pub mod electronic;
 mod electronic_map;
+pub mod frozen_hubbard;
 pub mod hubbard;
 pub mod k_driver;
 pub(crate) mod k_kept;

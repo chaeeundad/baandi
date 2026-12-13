@@ -173,7 +173,7 @@ pub struct Stepper<'a, T> {
     policy_changed: bool,
 }
 impl<'a, T> Stepper<'a, T> {
-    pub(super) fn new<F: Future<Output = Result<T, ScfError>> + 'a>(
+    pub(crate) fn new<F: Future<Output = Result<T, ScfError>> + 'a>(
         build: impl FnOnce(Rc<Boundary>) -> F,
     ) -> Self {
         let boundary = Rc::new(Boundary::default());

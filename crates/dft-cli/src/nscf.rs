@@ -3,7 +3,9 @@
 //! solver. Outputs (Hartree record, eV views): `nscf.json`,
 //! `nscf_eigenvalues.csv`, VASP-layout `EIGENVAL` (absolute eV, not VBM
 //! referenced). Optional per-k `nscf_bands_v1` checkpoint units with resume.
-use crate::bands::{Context, err, ev};
+use crate::bands::{
+    Context, HubbardScfRecord, err, ev, hubbard_metadata_json, hubbard_spin_metadata_json,
+};
 use dft_cli::{nscf_store::NscfStore, run::RunError, run::sha256};
 use dft_engine::{
     parallel::SharedComm,
@@ -92,6 +94,12 @@ pub fn execute(
             "nscf.buffer_bands/filter_degree/max_iterations apply only to band_solver = \"chebyshev\"",
         ));
     }
+    if ctx.options.mixed_basis.is_some() && solver == BandSolver::Chebyshev {
+        return Err(err(
+            1,
+            "nscf: band_solver = \"chebyshev\" is not supported with [mixed_basis] (use \"davidson\" or \"dense\")",
+        ));
+    }
     let points = match section.k_mesh {
         Some(n) => gamma_mesh(n)?,
         None => ctx.config.basis.resolve_kpoints().map_err(|e| err(1, e))?,
@@ -121,7 +129,23 @@ pub fn execute(
         potentials: &potentials,
         options: &ctx.options,
     };
+    enum HubbardNscfDiag {
+        Unpolarized {
+            min_ov: Vec<f64>,
+            ortho_def: f64,
+            prov_sha: String,
+            v_sha: String,
+        },
+        CollinearSpin {
+            min_ov: Vec<f64>,
+            ortho_def: f64,
+            prov_sha: String,
+            v_sha: String,
+            v_spin_sha: [String; 2],
+        },
+    }
     let mut store = None;
+    let mut hubbard_nscf_diag: Option<HubbardNscfDiag> = None;
     let result = if let Some(dir) = checkpoint_dir {
         let points_bits: Vec<u8> = points
             .iter()
@@ -143,6 +167,10 @@ pub fn execute(
                     .join(",")
             })
             .unwrap_or_default();
+        let hubbard_key = match &scf.hubbard {
+            Some(h) => h.nscf_store_hubbard_key(),
+            None => "none".to_owned(),
+        };
         let fingerprint: BTreeMap<String, String> = [
             ("input_sha256", ctx.input_hash.clone()),
             ("upf_sha256", pp),
@@ -169,29 +197,172 @@ pub fn execute(
                 .to_owned(),
             ),
             ("code_version", env!("CARGO_PKG_VERSION").to_owned()),
+            ("functional", ctx.options.functional.name().to_owned()),
+            (
+                "pw92_prefactor",
+                ctx.options.pw92_prefactor.name().to_owned(),
+            ),
             (
                 "mixed_basis",
-                ctx.options.mixed_basis.as_ref().map_or_else(
-                    || "none".to_owned(),
-                    |mb| {
-                        format!(
-                            "aug:{}:enr:{}:thr:{}:sp:{:?}",
-                            mb.ecut_aug_ha.to_bits(),
-                            mb.enrichment.label(),
-                            mb.overlap_threshold.to_bits(),
-                            mb.species_filter
-                        )
-                    },
-                ),
+                refscf::frozen_hubbard::mixed_basis_descriptor(ctx.options.mixed_basis.as_deref()),
             ),
+            ("hubbard", hubbard_key),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
         let mut s = NscfStore::new(dir, fingerprint).map_err(|e| err(5, e))?;
-        let r = refscf::nscf::nscf_bands(input_state, &scf.density, &points, band_options, &mut s);
+        let r = if ctx.options.hubbard.is_some() {
+            let hub_scf = scf.hubbard.as_ref().ok_or_else(|| {
+                err(
+                    4,
+                    "hubbard: missing certified FrozenHubbard SCF handoff; refusing NSCF",
+                )
+            })?;
+            match hub_scf {
+                HubbardScfRecord::Unpolarized(meta) => {
+                    let fh = match SharedComm::active() {
+                        Some(comm) => refscf::frozen_hubbard::nscf_bands_frozen_hubbard_staged(
+                            input_state,
+                            &scf.density,
+                            &points,
+                            band_options,
+                            &meta.frozen,
+                            &comm,
+                            &mut s,
+                        ),
+                        None => refscf::frozen_hubbard::nscf_bands_frozen_hubbard_staged(
+                            input_state,
+                            &scf.density,
+                            &points,
+                            band_options,
+                            &meta.frozen,
+                            &refscf::metric::Serial,
+                            &mut s,
+                        ),
+                    };
+                    fh.map(|res| {
+                        hubbard_nscf_diag = Some(HubbardNscfDiag::Unpolarized {
+                            min_ov: res.min_overlap_eigenvalue,
+                            ortho_def: res.orthonormality_defect,
+                            prov_sha: res.provenance_sha256,
+                            v_sha: res.v_frozen_sha256,
+                        });
+                        res.nscf
+                    })
+                }
+                HubbardScfRecord::CollinearSpin(meta) => {
+                    let fh = match SharedComm::active() {
+                        Some(comm) => {
+                            refscf::frozen_hubbard::nscf_spin_bands_frozen_hubbard_staged(
+                                input_state,
+                                &scf.density,
+                                &points,
+                                band_options,
+                                &meta.frozen,
+                                &comm,
+                                &mut s,
+                            )
+                        }
+                        None => refscf::frozen_hubbard::nscf_spin_bands_frozen_hubbard_staged(
+                            input_state,
+                            &scf.density,
+                            &points,
+                            band_options,
+                            &meta.frozen,
+                            &refscf::metric::Serial,
+                            &mut s,
+                        ),
+                    };
+                    fh.map(|res| {
+                        hubbard_nscf_diag = Some(HubbardNscfDiag::CollinearSpin {
+                            min_ov: res.min_overlap_eigenvalue,
+                            ortho_def: res.orthonormality_defect,
+                            prov_sha: res.provenance_sha256,
+                            v_sha: res.v_frozen_sha256,
+                            v_spin_sha: res.v_frozen_spin_sha256,
+                        });
+                        res.nscf
+                    })
+                }
+            }
+        } else {
+            refscf::nscf::nscf_bands(input_state, &scf.density, &points, band_options, &mut s)
+        };
         store = Some(s);
         r
+    } else if ctx.options.hubbard.is_some() {
+        let hub_scf = scf.hubbard.as_ref().ok_or_else(|| {
+            err(
+                4,
+                "hubbard: missing certified FrozenHubbard SCF handoff; refusing NSCF",
+            )
+        })?;
+        match hub_scf {
+            HubbardScfRecord::Unpolarized(meta) => {
+                let fh = match SharedComm::active() {
+                    Some(comm) => refscf::frozen_hubbard::nscf_bands_frozen_hubbard_staged(
+                        input_state,
+                        &scf.density,
+                        &points,
+                        band_options,
+                        &meta.frozen,
+                        &comm,
+                        &mut NoStore,
+                    ),
+                    None => refscf::frozen_hubbard::nscf_bands_frozen_hubbard_staged(
+                        input_state,
+                        &scf.density,
+                        &points,
+                        band_options,
+                        &meta.frozen,
+                        &refscf::metric::Serial,
+                        &mut NoStore,
+                    ),
+                };
+                fh.map(|res| {
+                    hubbard_nscf_diag = Some(HubbardNscfDiag::Unpolarized {
+                        min_ov: res.min_overlap_eigenvalue,
+                        ortho_def: res.orthonormality_defect,
+                        prov_sha: res.provenance_sha256,
+                        v_sha: res.v_frozen_sha256,
+                    });
+                    res.nscf
+                })
+            }
+            HubbardScfRecord::CollinearSpin(meta) => {
+                let fh = match SharedComm::active() {
+                    Some(comm) => refscf::frozen_hubbard::nscf_spin_bands_frozen_hubbard_staged(
+                        input_state,
+                        &scf.density,
+                        &points,
+                        band_options,
+                        &meta.frozen,
+                        &comm,
+                        &mut NoStore,
+                    ),
+                    None => refscf::frozen_hubbard::nscf_spin_bands_frozen_hubbard_staged(
+                        input_state,
+                        &scf.density,
+                        &points,
+                        band_options,
+                        &meta.frozen,
+                        &refscf::metric::Serial,
+                        &mut NoStore,
+                    ),
+                };
+                fh.map(|res| {
+                    hubbard_nscf_diag = Some(HubbardNscfDiag::CollinearSpin {
+                        min_ov: res.min_overlap_eigenvalue,
+                        ortho_def: res.orthonormality_defect,
+                        prov_sha: res.provenance_sha256,
+                        v_sha: res.v_frozen_sha256,
+                        v_spin_sha: res.v_frozen_spin_sha256,
+                    });
+                    res.nscf
+                })
+            }
+        }
     } else {
         refscf::nscf::nscf_bands(
             input_state,
@@ -310,6 +481,7 @@ pub fn execute(
         "scf_iterations": scf.iterations,
         "scf_path": scf.path,
         "functional": ctx.options.functional.name(),
+        "pw92_prefactor": ctx.options.pw92_prefactor.name(),
         "cutoff_hartree": ctx.options.cutoff_hartree,
         "threads": ctx.options.threads,
         "ranks": ranks,
@@ -344,7 +516,69 @@ pub fn execute(
             "ecut_aug_ha": mb.ecut_aug_ha,
             "enrichment": mb.enrichment.label(),
             "overlap_threshold": mb.overlap_threshold,
+            "descriptor": refscf::frozen_hubbard::mixed_basis_descriptor(Some(mb)),
         });
+    }
+    if ctx.options.hubbard.is_some() {
+        match (&scf.hubbard, &hubbard_nscf_diag) {
+            (
+                Some(HubbardScfRecord::Unpolarized(hub_scf)),
+                Some(HubbardNscfDiag::Unpolarized {
+                    min_ov,
+                    ortho_def,
+                    prov_sha,
+                    v_sha,
+                }),
+            ) => {
+                meta["hubbard"] = hubbard_metadata_json(
+                    hub_scf,
+                    &scf.density,
+                    min_ov,
+                    *ortho_def,
+                    prov_sha,
+                    v_sha,
+                )?;
+            }
+            (
+                Some(HubbardScfRecord::CollinearSpin(hub_scf)),
+                Some(HubbardNscfDiag::CollinearSpin {
+                    min_ov,
+                    ortho_def,
+                    prov_sha,
+                    v_sha,
+                    v_spin_sha,
+                }),
+            ) => {
+                meta["schema_version"] = json!(2);
+                let f = &hub_scf.frozen;
+                meta["spin"] = json!({
+                    "mode": "collinear",
+                    "channel_order": ["up", "down"],
+                    "constraint": f.constraint().label(),
+                    "electrons": f.electrons(),
+                    "channel_electrons": f.channel_electrons(),
+                    "total_moment_mu_b": f.total_moment_mu_b(),
+                    "temperature_ha": f.constraint().theta_ha(),
+                    "chemical_potentials_ha": f.chemical_potentials_ha(),
+                    "occupied_bands": scf.occupied,
+                });
+                meta["hubbard"] = hubbard_spin_metadata_json(
+                    hub_scf,
+                    &scf.density,
+                    min_ov,
+                    *ortho_def,
+                    prov_sha,
+                    v_sha,
+                    v_spin_sha,
+                )?;
+            }
+            _ => {
+                return Err(err(
+                    4,
+                    "hubbard: missing frozen-V_U provenance record; refusing to emit NSCF outputs",
+                ));
+            }
+        }
     }
     ctx.write("nscf_eigenvalues.csv", &csv)?;
     ctx.write("EIGENVAL", &eigenval)?;

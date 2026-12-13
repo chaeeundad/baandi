@@ -18,7 +18,7 @@ All aggregate numbers are mirrored in machine-readable form in [aggregate_summar
 - **Broadening**: `eta = 0.005 Ha = 0.010 Ry` across all DOS comparisons.
 - **Zero fitted energy shift**: `energy_shift_ha = 0.0` (no post-hoc alignment or shift fitting).
 - **Units & DOS normalization**: Hartree atomic units internally (`1 Ha = 27.211386245988 eV`, `1 Ry = 13.605693122994 eV`, CODATA 2018); nonmagnetic spin-summed DOS in `states / (Ha * atom)`.
-- **Normalized `L1` metric**: exact trapezoidal `L1 = ∫ |D_A - D_B| dE / (0.5 * (∫ |D_A| dE + ∫ |D_B| dE))` on the exact common overlap window.
+- **Normalized `L1` metric (sampled-knot trapezoidal)**: pointwise `|D_A - D_B|` integrated with the trapezoidal rule over sampled energy knots on the common overlap window (`sampled_knot_trapezoidal`, no interior crossing subdivision). Historical three-way pure-`Ag`, alloy, and `ChargeCorr` A/B tables use dense uniform sampled grids (`801`/`1601` knots) normalized by reference area `trapz(|D_A|)`; the negative-control cross-code audit (`2001` knots) and `scripts/compare_kkr_threeway_dos.py` (union of sample knots) use symmetric average-area normalization `0.5 * (trapz(|D_A|) + trapz(|D_B|))`. Historical aggregate values are preserved verbatim without alteration.
 - **JuKKR DOS separation**: raw finite-`eta` `complex.dos` is strictly separated from interpolated real-axis `dos.atom*` files (never mixed).
 - **Raw total energy policy**: raw total energies are labeled `NOT_DIRECTLY_COMPARABLE_ACROSS_FORMULATIONS` (core/kinetic/ASA double-counting, XC variant, and energy-zero conventions differ across codes).
 

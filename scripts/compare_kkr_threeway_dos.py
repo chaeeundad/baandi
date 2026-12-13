@@ -9,8 +9,11 @@ Enforces strict physical & provenance gates fail-closed:
     or fixed absolute energy zero (`matched_h_fixed_zero`).
   - Strict Lorentzian broadening `eta_ha` match (default 0.005 Ha, tol 1e-9 Ha).
   - Strict prohibition of fitted or nonzero energy shifts (`energy_shift_ha == 0.0`).
-  - Exact trapezoidal normalized L1 = int |D_A - D_B| dE / (0.5 * (int |D_A| dE + int |D_B| dE)),
-    plus L2, Linf, integrated state counts, and per-component DOS metrics.
+  - Sampled-knot trapezoidal normalized L1 = trapz(|D_A - D_B|) / (0.5 * (trapz(|D_A|) + trapz(|D_B|))),
+    plus sampled-knot trapezoidal L2, Linf, integrated state counts, and per-component DOS metrics
+    evaluated pointwise at the union of sample knots (convention `sampled_knot_trapezoidal`).
+    An explicit `compute_piecewise_linear_exact_metrics` helper (`exact_piecewise_linear`) is
+    also provided separately for crossing-aware analytical piecewise-linear integration.
   - Separate semicore windows (e.g., `cr_3p`) explicitly decoupled from valence.
   - Fail-closed rejection of unconverged SCF, disabled `cpa_dual_start_check` on CPA
     alloys, non-finite values, empty/too-narrow overlap, or missing component curves.
@@ -29,6 +32,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 SCHEMA_VERSION = "kkr_threeway_dos_comparison_v1"
+INTEGRATION_CONVENTION_SAMPLED = "sampled_knot_trapezoidal"
+INTEGRATION_CONVENTION_EXACT_PWL = "exact_piecewise_linear"
 VALID_MODES = ("matched_h_fixed_zero", "independent_scf_own_ef")
 DEFAULT_ETA_HA = 0.005
 DEFAULT_ETA_TOL_HA = 1e-9
@@ -533,7 +538,14 @@ def compute_curve_metrics(
     lo: float,
     hi: float,
 ) -> Dict[str, Any]:
-    """Compute exact trapezoidal normalized L1, L2, Linf, and integrated state counts on [lo, hi]."""
+    """Compute sampled-knot trapezoidal L1, L2, Linf, and integrated states on [lo, hi].
+
+    Evaluates |D_A - D_B| and (D_A - D_B)^2 pointwise on the merged union of sample
+    knots (without inserting interior crossing roots) and applies the trapezoidal rule,
+    matching the historical sampled-knot quadrature convention (`sampled_knot_trapezoidal`).
+    For analytical piecewise-linear integration across interior crossings, call
+    `compute_piecewise_linear_exact_metrics` explicitly.
+    """
     xs = _merged_breakpoints(e_a, e_b, lo, hi)
     if len(xs) < 2:
         raise ComparatorError("DEGENERATE_WINDOW", f"Window [{lo}, {hi}] has fewer than 2 grid points")
@@ -561,6 +573,93 @@ def compute_curve_metrics(
     linf_rel = max_abs / ref_peak if ref_peak > 0.0 else 0.0
 
     return {
+        "integration_convention": INTEGRATION_CONVENTION_SAMPLED,
+        "window_ha": [lo, hi],
+        "n_grid_points": len(xs),
+        "l1_rel": l1_rel,
+        "l1_pct": 100.0 * l1_rel,
+        "l2_rel": l2_rel,
+        "l2_pct": 100.0 * l2_rel,
+        "linf_rel": linf_rel,
+        "linf_pct": 100.0 * linf_rel,
+        "max_abs_diff_per_ha": max_abs,
+        "integrated_states_a": int_a,
+        "integrated_states_b": int_b,
+        "integrated_states_diff": int_a - int_b,
+    }
+
+
+def _integrate_linear_abs_segment(dx: float, u0: float, u1: float) -> float:
+    """Exact integral of |u(t)| for linear u(t) from u0 to u1 over length dx."""
+    if u0 * u1 >= 0.0:
+        return 0.5 * dx * (abs(u0) + abs(u1))
+    # Interior zero crossing at fraction f = |u0| / (|u0| + |u1|)
+    a0 = abs(u0)
+    a1 = abs(u1)
+    return 0.5 * dx * (a0 * a0 + a1 * a1) / (a0 + a1)
+
+
+def _integrate_linear_sq_segment(dx: float, u0: float, u1: float) -> float:
+    """Exact integral of u(t)^2 for linear u(t) from u0 to u1 over length dx."""
+    return dx * (u0 * u0 + u0 * u1 + u1 * u1) / 3.0
+
+
+def compute_piecewise_linear_exact_metrics(
+    e_a: Sequence[float],
+    d_a: Sequence[float],
+    e_b: Sequence[float],
+    d_b: Sequence[float],
+    lo: float,
+    hi: float,
+) -> Dict[str, Any]:
+    """Analytical piecewise-linear L1, L2, Linf, and integrated states on [lo, hi].
+
+    Splits interior zero crossings of (D_A - D_B), D_A, and D_B analytically and
+    integrates piecewise-linear |u(E)| and u(E)^2 exactly on each merged segment
+    (`exact_piecewise_linear`). Kept separate from the default `sampled_knot_trapezoidal`
+    estimator so historical sampled-knot estimates remain preserved verbatim.
+    """
+    xs = _merged_breakpoints(e_a, e_b, lo, hi)
+    if len(xs) < 2:
+        raise ComparatorError("DEGENERATE_WINDOW", f"Window [{lo}, {hi}] has fewer than 2 grid points")
+    fa = [_interp_linear(e_a, d_a, x) for x in xs]
+    fb = [_interp_linear(e_b, d_b, x) for x in xs]
+
+    int_a = _trapz(xs, fa)
+    int_b = _trapz(xs, fb)
+    int_diff_abs = 0.0
+    norm_a1 = 0.0
+    norm_b1 = 0.0
+    int_diff_sq = 0.0
+    norm_a2_sq = 0.0
+    norm_b2_sq = 0.0
+    for i in range(len(xs) - 1):
+        dx = xs[i + 1] - xs[i]
+        a0, a1 = fa[i], fa[i + 1]
+        b0, b1 = fb[i], fb[i + 1]
+        int_diff_abs += _integrate_linear_abs_segment(dx, a0 - b0, a1 - b1)
+        norm_a1 += _integrate_linear_abs_segment(dx, a0, a1)
+        norm_b1 += _integrate_linear_abs_segment(dx, b0, b1)
+        int_diff_sq += _integrate_linear_sq_segment(dx, a0 - b0, a1 - b1)
+        norm_a2_sq += _integrate_linear_sq_segment(dx, a0, a1)
+        norm_b2_sq += _integrate_linear_sq_segment(dx, b0, b1)
+
+    denom_l1 = 0.5 * (norm_a1 + norm_b1)
+    if denom_l1 <= 0.0:
+        raise ComparatorError("ZERO_DOS_NORM", f"Zero L1 normalization integral on [{lo}, {hi}]")
+    l1_rel = int_diff_abs / denom_l1
+
+    denom_l2 = math.sqrt(0.5 * (norm_a2_sq + norm_b2_sq))
+    l2_rel = math.sqrt(int_diff_sq) / denom_l2 if denom_l2 > 0.0 else 0.0
+
+    # For piecewise-linear functions, |A(E) - B(E)| attains its maximum at a merged knot.
+    diff_abs = [abs(a - b) for a, b in zip(fa, fb)]
+    max_abs = max(diff_abs)
+    ref_peak = max(max(abs(a) for a in fa), max(abs(b) for b in fb))
+    linf_rel = max_abs / ref_peak if ref_peak > 0.0 else 0.0
+
+    return {
+        "integration_convention": INTEGRATION_CONVENTION_EXACT_PWL,
         "window_ha": [lo, hi],
         "n_grid_points": len(xs),
         "l1_rel": l1_rel,
@@ -733,6 +832,8 @@ def run_comparison(config: Dict[str, Any], base_dir: Path) -> Dict[str, Any]:
         "status": "ok",
         "system": config.get("system", "unspecified"),
         "comparison_mode": mode,
+        "integration_convention": INTEGRATION_CONVENTION_SAMPLED,
+        "integration_note": "Pointwise |D_A - D_B| and (D_A - D_B)^2 integrated with the trapezoidal rule over the union of sample knots (no interior crossing subdivision).",
         "energy_axis": "E - E_F (Ha)" if mode == "independent_scf_own_ef" else "E_abs (Ha, fixed energy zero)",
         "eta_ha": target_eta_ha,
         "eta_tol_ha": eta_tol_ha,
@@ -763,6 +864,7 @@ def render_markdown(result: Dict[str, Any]) -> str:
         f"# KKR / KKR-CPA Three-Way DOS Comparison — `{result['system']}`",
         "",
         f"- **Comparison mode**: `{result['comparison_mode']}` (`{result['energy_axis']}`)",
+        f"- **Quadrature convention**: `{result['integration_convention']}` (pointwise sampled-knot trapezoidal estimate on the union of sample knots)",
         f"- **Broadening**: `eta = {result['eta_ha']:.6f} Ha` (tol `{result['eta_tol_ha']:.1e} Ha`), **energy shift**: `0.0 Ha` (fitted shifts forbidden)",
         f"- **Common overlap**: `[{result['common_overlap_ha'][0]:.6f}, {result['common_overlap_ha'][1]:.6f}] Ha`",
         "",
@@ -809,7 +911,13 @@ def render_markdown(result: Dict[str, Any]) -> str:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Fail-closed three-way KKR/KKR-CPA DOS comparator (pure stdlib).")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Fail-closed three-way KKR/KKR-CPA DOS comparator (pure stdlib). "
+            "Computes sampled-knot trapezoidal L1/L2 estimates (convention: sampled_knot_trapezoidal) "
+            "pointwise over the union of sample knots with zero fitted energy shift."
+        )
+    )
     parser.add_argument("--config", required=True, help="Path to JSON comparison specification.")
     parser.add_argument("--out-json", default=None, help="Optional output path for structured JSON report.")
     parser.add_argument("--out-md", default=None, help="Optional output path for Markdown summary.")

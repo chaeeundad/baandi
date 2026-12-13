@@ -155,9 +155,39 @@ class TestCompareKkrThreewayDosPositive(unittest.TestCase):
                 0.0,
                 places=14,
             )
+            self.assertEqual(parsed["integration_convention"], cmp.INTEGRATION_CONVENTION_SAMPLED)
+            self.assertEqual(
+                parsed["valence"]["pairwise"]["code_a_vs_code_b_sc_perturbed"]["total"]["integration_convention"],
+                cmp.INTEGRATION_CONVENTION_SAMPLED,
+            )
             md_text = out_md.read_text(encoding="utf-8")
             self.assertIn("Decoupled Semicore Windows", md_text)
+            self.assertIn("sampled_knot_trapezoidal", md_text)
             self.assertIn("cr_3p", md_text)
+
+    def test_07_crossing_segment_sampled_knot_vs_exact_piecewise_linear(self) -> None:
+        """Crossing regression: E=[0,1], A=[1,2], B=[2,1] separates sampled-knot trapezoid from exact piecewise-linear."""
+        e = [0.0, 1.0]
+        a = [1.0, 2.0]
+        b = [2.0, 1.0]
+
+        sampled = cmp.compute_curve_metrics(e, a, e, b, 0.0, 1.0)
+        self.assertEqual(sampled["integration_convention"], cmp.INTEGRATION_CONVENTION_SAMPLED)
+        # Pointwise |A-B|=[1,1], (A-B)^2=[1,1] on [0,1]:
+        # L1 = 1 / 1.5 = 2/3 = 66.6667%; L2 = 1 / sqrt(2.5) = sqrt(2/5) = 63.2456%.
+        self.assertAlmostEqual(sampled["l1_pct"], 200.0 / 3.0, places=10)
+        self.assertAlmostEqual(sampled["l2_pct"], 100.0 * math.sqrt(2.0 / 5.0), places=10)
+        self.assertAlmostEqual(sampled["integrated_states_a"], 1.5, places=12)
+        self.assertAlmostEqual(sampled["integrated_states_b"], 1.5, places=12)
+
+        exact_pwl = cmp.compute_piecewise_linear_exact_metrics(e, a, e, b, 0.0, 1.0)
+        self.assertEqual(exact_pwl["integration_convention"], cmp.INTEGRATION_CONVENTION_EXACT_PWL)
+        # Analytical crossing at E=0.5: int |2E-1| dE = 0.5 -> L1 = 0.5 / 1.5 = 1/3 = 33.3333%;
+        # int (2E-1)^2 dE = 1/3, int A(E)^2 dE = 7/3 -> L2 = 1/sqrt(7) = 37.7964%.
+        self.assertAlmostEqual(exact_pwl["l1_pct"], 100.0 / 3.0, places=10)
+        self.assertAlmostEqual(exact_pwl["l2_pct"], 100.0 / math.sqrt(7.0), places=10)
+        self.assertAlmostEqual(exact_pwl["integrated_states_a"], 1.5, places=12)
+        self.assertAlmostEqual(exact_pwl["integrated_states_b"], 1.5, places=12)
 
 
 class TestCompareKkrThreewayDosNegativeControls(unittest.TestCase):

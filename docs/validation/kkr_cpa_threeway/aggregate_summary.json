@@ -6,7 +6,7 @@
     "baandi_production_physics_commit": "46bc662f",
     "baandi_jukkr_interchange_commit": "a36296c8",
     "integrated_base_main_commit": "44e9f977",
-    "production_solver_changes_in_pr": "none_beyond_verified_commits",
+    "production_solver_changes_relative_to_verified_candidate": "none_beyond_verified_candidate_46bc662f_adds_experimental_kkr_cpa_to_main",
     "external_reference_tools": {
       "jukkr": {
         "name": "JuKKR",
@@ -368,6 +368,7 @@
             "must_dirac_cc1_3p3_2": -1.224161,
             "must_dirac_cc1_3p1_2": -1.262385,
             "baandi_minus_must_3p3_2_mha": -0.466,
+            "baandi_minus_must_3p1_2_mha": -0.943,
             "jukkr_scalar_rel_3p": -1.23
           }
         },

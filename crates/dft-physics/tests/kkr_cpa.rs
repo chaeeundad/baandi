@@ -935,10 +935,10 @@ fn test_fcc_kkr_cpa_explicit_non_convergence() {
 /// Fixed-lattice binary alloy CPA sweep (`c = 0.0, 0.5, 1.0`) recording stationary CPA
 /// Lloyd DOS, species-resolved spectral weights, and CPA self-consistency residuals.
 ///
-/// Explicitly gated behind the Week-1 pure-metal fcc Al DOS validation gate (#221) so
-/// binary alloy production claims are never made before pure-metal fcc Al validation passes.
+/// Marked `#[ignore]` per ADR 0004 because the 6x6x6 multi-concentration sweep exceeds
+/// the fast debug test budget; run with `--release -- --ignored`.
 #[test]
-#[ignore = "gated behind Week-1 pure-metal fcc Al DOS gate (#221)"]
+#[ignore = "extended 6x6x6 fcc binary alloy CPA sweep (c=0.0,0.5,1.0); run with --release"]
 fn test_fcc_binary_alloy_cpa_dos_and_spectral_weights_gated() {
     let lmax = 2;
     let conv = KkrConventions::new(lmax, 0.0, SpinNormalization::NonmagneticSpinSummed).unwrap();

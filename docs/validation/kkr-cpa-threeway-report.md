@@ -9,7 +9,7 @@ All aggregate numbers are mirrored in machine-readable form in [aggregate_summar
 ## 1. Frozen Commits, External Tools, and Comparison Contract
 
 ### Software Provenance
-- **BAANDI integrated code**: verified KKR-CPA production physics tip `46bc662f` plus clean-room JuKKR ASA interchange `a36296c8`, integrated cleanly onto `origin/main` `44e9f977`. No new production solver behavior is added in this PR, and zero third-party solver code or external potential files are bundled.
+- **BAANDI integrated code**: verified KKR-CPA production physics tip `46bc662f` plus clean-room JuKKR ASA interchange `a36296c8`, integrated cleanly onto `origin/main` `44e9f977`. This PR introduces the experimental KKR-CPA subsystem onto `main` with no new production solver behavior relative to the verified KKR-CPA candidate `46bc662f`, and zero third-party solver code or external potential files are bundled.
 - **External reference tools** (separately built and invoked outside the repository; never copied, linked, or redistributed):
   - **JuKKR `v3.6`** (MIT, pinned commit `112a9e46921fcdbcdab16dd2cc11bffac2250272`)
   - **MuST** (BSD-3-Clause, pinned commit `fb8e6be56d079fa1314ce95f83b73f2ef6f6ce4b`)
@@ -56,7 +56,7 @@ Each code runs its own self-consistent ASA SCF (`lmax = 4`, `20^3` k-mesh, nonma
   - `Cu50Ni50`: `l0 1.197%`, `l1 1.049%`, `l2 (3d) 0.731%`, `l3 1.022%`, `l4 0.922%`
   - `Ag50Pd50`: `l0 1.030%`, `l1 0.834%`, `l2 (4d) 0.655%`, `l3 1.117%`, `l4 0.830%`
   - `Ni90Cr10` (valence): `l0 1.122%`, `l1 0.892%`, `l2 (3d) 0.784%`, `l3 0.728%`, `l4 0.873%`
-- **`Ni90Cr10` `Cr 3p` semicore eigenvalues (strictly separated from valence)**: BAANDI 4-component Dirac live core (`Cr 3p3/2 = -1.224627 Ha`, `3p1/2 = -1.263328 Ha` rel `V_MTZ`) agrees with MuST Dirac semicore (`Cr 3p3/2 = -1.224161 Ha`, `3p1/2 = -1.262385 Ha`) to **`0.47 mHa`** (`JuKKR` scalar-relativistic `Cr 3p = -1.2300 Ha`). Because all three DOS grids sweep below `-1.23 Ha` and pick up the sharp `eta = 0.005 Ha` `Cr 3p` resonance, evaluating `Cr 3p` in a separate semicore window avoids conflating a narrow semicore shift with valence `3d` alloy accuracy.
+- **`Ni90Cr10` `Cr 3p` semicore eigenvalues (strictly separated from valence)**: BAANDI 4-component Dirac live core (`Cr 3p3/2 = -1.224627 Ha`, `3p1/2 = -1.263328 Ha` rel `V_MTZ`) compared with MuST Dirac semicore (`Cr 3p3/2 = -1.224161 Ha`, `3p1/2 = -1.262385 Ha`) differs by **`-0.466 mHa`** on `Cr 3p3/2` (`|Δ| = 0.466 mHa`) and **`-0.943 mHa`** on `Cr 3p1/2` (`|Δ| = 0.943 mHa`) (`JuKKR` scalar-relativistic `Cr 3p = -1.2300 Ha`). Because all three DOS grids sweep below `-1.23 Ha` and pick up the sharp `eta = 0.005 Ha` `Cr 3p` resonance, evaluating `Cr 3p` in a separate semicore window avoids conflating a narrow semicore shift with valence `3d` alloy accuracy.
 
 #### Self-Consistent Observables Summary
 

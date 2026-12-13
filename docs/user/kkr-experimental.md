@@ -1,9 +1,11 @@
 # Experimental Native KKR-ASA / Single-Site CPA (`baandi kkr`)
 
 > **Status:** Experimental (Issue #221). Not part of BAANDI's validated release scope.
-> Only the separate fixed-potential fcc Al Pathway A fixture has been cross-checked
-> against JuKKR; arbitrary systems, fixed-potential CPA, and ASA SCF outputs are
-> explicitly tagged `verification_status = "experimental_unvalidated"`.
+> Independent three-way cross-code validation results (pure fcc `Ag`, `Cu50Ni50`,
+> `Ag50Pd50`, and `Ni90Cr10` against `JuKKR` and `MuST`), causal `ChargeCorr` A/B
+> caveats, and `Ag50Pd50` seeded vs raw atomic-start fail-closed limits are documented in
+> [docs/validation/kkr-cpa-threeway-report.md](../validation/kkr-cpa-threeway-report.md).
+> CLI outputs remain explicitly tagged `verification_status = "experimental_unvalidated"`.
 
 ## CLI Usage
 
@@ -196,9 +198,11 @@ history = 6
   writes `kkr_dos.csv` (stationary CPA Lloyd DOS, effective and component spectral
   weights, CPA iteration counts and residuals) and `kkr_provenance.json`.
 - **Experimental SCF** (`scope = "experimental_asa_scf"`):
-  when wired to a converged SCF backend via `execute_kkr_with_scf_backend`, writes
-  `kkr_scf_summary.json` and `kkr_provenance.json`. On the standalone CLI branch,
-  `mode = "experimental_scf"` fails closed with a typed `Unsupported` error.
+  wired natively into `baandi kkr` via `AsaKkrScfEvaluator`, writing
+  `kkr_scf_summary.json`, optional transactional checkpoints (`kkr_checkpoint.json`),
+  and `kkr_provenance.json`. Any nonconvergence, non-finite value, or dual-start
+  CPA split (`dual_start_tol = 1e-6`, unmixed `cpa_res < 1e-8`) fails closed with a
+  nonzero exit and writes zero success artifacts.
 
 `kkr_provenance.json` records `schema_version`, `mode`, `scope`,
 `verification_status`, `input_sha256`, `potential_sha256s`, `output_sha256s`,

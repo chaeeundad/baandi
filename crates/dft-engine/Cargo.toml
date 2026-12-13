@@ -28,6 +28,7 @@ dft-numerics = { path = "../dft-numerics" }
 dft-mpi = { path = "../dft-mpi" }
 dft-response = { path = "../dft-response" }
 dft-units = { path = "../dft-units" }
+sha2.workspace = true
 
 [dev-dependencies]
 dft-engine = { path = ".", features = ["symmetry-test-controls"] }

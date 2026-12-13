@@ -354,6 +354,53 @@ enum Command {
     NegfDevice(Box<dft_cli::negf::NegfDeviceArgs>),
     /// Compute fixed-H (non-self-consistent) Landauer–Büttiker finite-bias I–V & dI/dV from verified P2b `*_hr.dat` files (Issue #222, P3).
     NegfIv(Box<dft_cli::negf::NegfIvArgs>),
+    /// [Experimental] Run native KKR-ASA / single-site CPA fixed-potential DOS or experimental SCF (Issue #221).
+    Kkr {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Validate input TOML and potential files without executing or writing output artifacts.
+        #[arg(long)]
+        validate_only: bool,
+    },
+    /// [Experimental] Fail-closed compatibility preflight audit for KKR/KKR-CPA decks and stock potentials (Issue #221).
+    KkrPreflight {
+        /// Directory containing `i_new`, `position.dat`, and optional stock potential files.
+        deck_dir: PathBuf,
+        /// Optional path to write the machine-readable JSON audit report (stdout if omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Stock nspin=2 spin-channel projection policy: reject_split (default) | explicit_average | spin_up | spin_down.
+        #[arg(long, default_value = "reject_split")]
+        spin_policy: String,
+        /// Stock radial grid resampling policy: reject_deficit (default) | explicit_constant_extension.
+        #[arg(long, default_value = "reject_deficit")]
+        resampling_policy: String,
+        /// Explicit VWN variant declaration when deck specifies Exch-Corr. LDA Type = 1: vwn5 | vwn_rpa.
+        #[arg(long)]
+        vwn_variant: Option<String>,
+    },
+    /// [Experimental] Clean-room MuST ASA ASCII potential converter to native BAANDI CSV + receipt (Issue #221).
+    KkrImportMust {
+        /// One or more MuST ASA ASCII potential files (e.g., `Al_mt_v`, or `Cu_mt_v Ni_mt_v`).
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Output directory for native BAANDI potential CSV(s) and `kkr_must_import_receipt.json`.
+        #[arg(long)]
+        output_dir: PathBuf,
+        /// Optional validated MuST deck directory (`i_new` + `position.dat`) to bind and cross-check.
+        #[arg(long)]
+        deck: Option<PathBuf>,
+        /// Explicit source energy unit (only `rydberg` is supported; fails closed on unknown values).
+        #[arg(long, default_value = "rydberg")]
+        source_unit: String,
+        /// Explicit source potential quantity/gauge (only `r_times_v_total_ry` is supported).
+        #[arg(long, default_value = "r_times_v_total_ry")]
+        source_quantity: String,
+        /// Opt-in flag allowing `nspin = 2` files ONLY when spin channels are strictly identical (`<= 1e-12 Ha`). Split magnetic files always fail closed.
+        #[arg(long)]
+        allow_identical_nspin2: bool,
+    },
     /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
     /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
@@ -571,6 +618,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
         | Command::Convert { .. }
+        | Command::Kkr { .. }
+        | Command::KkrPreflight { .. }
+        | Command::KkrImportMust { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
         | Command::HiWorker(_) => {
@@ -615,6 +665,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
         | Command::Convert { .. }
+        | Command::Kkr { .. }
+        | Command::KkrPreflight { .. }
+        | Command::KkrImportMust { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
         | Command::HiWorker(_) => {
@@ -979,6 +1032,9 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::NegfIv(_)
         | Command::NegfPoisson3dModel { .. }
         | Command::Pseudo { .. }
+        | Command::Kkr { .. }
+        | Command::KkrPreflight { .. }
+        | Command::KkrImportMust { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
         | Command::HiWorker(_) => None,
@@ -1017,6 +1073,106 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         (code, Some(message))
     };
     match &command {
+        Command::Kkr {
+            input,
+            output_dir,
+            validate_only,
+        } => {
+            return match dft_cli::kkr::cli_execute(input, output_dir.as_deref(), *validate_only) {
+                Ok(summary) => {
+                    if summary.validated_only {
+                        println!(
+                            "KKR input valid (mode={}, scope={}, verification_status={})",
+                            summary.mode.as_str(),
+                            summary.scope,
+                            summary.verification_status
+                        );
+                    } else if let Some(idos) = summary.integrated_dos {
+                        println!(
+                            "KKR finished (mode={}, scope={}, points={}, integrated_dos={:.8}, output={})",
+                            summary.mode.as_str(),
+                            summary.scope,
+                            summary.energy_points,
+                            idos,
+                            summary.output_dir.display()
+                        );
+                    } else {
+                        println!(
+                            "KKR finished (mode={}, scope={}, iterations={:?}, E_total={:?} Ha, output={})",
+                            summary.mode.as_str(),
+                            summary.scope,
+                            summary.scf_iterations,
+                            summary.total_energy_ha,
+                            summary.output_dir.display()
+                        );
+                    }
+                    (0, None)
+                }
+                Err(e) => fail(e.exit_code(), e.to_string()),
+            };
+        }
+        Command::KkrPreflight {
+            deck_dir,
+            output,
+            spin_policy,
+            resampling_policy,
+            vwn_variant,
+        } => {
+            let opts = dft_cli::kkr::KkrPreflightOptions {
+                deck_dir: deck_dir.clone(),
+                output: output.clone(),
+                spin_policy: spin_policy.clone(),
+                resampling_policy: resampling_policy.clone(),
+                vwn_variant: vwn_variant.clone(),
+            };
+            return match dft_cli::kkr::cli_preflight(&opts) {
+                Ok(report) => {
+                    if let Some(out) = output {
+                        println!(
+                            "KKR deck preflight compatible=true (system={}, report={})",
+                            report.system_id,
+                            out.display()
+                        );
+                    }
+                    (0, None)
+                }
+                Err(e) => fail(e.exit_code(), e.to_string()),
+            };
+        }
+        Command::KkrImportMust {
+            inputs,
+            output_dir,
+            deck,
+            source_unit,
+            source_quantity,
+            allow_identical_nspin2,
+        } => {
+            let req = dft_cli::kkr_must_potential::MustImportRequest {
+                inputs: inputs
+                    .iter()
+                    .map(dft_cli::kkr_must_potential::MustPotentialInputSpec::from_path)
+                    .collect(),
+                output_dir: output_dir.clone(),
+                deck_dir: deck.clone(),
+                parse_options: dft_cli::kkr_must_potential::MustParseOptions {
+                    source_unit: source_unit.clone(),
+                    source_quantity: source_quantity.clone(),
+                    allow_identical_nspin2: *allow_identical_nspin2,
+                },
+            };
+            return match dft_cli::kkr_must_potential::import_must_potentials(&req) {
+                Ok(summary) => {
+                    println!(
+                        "MuST ASCII import succeeded (components={}, verification_status={}, receipt={})",
+                        summary.receipt.components.len(),
+                        summary.receipt.verification_status,
+                        summary.receipt_path.display()
+                    );
+                    (0, None)
+                }
+                Err(e) => fail(e.exit_code(), e.to_string()),
+            };
+        }
         Command::Hi(args) => {
             return match dft_cli::hi::launcher::run_hi(args) {
                 Ok(code) => (code, None),

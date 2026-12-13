@@ -121,7 +121,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-13 基于提交 b6df0274 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-13 基于提交 44e9f977 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 截至 2026-12-13 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
@@ -162,7 +162,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 局域轨道 | 原子轨道投影与 Wannier90 文件交换 | `subspace` 将平面波态投影到局域轨道上并导出实空间跃迁积分。`wannier-export` 为外部 Wannier90 写出输入,其规范可由 `subspace` 读回。支持 Fermi-Dirac 金属和共线自旋;会拒绝切分简并组的能带窗口。[外部比对](tests/reference/response/r4/README.md)待进行。 |
 | 静电 | 自洽连续介质隐式溶剂化(广义 Poisson、线性化 Poisson-Boltzmann) | 可选的 `[solvation]` 输入,在 [ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md) 中被接受,并于 2026-11-29 合并进 main。能量、力和应力包含溶剂化项;没有 `[solvation]` 时结果与纯平面波路径逐位相同。在 strict-oracle 和旧版自旋/有限温度路径上会被拒绝。在一个 PseudoDojo PBE 水分子上与有限差分进行了检查(力误差 2.8e-8 Ha/Bohr),并有 24 个关于精确恒等式的 Lean 4 证明;尚未与其他溶剂化代码或实验比较。[报告](docs/research/extensible-dft/gate4-scf-report.md)。 |
 | 静电 | 隐式溶剂中的巨正则(固定电极电势)DFT | `[occupations]` 中的可选固定化学势,用于线性化 Poisson-Boltzmann 溶剂中的带电晶胞(要求 kappa > 0),[ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md),于 2026-11-30 合并进 main。用真实赝势的 O2 在 LPB 水中的扫描进行了检查(mu 扫描单调,Maxwell 关系误差 1.4e-9 e),并有 59 条经过公理检查的 Lean 4 命题。未与实验或其他代码进行验证;自由磁矩和 strict-oracle 路径会被拒绝。[报告](docs/research/extensible-dft/gate4-gcdft-report.md)。 |
-| 速度 | MPI 分布式参考路径 | MPI 在构建 feature 后实现;其分布式参考路径已按文档化的门槛验证。k 点池默认开启(`auto`,2026-11-27;dev08 MPI 8 个 rank:墙钟时间 GeTe -11 %,B12 -6 %,IrI3 持平;峰值内存 -17 至 -25 %)。GPU 仍是设计议题,没有实现。 |
+| 速度 | MPI 分布式参考路径 | MPI 在构建 feature 后实现;其分布式参考路径已按文档化的门槛验证。k 点池默认开启(`auto`,2026-11-27;dev08 MPI 8 个 rank:墙钟时间 GeTe -11 %,B12 -6 %,IrI3 持平;峰值内存 -17 至 -25 %)。 |
 | SCF | 带不动点验证的标准收敛配置 | 参考驱动是唯一的生产 standard 路径,带独立验证(ADR 0047)。StrictOracle 保留用于显式验证和 G4D 例外。P17A 的数字仍是历史上未经验证的旧版配置证据。 |
 | 物理 | 应力与压强 | 来自经过验证的 standard 态(默认;应力输入默认 5e-11 Ha,暂定)或 strict 态的 NC 冻结基组应变导数;ASE 应变检查和单独的 Pulay 估计;真实 Si/MgO 材料应力无定论;与 QE 的比较待进行。[证据](tests/reference/stress/validation.json)。 |
 | 物理 | 固定晶胞离子弛豫 | BFGS(默认)、FIRE 和笛卡尔约束,使用参考 SCF 和实时热启动种子;停止规则为原子力范数([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)),默认 SCF 阈值与力容差挂钩([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。可选的 `method = "precon_lbfgs"`(带键图模型 Hessian 的预条件 L-BFGS,[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md),状态 Proposed):在 2026-11-29 的 dev08 运行中,对 Si8 变体、Si8AlP、一个水分子和 63 原子的 Si:Al/P 空位晶胞,达到 0.02 eV/A 所需的评估次数为原生 BFGS 的 0.23-0.67x,对随机扰动的 MgO8 则次数相同;墙钟时间与评估次数一致,MgO8 除外(每次运行一个核心;63 原子晶胞每次运行 4 个线程)。这只是少量算例,不是普遍加速的结论。优化器续算会恢复优化器状态,但缺少参考轨道种子,并记录一次全新的原子起始回退。CLI 自旋/FD 弛豫仍不可用。仅 Gamma 点的 MgO 不构成体相认证;与 QE 的比较待进行。[证据](tests/reference/relaxation/manifest.json);[预条件 L-BFGS 运行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
@@ -183,6 +183,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 易用性 | 结构与输入导入器、Materials Project 查询、带许可证和哈希检查的赝势下载、引导式或自然语言风格的 CLI | `baandi-convert`(工作站端,经 ASE 验证)把结构文件或 Materials Project id 转换为输入([示例 14](examples/14-structure-file/));单一入口 `baandi` 运行由 `input.toml` 中 `[task]` 选定的作业([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md),Proposed)。可执行程序原生读取紧凑的 `[structure]` 表以及 POSCAR 或扩展 XYZ 文件,选择性动力学作为弛豫约束([示例 15](examples/15-poscar-input/));每个作业都写出 `progress.jsonl` 流,`baandi watch` 实时显示。赝势下载和引导式或自然语言 CLI 仍在设计中。 |
 | 基础设施 | 通用的基准与稳健性测试集(不限于硅) | 用于在多种晶胞形状、能带数和赝势上评判速度和默认值。 |
 | 响应 | cRPA 屏蔽相互作用参数 | 实验性的 `crpa` 工作流,slice 1([ADR 0063](docs/decisions/0063-crpa-conventions.md)):受限 chi0(weighted、band 或 none),默认使用 Madelung q = 0 head,裸的与屏蔽的 U/V 张量及其 Kanamori 和 Hubbard 约化,基于原子轨道或 Wannier90 子空间,适用于绝缘体和 Fermi-Dirac 金属。 SrVO3 与 RESPACK 的实验性比较仍有裸 U 偏差。U/J 尚未普遍验证。 [证据](tests/reference/response/crpa/dev08-2026-12-01/README.md) · [RPA/cRPA](docs/roadmap/rpa-crpa-plan.md). |
+| 速度 | 可选 GPU 加速 | 首个目标是在单块 NVIDIA H200 上以 FP64 精度完成模守恒 (NC) PBE SCF 计算和不动点验证。目前尚无受支持的 GPU 运行环境或 GPU 基准测试结果。 [#163](https://github.com/chaeeundad/baandi/issues/163) |
 
 ### 计划中,尚不可用
 
@@ -190,7 +191,6 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 |---|---|---|
 | 物理 | meta-GGA、杂化泛函 | 路线图和验证 oracle 见 docs/research/xc-and-manybody-roadmap.md。 |
 | 方法 | 电子态景观探索:多个自洽解、态比较、分支追踪 | 设计见 docs/roadmap/esle.md;在基线完成后开始。 |
-| 速度 | GPU 后端 | GPU 仍是设计议题,没有实现。 |
 
 <!-- translated-status:end -->
 
@@ -198,7 +198,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-13 基于提交 b6df0274 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-13 基于提交 44e9f977 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -597,7 +597,7 @@ AlN:含 LF 时 xx = yy / zz;不含 LF 时 xx = yy / zz。ABINIT 无法读取 Si.
 
 ## 实现
 
-BAANDI 用 **Rust** 编写。开发和验证在 Apple Silicon 上进行,与 Quantum ESPRESSO 的比对验证在 Linux 服务器上运行。默认构建是纯 Rust;可选的 Intel MKL 后端在编译时选择,并且不随项目再分发。GPU 后端是设计议题,而不是代码。
+BAANDI 用 **Rust** 编写。开发和验证在 Apple Silicon 上进行,与 Quantum ESPRESSO 的比对验证在 Linux 服务器上运行。默认构建是纯 Rust;可选的 Intel MKL 后端在编译时选择,并且不随项目再分发。默认使用 CPU 运行，数值验证也以 CPU 为基准。
 
 本实现是独立开发的。成熟的代码作为验证的科学参考;不复制它们的源代码,赝势文件也不属于本仓库。
 
@@ -650,7 +650,7 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 ### 性能与验证
 
 - **可用:** CPU MPI 和可选 MKL、特定条件下的 QE 对比，以及对明确数学恒等式的 Lean 验证。
-- **进行中:** 等精度 CPU 基准测试与更广泛的参考验证；GPU 仍处于设计阶段。 [Performance](docs/performance/README.md).
+- **进行中:** 等精度 CPU 基准测试与更广泛的参考验证。 可选的 GPU 加速功能正在开发中。 [#163](https://github.com/chaeeundad/baandi/issues/163) · [Performance](docs/performance/README.md).
 
 此顺序是探索性的,可能随实现和科学需求而变化。详细计划:[docs/roadmap/](docs/roadmap/)。
 

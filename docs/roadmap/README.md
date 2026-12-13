@@ -1,6 +1,15 @@
 # BAANDI roadmap
 
-Scope at [main b6df0274](https://github.com/chaeeundad/baandi/commit/b6df0274c51a06a184cbb075302cb0b9115c337a), 2026-12-13. Use [stable records](progress/) for the [chart](progress-guide.md), [agent capabilities](../reference/agent-capabilities.md) for runnable combinations and [validation records](../validation/evidence-map.md) for historical gates. A merged interface can still be experimental. Dated plans preserve the original targets.
+Merged feature audit at [main b6df0274](https://github.com/chaeeundad/baandi/commit/b6df0274c51a06a184cbb075302cb0b9115c337a), 2026-12-13. Use [stable records](progress/) for the [chart](progress-guide.md), [agent capabilities](../reference/agent-capabilities.md) for runnable combinations and [validation records](../validation/evidence-map.md) for historical gates. A merged interface can still be experimental. Dated plans preserve the original targets.
+
+## Active roadmap work
+
+[Optional GPU acceleration](gpu.md) is in progress under [#163](https://github.com/chaeeundad/baandi/issues/163) (2026-12-13).
+The CPU remains the default and numerical reference. The first target is
+a verified FP64 norm-conserving PBE SCF calculation on one NVIDIA H200.
+There is no supported GPU runtime or GPU benchmark result yet.
+The [milestone](progress/validation-gpu-nc-pbe.json) tracks this pilot separately
+from the CPU performance target.
 
 ## Merged scope and evidence
 
@@ -33,4 +42,4 @@ The measurements belong to the revisions named in each receipt. [Scoped CI](../r
 
 - **Unmerged drafts** include MD streaming and NVT (#212–213), Hubbard derivatives and NSCF (#208, #218, #230, #243, with #200 a held specification), start controls (#232), seeded-start optimization (#220), equal-accuracy dataset measurements (#79), and Boltzmann transport (#185, #239). The older spin draft #122 does not define the merged #199 boundary.
 - **Transport drafts** under [#222](https://github.com/chaeeundad/baandi/issues/222) cover junctions (#236), finite bias (#237), density and self-consistency (#238), overlap and spin (#240), task/cache adapters (#242, #248) and 3D coupling and model CLI (#247, #249). No full self-consistent 3D Poisson–NEGF workflow ships here.
-- **Research and planned work** include [KKR-CPA feasibility](https://github.com/chaeeundad/baandi/issues/221), broader phonon optimization (#216), NPT, GPU and [state exploration](esle.md). The blind VDD trial is separate verification work. Neither a proposal nor a fixture holdout establishes that it shipped or passed.
+- **Research and planned work** include [KKR-CPA feasibility](https://github.com/chaeeundad/baandi/issues/221), broader phonon optimization (#216), NPT and [state exploration](esle.md). The blind VDD trial is separate verification work. Neither a proposal nor a fixture holdout establishes that it shipped or passed.

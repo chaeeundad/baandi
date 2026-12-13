@@ -202,13 +202,13 @@
    "status": "done",
    "area": "Speed",
    "feature": "MPI distributed reference path",
-   "note": "MPI is implemented behind a build feature; its distributed reference path is validated under documented gates. k-point pools are on by default (`auto`, 2026-11-27; dev08 MPI 8 ranks: wall time GeTe -11 %, B12 -6 %, IrI3 neutral; peak memory -17 to -25 %). GPU remains a design topic with no implementation."
+   "note": "MPI is implemented behind a build feature; its distributed reference path is validated under documented gates. k-point pools are on by default (`auto`, 2026-11-27; dev08 MPI 8 ranks: wall time GeTe -11 %, B12 -6 %, IrI3 neutral; peak memory -17 to -25 %)."
   },
   {
-   "status": "planned",
+   "status": "progress",
    "area": "Speed",
-   "feature": "GPU backends",
-   "note": "GPU remains a design topic with no implementation."
+   "feature": "Optional GPU acceleration",
+   "note": "The first target is norm-conserving (NC) PBE SCF in FP64 on a single NVIDIA H200, including fixed-point verification. No supported GPU runtime or GPU benchmark result is available yet. [#163](https://github.com/chaeeundad/baandi/issues/163)"
   },
   {
    "status": "done",

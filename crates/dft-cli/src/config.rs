@@ -2738,10 +2738,9 @@ impl Config {
         // USPP-S4b: stress and relaxation with a dual grid are available for
         // ultrasoft / PAW runs; the norm-conserving case is rejected after the
         // pseudopotentials are read (`validate_nc_dual_grid_derivatives`).
+        // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] likewise (USPP/PAW
+        // only; the norm-conserving fixed-density start rejects a dual grid).
         for (present, key) in [
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
@@ -2789,6 +2788,17 @@ impl Config {
                 "relax: [relax] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
             )));
         }
+        for (present, key) in [
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+        ] {
+            if present {
+                return Err(ConfigError::Invalid(format!(
+                    "{key}: [{key}] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-PAW-NSCF-BANDS)"
+                )));
+            }
+        }
         Ok(())
     }
     /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
@@ -2808,10 +2818,10 @@ impl Config {
         // USPP-S4a/S4b: forces, stress and fixed-/variable-cell relaxation
         // are available (relaxation itself requires unpolarized fixed
         // occupations, as for norm-conserving runs).
+        // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] run the generalized
+        // fixed-density solve (unpolarized; collinear spin is rejected by
+        // name in the engine and the post-SCF context).
         for (present, key) in [
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),

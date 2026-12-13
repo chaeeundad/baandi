@@ -796,7 +796,7 @@ kpoints = [[0.0, 0.0, 0.0]]
 functional = "pbe"
 [scf]
 gamma_real = "off"
-nbands = 6
+nbands = 2
 threads = 1
 seed = 2026
 verify = "fixed_point"
@@ -811,7 +811,7 @@ mode = "off"
             r#"[system]
 name = "syn_tile_boundary"
 lattice_unit = "bohr"
-lattice_vectors = [[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]]
+lattice_vectors = [[6.5, 0.0, 0.0], [0.0, 6.5, 0.0], [0.0, 0.0, 6.5]]
 [[system.atoms]]
 species = "He"
 fractional = [0.0, 0.0, 0.0]

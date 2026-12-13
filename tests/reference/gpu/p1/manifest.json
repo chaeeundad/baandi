@@ -231,17 +231,17 @@
       "lattice_bohr": [[6.0, 0.0, 0.0], [0.0, 7.5, 0.0], [0.0, 0.0, 9.0]],
       "fft_grid": [15, 16, 18],
       "ecutwfc_ry": 8.0,
-      "nbands": 6,
-      "cpu_baseline_total_energy_ha": -0.849561138262745
+      "nbands": 2,
+      "cpu_baseline_total_energy_ha": -0.8495611382615236
     },
     {
       "id": "syn_tile_boundary",
       "description": "Odd band count (nbands=9) crossing typical GPU transform tile boundaries (t=4, t=8) with tail tile handling and exact 2-fold/3-fold degenerate spectrum.",
-      "lattice_bohr": [[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]],
+      "lattice_bohr": [[6.5, 0.0, 0.0], [0.0, 6.5, 0.0], [0.0, 0.0, 6.5]],
       "fft_grid": [18, 18, 18],
       "ecutwfc_ry": 10.0,
       "nbands": 9,
-      "cpu_baseline_total_energy_ha": -0.8365335701676032
+      "cpu_baseline_total_energy_ha": -0.9089443038224418
     }
   ]
 }

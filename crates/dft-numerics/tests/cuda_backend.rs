@@ -369,6 +369,37 @@ mod h200_tests {
             }
         }
         assert!(rel_l2_c64(gpu_t.as_slice(), cpu_t.as_slice()) <= 1e-12);
+
+        // 4. Stack-alignment regression check: invoke zgemm across odd 8-byte
+        // stack frame shifts so `alpha`/`beta` `CuDoubleComplex` 16-byte
+        // alignment (`movdqa` in `libcublasLt.so.13`) is exercised regardless of
+        // caller stack parity.
+        #[inline(never)]
+        fn call_with_stack_shift(
+            s: &mut Session,
+            a: dft_numerics::cuda_backend::MatrixView<'_>,
+            b: dft_numerics::cuda_backend::MatrixView<'_>,
+            c: dft_numerics::cuda_backend::MatrixViewMut<'_>,
+            pad_flag: bool,
+        ) {
+            let pad: u64 = if pad_flag { 1 } else { 0 };
+            std::hint::black_box(&pad);
+            s.zgemm(
+                MatrixOp::Adjoint,
+                MatrixOp::Identity,
+                Complex64::new(1.0, 0.0),
+                a,
+                b,
+                Complex64::new(0.0, 0.0),
+                c,
+            )
+            .unwrap();
+        }
+        for shift in [false, true] {
+            call_with_stack_shift(&mut s, d_a.view(), d_b.view(), d_gram.view_mut(), shift);
+            let shifted = s.download_matrix(&d_gram).unwrap();
+            assert!(rel_l2_c64(shifted.as_slice(), cpu_gram.as_slice()) <= 1e-12);
+        }
     }
 
     #[test]

@@ -11,8 +11,10 @@
 //!   cuBLAS (`cublas_api.h`), and cuFFT (`cufft.h`) C ABIs.
 //! - Each `libloading::Library` handle is leaked into a process-lifetime
 //!   `OnceLock` so resolved function pointers never dangle.
-//! - Complex device buffers use interleaved IEEE-754 binary64 pairs `[f64; 2]`
-//!   (size 16 bytes, alignment 8 bytes), explicitly asserted at compile time.
+//! - Complex device scalars/buffers follow CUDA `vector_types.h` / `cuComplex.h`
+//!   (`struct __builtin_align__(16) double2` / `cuDoubleComplex`, size 16 bytes,
+//!   alignment 16 bytes — required by `libcublasLt.so.13` `movdqa` loads of
+//!   `alpha`/`beta`), explicitly asserted at compile time.
 
 use crate::error::CudaError;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
@@ -53,7 +55,10 @@ pub(crate) const CUFFT_FORWARD: c_int = -1;
 pub(crate) const CUFFT_INVERSE: c_int = 1;
 
 /// Audited interleaved FP64 complex ABI type (`cuDoubleComplex` / `double2`).
-#[repr(C)]
+/// Matches CUDA `vector_types.h` (`struct __builtin_align__(16) double2`):
+/// 16-byte alignment is required by `libcublasLt.so.13` (`movdqa` loads of
+/// `&alpha`/`&beta` in `cublasZgemm_v2`).
+#[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct CuDoubleComplex {
     pub x: f64,
@@ -62,7 +67,7 @@ pub(crate) struct CuDoubleComplex {
 
 const _: () = {
     assert!(std::mem::size_of::<CuDoubleComplex>() == 16);
-    assert!(std::mem::align_of::<CuDoubleComplex>() == 8);
+    assert!(std::mem::align_of::<CuDoubleComplex>() == 16);
     assert!(std::mem::size_of::<num_complex::Complex64>() == 16);
     assert!(std::mem::align_of::<num_complex::Complex64>() == 8);
 };

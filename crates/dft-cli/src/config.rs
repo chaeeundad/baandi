@@ -2820,7 +2820,8 @@ impl Config {
         // occupations, as for norm-conserving runs).
         // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] run the generalized
         // fixed-density solve (unpolarized; collinear spin is rejected by
-        // name in the engine and the post-SCF context).
+        // name below, before any SCF, and again in the engine and the
+        // post-SCF context).
         for (present, key) in [
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
@@ -2838,6 +2839,23 @@ impl Config {
                 return invalid(format!(
                     "{key}: [{key}] is not supported with {WHAT} (stage S4/S5)"
                 ));
+            }
+        }
+        if self
+            .spin
+            .as_ref()
+            .is_some_and(|s| s.mode != SpinMode::Unpolarized)
+        {
+            for (present, key) in [
+                (self.bands.is_some(), "bands"),
+                (self.dos.is_some(), "dos"),
+                (self.nscf.is_some(), "nscf"),
+            ] {
+                if present {
+                    return invalid(format!(
+                        "{key}: [{key}] with collinear spin is not supported with {WHAT} (the augmented fixed-density solve is unpolarized only; stage S5)"
+                    ));
+                }
             }
         }
         if self

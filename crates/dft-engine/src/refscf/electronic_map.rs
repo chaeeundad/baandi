@@ -915,7 +915,11 @@ pub(super) fn evaluate<K: Collective>(
                     && res_tol.is_finite()
                     && res_tol > 0.
                 {
-                    let occ_limit = policy.fixed_count(s).clamp(1, bands);
+                    let occ_limit = if policy.finite().is_some() {
+                        bands
+                    } else {
+                        policy.fixed_count(s).clamp(1, bands)
+                    };
                     let mut max_occ_res = residuals[..occ_limit]
                         .iter()
                         .copied()

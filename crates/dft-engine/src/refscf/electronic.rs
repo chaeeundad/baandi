@@ -798,15 +798,45 @@ fn run_inner<K: Collective>(
     .run_to_end()
 }
 
-/// Internal-only opt-in controls for staged pure-PW fixed-occupation insulator
-/// active-Hubbard SCF parity with `mixed_basis.rs` (`ultra_tight_std`).
-/// Defaults to `false` everywhere; never exposed on public `ScfOptions`, `Request`, or CLI.
+/// Internal-only opt-in controls for staged pure-PW density-residual parity
+/// with `mixed_basis` (`ultra_tight_std` / `mixed_basis::spin`).
+/// Defaults to `false` everywhere; shared/default pure-PW callers never enable
+/// either flag unless explicitly opted in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StagedFixedInsulatorParity {
     /// Enforce `mixed_basis.rs`-matched linear `density_l2 <= density_tol` (`Bohr^-3/2`),
     /// occupied-band residual polishing, Broyden history conditioning, verification
     /// HF/band-form audit gates, and retention of the freshly verified `Map`.
     pub(crate) ultratight_density_parity: bool,
+    /// Explicit opt-in pure-PW collinear spin (`FixedSpin` / `SpinFermiDirac`) parity:
+    /// enforces linear spin-channel L2 residual (`sqrt(dv * sum_s ||rho_out^s - rho_in^s||^2)`),
+    /// occupied/FD residual polishing, verification HF/band-form/spectrum checks, and
+    /// delivery of the freshly verified `Map`.
+    pub(crate) collinear_density_parity: bool,
+}
+
+/// Explicit opt-in pure-PW collinear spin SCF with linear spin-channel L2
+/// density-residual stopping and verified-step delivery (default callers remain
+/// unchanged).
+pub fn run_with_collinear_density_parity<K: Collective>(
+    input: StartInput<'_>,
+    profile: Profile,
+    points: &[KPoint],
+    policy: Policy,
+    growth: Option<BandGrowth>,
+    comm: &K,
+) -> Result<Run, ScfError> {
+    let parity = StagedFixedInsulatorParity {
+        ultratight_density_parity: false,
+        collinear_density_parity: true,
+    };
+    Stepper::new(move |boundary| async move {
+        run_continuation_inner(
+            input, profile, points, policy, growth, comm, None, None, &boundary, false, parity,
+        )
+        .await
+    })
+    .run_to_end()
 }
 
 /// Staged D1(a) fixed-occupation unpolarized insulator active-Hubbard SCF entry
@@ -858,6 +888,37 @@ pub(super) async fn run_continuation<K: Collective>(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub(super) async fn run_continuation_with_collinear_parity<K: Collective>(
+    input: StartInput<'_>,
+    profile: Profile,
+    points: &[KPoint],
+    policy: Policy,
+    growth: Option<BandGrowth>,
+    comm: &K,
+    prepared: Option<&super::symmetry::Prepared>,
+    trace: Option<&mut Trace>,
+    boundary: &Boundary,
+) -> Result<Run, ScfError> {
+    run_continuation_inner(
+        input,
+        profile,
+        points,
+        policy,
+        growth,
+        comm,
+        prepared,
+        trace,
+        boundary,
+        false,
+        StagedFixedInsulatorParity {
+            ultratight_density_parity: false,
+            collinear_density_parity: true,
+        },
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_continuation_inner<K: Collective>(
     input: StartInput<'_>,
     profile: Profile,
@@ -890,6 +951,62 @@ async fn run_continuation_inner<K: Collective>(
     let clock = Instant::now();
     let mut profile = profile.validate()?;
     let opts = input.options;
+    let collinear_density_parity = staged_parity.collinear_density_parity;
+    if collinear_density_parity {
+        if !matches!(policy, Policy::FixedSpin(_) | Policy::SpinFermiDirac { .. }) {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity requires Policy::FixedSpin or Policy::SpinFermiDirac",
+            ));
+        }
+        if opts.mixed_basis.is_some() {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity is a pure-PW opt-in and cannot be combined with mixed_basis",
+            ));
+        }
+        if opts.verification != Verification::FixedPoint {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity requires Verification::FixedPoint",
+            ));
+        }
+        let Some(std_profile) = opts.standard else {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity requires StandardProfile",
+            ));
+        };
+        if ![
+            std_profile.threshold_ha,
+            opts.energy_tolerance,
+            opts.density_tolerance,
+            opts.eigen_tolerance,
+        ]
+        .iter()
+        .all(|x| x.is_finite() && *x > 0.)
+        {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity: invalid convergence tolerance",
+            ));
+        }
+        if super::uspp::active(input.potentials)? {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity supports norm-conserving pseudopotentials only (USPP/PAW rejected)",
+            ));
+        }
+        if prepared.is_some() || opts.crystal_density_group {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity requires symmetry.mode = \"off\"",
+            ));
+        }
+        if opts.solvation.is_some() || opts.embedding.is_some() {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity does not support solvation or embedding",
+            ));
+        }
+        if trace.is_some() {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity does not support external traces",
+            ));
+        }
+    }
     // USPP/PAW symmetry preflight: the Wigner-D becsum average (spec
     // section 9) covers unpolarized runs only; collinear spin fails closed
     // before any setup (also re-checked when the symmetrizer is installed).
@@ -1271,10 +1388,16 @@ async fn run_continuation_inner<K: Collective>(
     } else {
         None
     };
+    if collinear_density_parity && pulay.is_some() {
+        return Err(ScfError::InvalidInput(
+            "collinear_density_parity does not support REFSCF_SPIN_PULAY",
+        ));
+    }
     let staged_fixed_insulator_ultratight = allow_staged_fixed_unpolarized
         && staged_parity.ultratight_density_parity
         && matches!(policy, Policy::FixedUnpolarizedStaged { .. })
         && opts.verification == Verification::FixedPoint;
+    let parity_active = staged_fixed_insulator_ultratight || collinear_density_parity;
     let staged_threshold_ha = opts
         .standard
         .map_or(0.5 * profile.threshold_ry, |s| s.threshold_ha);
@@ -1282,21 +1405,31 @@ async fn run_continuation_inner<K: Collective>(
         .energy_tolerance
         .min(staged_threshold_ha)
         .min(0.5 * profile.threshold_ry);
-    // Exact mirror of mixed_basis.rs:3320-3327 (units: density_l2 in Bohr^-3/2).
+    // Exact mirror of mixed_basis.rs:3320-3327 and mixed_basis/spin.rs:1225-1237
+    // (units: density_l2 in Bohr^-3/2).
     let staged_density_tol = opts
         .density_tolerance
         .min((staged_raw_energy_tol * 100.0).min(1e-8))
         .max(1e-12);
-    let staged_final_eig_tol = opts
-        .eigen_tolerance
-        .min((staged_raw_energy_tol * 10.0).min(1e-9))
-        .max(1e-12);
+    let staged_final_eig_tol = if collinear_density_parity {
+        let energy_tol = staged_raw_energy_tol.max(1e-13);
+        let bound_eig_tol = (energy_tol / (10.0 * target_n.max(1.0))).max(1e-13);
+        opts.eigen_tolerance.min(1e-10).min(bound_eig_tol)
+    } else {
+        opts.eigen_tolerance
+            .min((staged_raw_energy_tol * 10.0).min(1e-9))
+            .max(1e-12)
+    };
+    let collinear_hf_gate = staged_raw_energy_tol.max(1e-11);
+    let collinear_energy_step_tol = staged_raw_energy_tol.max(1e-12);
+    let collinear_eig_change_tol = (2.0 * staged_raw_energy_tol).clamp(1e-11, 1e-7);
+    let collinear_hub_tau_n = super::hubbard::occupation_tolerance(staged_threshold_ha);
     let spin_fd = matches!(
         policy,
         Policy::SpinFermiDirac { .. } | Policy::SpinGrandCanonical { .. }
     );
     let stiffness = spin_fd;
-    if spin_fd || grand_canonical || staged_fixed_insulator_ultratight {
+    if spin_fd || grand_canonical || parity_active {
         mixer.condition_history();
     }
     // DFT+U (ADR 0066): run-owned Hubbard state (`None` without [hubbard]).
@@ -1666,8 +1799,13 @@ async fn run_continuation_inner<K: Collective>(
         let mut redo = false;
         let mut reported_columns = 0;
         let mut verification_grew = false;
-        let strict_occ_res_tol = if staged_fixed_insulator_ultratight && prev_density_l2 < 1e-3 {
-            Some((prev_density_l2 * 1e-2).clamp((0.05 * staged_final_eig_tol).min(1e-11), 1e-6))
+        let strict_occ_res_tol = if parity_active && prev_density_l2 < 1e-3 {
+            let floor = if collinear_density_parity {
+                staged_final_eig_tol.clamp(1e-13, 1e-11)
+            } else {
+                (0.05 * staged_final_eig_tol).min(1e-11)
+            };
+            Some((prev_density_l2 * 1e-2).clamp(floor, 1e-6))
         } else {
             None
         };
@@ -1853,16 +1991,25 @@ async fn run_continuation_inner<K: Collective>(
         };
         let ordinary_trace = trace.as_ref().map(|t| t.used - 1);
         previous = dr2;
-        let density_l2 = if staged_fixed_insulator_ultratight {
+        let density_l2 = if collinear_density_parity {
+            density_l2_collinear(comm, &n, &step.density, dv)?
+        } else if staged_fixed_insulator_ultratight {
             density_l2_unpolarized(comm, &n[0], &step.density[0], dv)?
         } else {
             0.0
         };
+        let hub_occ_ok = match (&hubbard, &step.hubbard) {
+            (Some(h), Some(o)) if collinear_density_parity && h.active => {
+                let occ_res = super::hubbard::Hubbard::max_frobenius(&o.n_out, &o.n_in)?;
+                occ_res.is_finite() && occ_res <= collinear_hub_tau_n
+            }
+            _ => true,
+        };
         let valid = valid(&step, &policy, target_n);
         let stopped = dr2 < profile.threshold_ry
             && (!guard || step.guard < profile.threshold_ry / 2.)
-            && (!staged_fixed_insulator_ultratight
-                || (iteration >= 2 && density_l2 <= staged_density_tol))
+            && (!parity_active
+                || (iteration >= 2 && density_l2 <= staged_density_tol && hub_occ_ok))
             && valid;
         if stopped {
             delivered_coverage(&step, comm, bands, false)?;
@@ -1880,21 +2027,17 @@ async fn run_continuation_inner<K: Collective>(
             ethr,
             calls.iter().map(|(_, _, c)| c.h_columns).sum::<usize>() - reported_columns,
         );
-        let skipped = stopped
-            && !staged_fixed_insulator_ultratight
-            && use_predictor
-            && verification.is_some()
-            && {
-                let prediction = if response_predictor && predictor.observed.is_none() {
-                    // GV1: no attempt yet; the secant output-response estimate.
-                    mixer
-                        .predict_output_residual(comm, &mut metric, &x, &f)?
-                        .map(|v| v / 2.)
-                } else {
-                    predictor.predict(dr2)
-                };
-                predictor.skip_with(prediction, profile.threshold_ry / 2., dr2, skip_run)
+        let skipped = stopped && !parity_active && use_predictor && verification.is_some() && {
+            let prediction = if response_predictor && predictor.observed.is_none() {
+                // GV1: no attempt yet; the secant output-response estimate.
+                mixer
+                    .predict_output_residual(comm, &mut metric, &x, &f)?
+                    .map(|v| v / 2.)
+            } else {
+                predictor.predict(dr2)
             };
+            predictor.skip_with(prediction, profile.threshold_ry / 2., dr2, skip_run)
+        };
         let mut passed = stopped && !skipped;
         let mut hub_verification = None;
         let mut hub_lagged_error = 0.;
@@ -1928,8 +2071,13 @@ async fn run_continuation_inner<K: Collective>(
                 let out = p.rho_out.clone();
                 (std::mem::replace(&mut p.rho_in, out.clone()), out)
             });
-            let verify_strict_res = staged_fixed_insulator_ultratight
-                .then(|| (0.05 * staged_final_eig_tol).clamp(1e-12, 1e-11));
+            let verify_strict_res = if collinear_density_parity {
+                Some(staged_final_eig_tol.clamp(1e-13, 1e-11))
+            } else if staged_fixed_insulator_ultratight {
+                Some((0.05 * staged_final_eig_tol).clamp(1e-12, 1e-11))
+            } else {
+                None
+            };
             let before = bands;
             let mut shortfall = map::Shortfall::default();
             let fresh = loop {
@@ -2078,8 +2226,12 @@ async fn run_continuation_inner<K: Collective>(
                     .map(|(a, b)| (a.mu_ha - b.mu_ha).abs())
                     .fold(0., f64::max)
             });
-            let hf_ok = if staged_fixed_insulator_ultratight {
-                let hf_gate = (10.0 * staged_threshold_ha).max(1e-9);
+            let hf_ok = if parity_active {
+                let hf_gate = if collinear_density_parity {
+                    collinear_hf_gate
+                } else {
+                    (10.0 * staged_threshold_ha).max(1e-9)
+                };
                 let ver_d_hf = (fresh.energy.total_hartree() - fresh.energy.harris_foulkes).abs();
                 let ver_d_band = (fresh.energy.total_hartree() - fresh.energy.band_form).abs();
                 ver_d_hf.is_finite()
@@ -2089,11 +2241,25 @@ async fn run_continuation_inner<K: Collective>(
             } else {
                 true
             };
+            let collinear_ver_ok = if collinear_density_parity {
+                let ver_density_l2 = density_l2_collinear(comm, &step.density, &fresh.density, dv)?;
+                let d_var =
+                    (fresh.variational_energy(&policy) - step.variational_energy(&policy)).abs();
+                ver_density_l2.is_finite()
+                    && ver_density_l2 <= staged_density_tol
+                    && d_var.is_finite()
+                    && d_var <= collinear_energy_step_tol
+                    && eig_change.is_finite()
+                    && eig_change <= collinear_eig_change_tol
+            } else {
+                true
+            };
             passed = error < profile.threshold_ry / 2.
                 && (!guard || fresh.guard < profile.threshold_ry / 2.)
                 && valid_map(&fresh, &policy, target_n)
                 && hub_verified
-                && hf_ok;
+                && hf_ok
+                && collinear_ver_ok;
             // GV1: a band-count change inside the attempt leaves the pair
             // consistent (both densities are full densities), so it is kept.
             if !passed && feed != super::driver::VerifyFeed::Off && pulay.is_none() {
@@ -2136,7 +2302,7 @@ async fn run_continuation_inner<K: Collective>(
                 moment_change: (policy.channels() == 2)
                     .then_some((step.moment - fresh.moment).abs()),
             });
-            if staged_fixed_insulator_ultratight && passed {
+            if parity_active && passed {
                 verified_step = Some(fresh);
             }
         }
@@ -2379,13 +2545,13 @@ async fn run_continuation_inner<K: Collective>(
             map_report.stall = Some(diagnostic);
             stalls.push(diagnostic);
         }
-        if staged_fixed_insulator_ultratight {
+        if parity_active {
             prev_density_l2 = density_l2;
         }
         map_report.safe_point = true;
         if passed || iteration == opts.max_iterations {
             let (mut delivered_step, delivered_verified) =
-                match (staged_fixed_insulator_ultratight && passed, verified_step) {
+                match (parity_active && passed, verified_step) {
                     (true, Some(fresh)) => (fresh, true),
                     _ => (step, false),
                 };
@@ -2932,6 +3098,22 @@ fn density_l2_unpolarized<K: Collective>(
     for (&a, &b) in input.iter().zip(output) {
         let d = b - a;
         local += d * d;
+    }
+    let sums = map::sum(comm, &[local])?;
+    Ok((dv * sums[0]).sqrt())
+}
+fn density_l2_collinear<K: Collective>(
+    comm: &K,
+    input: &[Vec<f64>],
+    output: &[Vec<f64>],
+    dv: f64,
+) -> Result<f64, ScfError> {
+    let mut local = 0.0_f64;
+    for (a_ch, b_ch) in input.iter().zip(output) {
+        for (&a, &b) in a_ch.iter().zip(b_ch) {
+            let d = b - a;
+            local += d * d;
+        }
     }
     let sums = map::sum(comm, &[local])?;
     Ok((dv * sums[0]).sqrt())

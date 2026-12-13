@@ -1276,6 +1276,7 @@ pub fn solve_fixed_insulator_hubbard_staged<K: Collective>(
                     .options
                     .standard
                     .is_some_and(|s| s.threshold_ha <= 1e-10),
+            collinear_density_parity: false,
         };
         let el_run = electronic::run_fixed_unpolarized_insulator_staged(
             input, profile, points, n_occ, parity, comm,

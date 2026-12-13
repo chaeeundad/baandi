@@ -17,6 +17,10 @@ strict-oracle = []
 # crate's own test builds through the self dev-dependency below; never in a
 # production build.
 symmetry-test-controls = []
+# Test-only seed corruptions of the USPP/PAW warm-start gates
+# (`refscf::delivered::seed_test_controls`); enabled only by this crate's own
+# test builds through the self dev-dependency below.
+warm-start-test-controls = []
 
 [dependencies]
 dft-physics = { path = "../dft-physics" }
@@ -30,7 +34,7 @@ dft-response = { path = "../dft-response" }
 dft-units = { path = "../dft-units" }
 
 [dev-dependencies]
-dft-engine = { path = ".", features = ["symmetry-test-controls"] }
+dft-engine = { path = ".", features = ["symmetry-test-controls", "warm-start-test-controls"] }
 
 [[test]]
 name = "capacity_trajectory"

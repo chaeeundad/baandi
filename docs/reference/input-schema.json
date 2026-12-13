@@ -5445,6 +5445,21 @@
       "additionalProperties": false,
       "description": "Ionic and variable-cell relaxation (tasks relax, cell-relax).",
       "properties": {
+        "augmented_warm_start": {
+          "description": "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.",
+          "type": "boolean",
+          "x-baandi": {
+            "default": false,
+            "doc": "docs/user/relaxation.md",
+            "meaning": "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.",
+            "notes": "requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation)",
+            "origin": "serde",
+            "path": "relax.augmented_warm_start",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
         "cell_dofs": {
           "description": "Allowed cell deformations in cell modes.",
           "enum": [

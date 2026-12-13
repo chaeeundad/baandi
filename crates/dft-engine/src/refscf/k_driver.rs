@@ -126,10 +126,10 @@ pub(super) async fn run_continuation<K: Collective>(
         ));
     }
     let uspp_run = super::uspp::active(input.potentials)?;
-    if uspp_run && seed.is_some() {
-        return Err(ScfError::InvalidInput(
-            "USPP (S2): seeded (relaxation) starts are not supported with ultrasoft pseudopotentials",
-        ));
+    // USPP-RELAX-WARM: a seeded ultrasoft / PAW start is rebuilt at the new
+    // geometry (`uspp::warm_start`); not with crystal symmetry.
+    if uspp_run && seed.is_some() && prepared.is_some() {
+        return Err(super::uspp::warm_start_symmetry_error());
     }
     if seed.is_none()
         && prepared.is_none()
@@ -198,7 +198,11 @@ pub(super) async fn run_continuation<K: Collective>(
         comm,
     )?;
     if let Some(seed) = seed {
-        seed.inject(&input, &mut state)?;
+        if uspp_run {
+            super::uspp::warm_start(seed, &input, &mut state, comm)?;
+        } else {
+            seed.inject(&input, &mut state)?;
+        }
         state.common.report = refstart::StartReport {
             density: refstart::DensityStartKind::Supplied,
             orbitals: refstart::OrbitalStartKind::Supplied,

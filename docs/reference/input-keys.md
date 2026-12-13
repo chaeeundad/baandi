@@ -444,6 +444,7 @@ Ionic and variable-cell relaxation (tasks relax, cell-relax). See [docs/user/rel
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
+| `relax.augmented_warm_start` | boolean | - | `false` |  | requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation) | USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold. |
 | `relax.cell_dofs` | string (choice) | - | `"full"` | `full`, `isotropic`, `xyz_diagonal` |  | Allowed cell deformations in cell modes. |
 | `relax.energy_tol_ha` | number | Ha | ions mode: no energy test; cell modes: 1e-8 Ha |  |  | Optional energy-change requirement together with the force test. |
 | `relax.fire_dt` | number | Angstrom/sqrt(eV) | `0.1` |  |  | FIRE initial time step (ASE FIRE units). |

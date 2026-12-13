@@ -1,0 +1,7 @@
+{
+  "id": "dft-phonon-dfpt",
+  "category": "dft",
+  "label": "Single-rank NC LDA insulating DFPT phonons without NLCC or LO–TO splitting",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/phonon_dfpt/README.md"
+}

@@ -311,6 +311,29 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: too many bands for a k basis",
         ));
     }
+    // Protect the top requested band from cut-multiplet stagnation by adding
+    // buffer columns (`4.max(ceil(bands / 10))`, clamped to the smallest k
+    // basis), matching `electronic_map::buffer_bands`. Buffer bands are
+    // retained across Davidson contractions and stripped before returning.
+    if solver == BandSolver::Davidson {
+        let min_basis = state
+            .blocks
+            .iter()
+            .map(|b| b.operator.global_len())
+            .min()
+            .unwrap_or(bands);
+        let solve_bands = bands
+            .saturating_add(4.max(bands.div_ceil(10)))
+            .min(min_basis);
+        if state
+            .orbitals
+            .0
+            .first()
+            .is_some_and(|x| solve_bands > x.cols())
+        {
+            refstart::extend_k_orbitals(&mut state, solve_bands, comm)?;
+        }
+    }
     let dims = state.grid.dims();
     let mut channels = Vec::with_capacity(potentials.len());
     let mut stats = Vec::with_capacity(potentials.len());
@@ -628,29 +651,40 @@ fn solve<K: Collective>(
     bands: usize,
     tolerance: f64,
 ) -> Result<(Bands, BandStats), ScfError> {
-    // Ritz changes are only an inner stopping rule. All bands are marked
-    // occupied to disable the SCF empty-band relaxation. Restarting the solve
-    // reactivates all bands even when a previous Ritz-change test passed.
-    // A minimum positive normal threshold makes Ritz stagnation (zero change),
-    // rather than an SCF energy tolerance, the inner stopping condition. Only
-    // the fresh residual below controls NSCF acceptance.
-    let mut options = ref_davidson::Options::new(bands, f64::MIN_POSITIVE, bands);
+    // Stop inner Davidson directly on the requested equation residual norm for
+    // the leading `bands` columns (`occupied = bands`), keeping any extra
+    // buffer columns (`solve_bands - bands`) in the Ritz basis so cut
+    // near-degenerate multiplets are not discarded across contractions. The
+    // fresh `apply_block` check below independently certifies the `bands`
+    // returned columns.
+    let solve_bands = start.cols();
+    if solve_bands < bands {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: start block narrower than requested bands",
+        ));
+    }
+    let mut options = ref_davidson::Options::new(solve_bands, f64::MIN_POSITIVE, bands);
+    options.residual_tolerance = Some(tolerance);
     options.return_hx = false;
+    let rows = start.rows();
     let mut vectors = start.clone();
-    let mut hx = ComplexMatrix::zeros(start.rows(), bands).map_err(super::numerical)?;
+    let mut lead = ComplexMatrix::zeros(rows, bands).map_err(super::numerical)?;
+    let mut hx = ComplexMatrix::zeros(rows, bands).map_err(super::numerical)?;
     let mut local = vec![0.; bands];
     let mut residuals = vec![0.; bands];
     for call in 1..=64 {
         let solution = ref_davidson_complex::solve(comm, op, &vectors, diagonal, options)
             .map_err(super::numerical)?;
         vectors = solution.eigenvectors;
+        lead.as_mut_slice()
+            .copy_from_slice(&vectors.as_slice()[..rows * bands]);
         // A fresh application certifies the returned vectors, independent of
         // cached/rotated HX and the solver's Ritz-change convergence flags.
-        op.apply_block(comm, &vectors, &mut hx)
+        op.apply_block(comm, &lead, &mut hx)
             .map_err(super::numerical)?;
         for (j, value) in local.iter_mut().enumerate() {
-            *value = (0..vectors.rows())
-                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * vectors[(i, j)]).norm_sqr())
+            *value = (0..rows)
+                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * lead[(i, j)]).norm_sqr())
                 .sum();
         }
         comm.tree_sum_f64(&local, &mut residuals)
@@ -658,14 +692,14 @@ fn solve<K: Collective>(
         for r in &mut residuals {
             *r = r.sqrt();
         }
-        if solution.eigenvalues.iter().all(|e| e.is_finite())
+        if solution.eigenvalues[..bands].iter().all(|e| e.is_finite())
             && residuals.iter().all(|r| r.is_finite() && *r <= tolerance)
         {
             return Ok((
                 Bands {
-                    eigenvalues: solution.eigenvalues,
+                    eigenvalues: solution.eigenvalues[..bands].to_vec(),
                     residuals,
-                    eigenvectors: vectors,
+                    eigenvectors: lead,
                     rows: op.local_rows().to_vec(),
                 },
                 BandStats {

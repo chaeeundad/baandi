@@ -1,0 +1,564 @@
+{
+  "schema_version": "baandi_kkr_cpa_threeway_aggregate_v1",
+  "issue": "#221",
+  "title": "BAANDI KKR-CPA Three-Way Cross-Code Verification Aggregate Summary",
+  "provenance": {
+    "baandi_production_physics_commit": "46bc662f",
+    "baandi_jukkr_interchange_commit": "a36296c8",
+    "integrated_base_main_commit": "44e9f977",
+    "production_solver_changes_in_pr": "none_beyond_verified_commits",
+    "external_reference_tools": {
+      "jukkr": {
+        "name": "JuKKR",
+        "version": "v3.6",
+        "license": "MIT",
+        "pinned_commit": "112a9e46921fcdbcdab16dd2cc11bffac2250272",
+        "bundled": false,
+        "invocation_mode": "separately_built_and_invoked_external_reference"
+      },
+      "must": {
+        "name": "MuST",
+        "license": "BSD-3-Clause",
+        "pinned_commit": "fb8e6be56d079fa1314ce95f83b73f2ef6f6ce4b",
+        "bundled": false,
+        "invocation_mode": "separately_built_and_invoked_external_reference"
+      }
+    },
+    "comparison_conventions": {
+      "broadening_eta_ha": 0.005,
+      "broadening_eta_ry": 0.01,
+      "post_hoc_energy_shift_ha": 0.0,
+      "dos_normalization": "nonmagnetic_spin_summed_states_per_Ha_per_atom",
+      "l1_normalization": "trapezoidal_integral_abs_diff_over_mean_integral_abs",
+      "codata_2018_ha_to_ev": 27.211386245988,
+      "codata_2018_ry_to_ev": 13.605693122994,
+      "jukkr_dos_rule": "raw_finite_eta_complex_dos_strictly_separated_from_interpolated_dos_atom",
+      "raw_total_energy_policy": "NOT_DIRECTLY_COMPARABLE_ACROSS_FORMULATIONS"
+    }
+  },
+  "regime_a_matched_h_fixed_potential": {
+    "axis_mode": "matched_h_fixed_zero",
+    "energy_shift_ha": 0.0,
+    "pure_ag_fcc": {
+      "a_bohr": 7.5967,
+      "r_ws_bohr": 2.96876,
+      "lmax": 4,
+      "k_mesh": [20, 20, 20],
+      "eta_ha": 0.005,
+      "n_energy_points": 25,
+      "window_ha": [-0.8, 0.4],
+      "baandi_internal_mesh_transfer_stage_a": {
+        "irws349_sr_max_rel_t": 1.007e-06,
+        "irws349_sr_max_ddelta_rad": 2.89e-06,
+        "pass_lt_1e5": true
+      },
+      "single_site_tmat_125pt_baandi_vs_jukkr": {
+        "t_jukkr_ry_over_t_baandi_ha": 2.0,
+        "max_rel_t": 2.927e-05,
+        "worst_point": {
+          "l": 1,
+          "e_ha": -0.8
+        },
+        "per_l_max_rel_t": {
+          "l0": 9.661e-06,
+          "l1": 2.927e-05,
+          "l2": 1.886e-05,
+          "l3": 8.601e-07,
+          "l4": 8.435e-08
+        },
+        "max_ddelta_rad": 3.501e-05,
+        "strict_lt_1e5_gate_pass": false,
+        "note": "Cross-code radial solver + IRWS=349 vs 501-pt grid + JuKKR finite nuclear radius vs BAANDI point-nucleus Frobenius; relativistic exterior kappa_rel parity verified (non-relativistic exterior degrades 30x to 9.03e-4)."
+      },
+      "raw_complex_dos_25pt_baandi_vs_jukkr": {
+        "total_l1_pct": 0.0168,
+        "total_l1_states_per_atom": 0.002061,
+        "l2_4d_l1_pct": 0.0201,
+        "per_l_l1_pct": {
+          "l0": 0.0049,
+          "l1": 0.006,
+          "l2": 0.0201,
+          "l3": 0.0042,
+          "l4": 0.0125
+        },
+        "baandi_dos_ef_per_ha": 7.453,
+        "jukkr_dos_ef_per_ha": 7.4523,
+        "baandi_int_dos_below_ef": 11.3368,
+        "jukkr_int_dos_below_ef": 11.3348,
+        "band_4d_peak_rel_ef_ev": {
+          "baandi": -4.592,
+          "jukkr": -4.592
+        },
+        "band_4d_center_rel_ef_ev": {
+          "baandi": -4.462,
+          "jukkr": -4.462
+        },
+        "band_4d_width_2sigma_ev": {
+          "baandi": 3.057,
+          "jukkr": 3.057
+        }
+      }
+    },
+    "binary_alloys_fixed_potential": {
+      "status": "UNAVAILABLE_EXPORTER_SINGLE_COMPONENT_ONLY",
+      "reason": "BAANDI pure-metal JuKKR ASA exporter fails closed on components.len() != 1; not bypassed and pure metal not substituted."
+    }
+  },
+  "regime_b_independent_scf_and_dos": {
+    "axis_mode": "independent_scf_own_ef",
+    "eta_ha": 0.005,
+    "energy_shift_ha": 0.0,
+    "cases": {
+      "pure_ag_fcc": {
+        "a_bohr": 7.5967,
+        "r_ws_bohr": 2.96876,
+        "lmax": 4,
+        "k_mesh": [20, 20, 20],
+        "pairwise_l1_pct": {
+          "baandi_vs_jukkr": {
+            "window_ha": [-1.7688, 0.6252],
+            "total_l1_pct": 1.8227,
+            "l2_4d_l1_pct": 2.0151
+          },
+          "baandi_vs_must": {
+            "window_ha": [-1.5829, 0.6312],
+            "total_l1_pct": 15.6739,
+            "l2_4d_l1_pct": null
+          },
+          "jukkr_vs_must": {
+            "window_ha": [-1.5829, 0.6252],
+            "total_l1_pct": 16.594,
+            "l2_4d_l1_pct": null
+          }
+        },
+        "observables": {
+          "baandi": {
+            "ef_minus_vavg_rws_ha": 0.268768,
+            "dos_ef_per_ha": 7.9125,
+            "int_dos_below_ef": 10.9517,
+            "band_4d_peak_rel_ef_ev": -4.32,
+            "band_4d_center_rel_ef_ev": -4.251,
+            "band_4d_width_2sigma_ev": 3.094
+          },
+          "jukkr": {
+            "ef_minus_vavg_rws_ha": 0.267603,
+            "dos_ef_per_ha": 7.9083,
+            "int_dos_below_ef": 10.9405,
+            "band_4d_peak_rel_ef_ev": -4.348,
+            "band_4d_center_rel_ef_ev": -4.225,
+            "band_4d_width_2sigma_ev": 3.09
+          },
+          "must": {
+            "ef_minus_vavg_rws_ha": 0.282923,
+            "dos_ef_per_ha": 7.3572,
+            "int_dos_below_ef": 10.9615,
+            "band_4d_peak_rel_ef_ev_total_proxy": -4.705,
+            "band_4d_center_rel_ef_ev_total_proxy": -4.629,
+            "band_4d_width_2sigma_ev_total_proxy": 2.696
+          }
+        },
+        "v_avg_zero_sensitivity": {
+          "delta_ef_baandi_minus_jukkr_mha": 1.165,
+          "delta_ef_must_minus_baandi_mha": 14.155
+        }
+      },
+      "cu50ni50_fcc": {
+        "composition": {"Cu": 0.5, "Ni": 0.5},
+        "a_bohr": 6.7274,
+        "r_ws_bohr": 2.62904,
+        "lmax": 4,
+        "k_mesh": [20, 20, 20],
+        "baandi_scf": {
+          "electrostatics": "none",
+          "iterations": 94,
+          "cpa_dual_start_check_passed_all_iters": true,
+          "max_cpa_t_res": 9.9e-09
+        },
+        "pairwise_l1_pct": {
+          "baandi_vs_jukkr": {
+            "window_ha": [-1.8179, 0.5749],
+            "total": 0.751,
+            "Cu": 0.932,
+            "Ni": 0.831,
+            "3d_core_m0p25_p0p05": {"total": 0.61, "Cu": 0.877, "Ni": 0.727},
+            "4s_bottom_m0p45_m0p25": {"total": 1.307},
+            "per_l_total": {"l0": 1.197, "l1": 1.049, "l2": 0.731, "l3": 1.022, "l4": 0.922}
+          },
+          "baandi_vs_must_cc1": {
+            "window_ha": [-1.6209, 0.5821],
+            "total": 3.97,
+            "Cu": 5.084,
+            "Ni": 3.167,
+            "3d_core_m0p25_p0p05": {"total": 2.401, "Cu": 4.045, "Ni": 1.156},
+            "4s_bottom_m0p45_m0p25": {"total": 11.055}
+          },
+          "jukkr_vs_must_cc1": {
+            "window_ha": [-1.6209, 0.5749],
+            "total": 3.708,
+            "Cu": 4.575,
+            "Ni": 3.02,
+            "3d_core_m0p25_p0p05": {"total": 2.009, "Cu": 3.28, "Ni": 0.95},
+            "4s_bottom_m0p45_m0p25": {"total": 10.795}
+          }
+        },
+        "v_avg_zero_sensitivity_baandi_vs_jukkr": {
+          "delta_ef_baandi_minus_jukkr_mha": -0.464,
+          "total_l1_pct": 0.399,
+          "Cu_l1_pct": 0.418,
+          "Ni_l1_pct": 0.464
+        },
+        "observables": {
+          "baandi": {
+            "ef_minus_vavg_rws_ha": 0.317896,
+            "dq_Cu": -0.00456,
+            "dq_Ni": 0.00456,
+            "dos_ef_per_ha": {"total": 38.194, "Cu": 14.038, "Ni": 62.349},
+            "int_dos_below_ef": {"total": 10.2158, "Cu": 10.8111, "Ni": 9.6205},
+            "center_3d_l2_ev": {"Cu": -2.544, "Ni": -1.487},
+            "width_2sigma_3d_l2_ev": {"Cu": 2.849, "Ni": 3.004}
+          },
+          "jukkr": {
+            "ef_minus_vavg_rws_ha": 0.318361,
+            "dq_Cu": -0.004663,
+            "dq_Ni": 0.004663,
+            "dos_ef_per_ha": {"total": 37.423, "Cu": 13.622, "Ni": 61.225},
+            "int_dos_below_ef": {"total": 10.2302, "Cu": 10.8157, "Ni": 9.6447},
+            "center_3d_l2_ev": {"Cu": -2.558, "Ni": -1.497},
+            "width_2sigma_3d_l2_ev": {"Cu": 2.85, "Ni": 3.005}
+          },
+          "must_cc1": {
+            "ef_minus_vavg_rws_ha": 0.320871,
+            "dq_Cu": -0.00971,
+            "dq_Ni": 0.00971,
+            "dos_ef_per_ha": {"total": 37.205, "Cu": 13.245, "Ni": 61.165},
+            "int_dos_below_ef": {"total": 10.2087, "Cu": 10.8064, "Ni": 9.6109}
+          }
+        },
+        "fail_closed_electrostatics_control": {
+          "mode": "screened_impurity_asa",
+          "beta_scr": 0.7,
+          "status": "FAILED_CLOSED_CPA_DUAL_START_SPLIT",
+          "iteration": "2->3",
+          "t_diff_inf": 0.1325,
+          "tau_diff_inf": 0.123,
+          "dual_start_tol": 1e-06
+        }
+      },
+      "ag50pd50_fcc": {
+        "composition": {"Ag": 0.5, "Pd": 0.5},
+        "a_bohr": 7.5967,
+        "r_ws_bohr": 2.96876,
+        "lmax": 4,
+        "k_mesh": [20, 20, 20],
+        "baandi_scf": {
+          "seed_origin": "baandi_native_pure_component_checkpoints",
+          "electrostatics": "none",
+          "iterations": 155,
+          "cpa_dual_start_check_passed_all_iters": true,
+          "max_cpa_t_res": 9.85e-09
+        },
+        "pairwise_l1_pct": {
+          "baandi_vs_jukkr": {
+            "window_ha": [-1.7412, 0.651],
+            "total": 0.67,
+            "Ag": 0.86,
+            "Pd": 0.785,
+            "4d_core_m0p25_p0p05": {"total": 0.567, "Ag": 0.891, "Pd": 0.738},
+            "5s_bottom_m0p45_m0p25": {"total": 1.037},
+            "per_l_total": {"l0": 1.03, "l1": 0.834, "l2": 0.655, "l3": 1.117, "l4": 0.83}
+          },
+          "baandi_vs_must_cc1": {
+            "window_ha": [-1.5496, 0.6588],
+            "total": 7.301,
+            "Ag": 10.595,
+            "Pd": 5.641,
+            "4d_core_m0p25_p0p05": {"total": 5.77, "Ag": 11.035, "Pd": 2.954},
+            "5s_bottom_m0p45_m0p25": {"total": 6.7}
+          },
+          "jukkr_vs_must_cc1": {
+            "window_ha": [-1.5496, 0.651],
+            "total": 7.016,
+            "Ag": 10.147,
+            "Pd": 5.328,
+            "4d_core_m0p25_p0p05": {"total": 5.291, "Ag": 10.239, "Pd": 2.445},
+            "5s_bottom_m0p45_m0p25": {"total": 6.791}
+          }
+        },
+        "v_avg_zero_sensitivity_baandi_vs_jukkr": {
+          "delta_ef_baandi_minus_jukkr_mha": -0.38,
+          "total_l1_pct": 0.403,
+          "Ag_l1_pct": 0.471,
+          "Pd_l1_pct": 0.463
+        },
+        "observables": {
+          "baandi": {
+            "ef_minus_vavg_rws_ha": 0.2412,
+            "dq_Ag": -0.021818,
+            "dq_Pd": 0.021818,
+            "dos_ef_per_ha": {"total": 24.501, "Ag": 8.347, "Pd": 40.654},
+            "int_dos_below_ef": {"total": 10.3845, "Ag": 10.9073, "Pd": 9.8618},
+            "center_4d_l2_ev": {"Ag": -3.622, "Pd": -1.88},
+            "width_2sigma_4d_l2_ev": {"Ag": 3.028, "Pd": 3.209}
+          },
+          "jukkr": {
+            "ef_minus_vavg_rws_ha": 0.24158,
+            "dq_Ag": -0.021833,
+            "dq_Pd": 0.021833,
+            "dos_ef_per_ha": {"total": 23.695, "Ag": 8.224, "Pd": 39.165},
+            "int_dos_below_ef": {"total": 10.4039, "Ag": 10.9106, "Pd": 9.8972},
+            "center_4d_l2_ev": {"Ag": -3.637, "Pd": -1.893},
+            "width_2sigma_4d_l2_ev": {"Ag": 3.028, "Pd": 3.208}
+          },
+          "must_cc1": {
+            "ef_minus_vavg_rws_ha": 0.249583,
+            "dq_Ag": -0.04375,
+            "dq_Pd": 0.04375,
+            "dos_ef_per_ha": {"total": 22.196, "Ag": 7.544, "Pd": 36.848},
+            "int_dos_below_ef": {"total": 10.319, "Ag": 10.8728, "Pd": 9.7651}
+          }
+        }
+      },
+      "ni90cr10_fcc": {
+        "composition": {"Ni": 0.9, "Cr": 0.1},
+        "a_bohr": 6.6934,
+        "r_ws_bohr": 2.61576,
+        "lmax": 4,
+        "k_mesh": [20, 20, 20],
+        "baandi_scf": {
+          "electrostatics": "none",
+          "contour_e_bot_ha": -0.65,
+          "iterations": 40,
+          "cpa_dual_start_check_passed_all_iters": true,
+          "max_cpa_t_res": 9.815e-09
+        },
+        "valence_window_canonical_m1p000_p0p555_ha": {
+          "baandi_vs_jukkr": {
+            "total": 0.761,
+            "Ni": 0.809,
+            "Cr": 0.669,
+            "3d_core_m0p25_p0p10": {"total": 0.724, "Ni": 0.787, "Cr": 0.605},
+            "4s_bottom_m0p45_m0p25": {"total": 1.538, "Ni": 1.551, "Cr": 1.402},
+            "above_3d_p0p10_p0p555": {"total": 0.833, "Ni": 0.841, "Cr": 0.806},
+            "per_l_total": {"l0": 1.122, "l1": 0.892, "l2": 0.784, "l3": 0.728, "l4": 0.873}
+          },
+          "baandi_vs_must_cc1": {
+            "total": 3.002,
+            "Ni": 3.105,
+            "Cr": 3.917,
+            "3d_core_m0p25_p0p10": {"total": 1.53, "Ni": 1.679, "Cr": 2.51},
+            "4s_bottom_m0p45_m0p25": {"total": 12.876, "Ni": 12.283, "Cr": 21.215},
+            "above_3d_p0p10_p0p555": {"total": 6.848, "Ni": 6.901, "Cr": 6.955}
+          },
+          "jukkr_vs_must_cc1": {
+            "total": 2.918,
+            "Ni": 2.94,
+            "Cr": 3.866,
+            "3d_core_m0p25_p0p10": {"total": 1.399, "Ni": 1.427, "Cr": 2.474},
+            "4s_bottom_m0p45_m0p25": {"total": 12.075, "Ni": 11.59, "Cr": 17.962},
+            "above_3d_p0p10_p0p555": {"total": 6.849, "Ni": 6.936, "Cr": 6.796}
+          }
+        },
+        "cr_3p_semicore_window_separate_m1p640_m1p000_ha": {
+          "baandi_vs_jukkr": {"total": 3.422, "Ni": 0.41, "Cr": 3.542},
+          "baandi_vs_must_cc1": {"total": 32.803, "Ni": 3.969, "Cr": 33.96},
+          "jukkr_vs_must_cc1": {"total": 34.431, "Ni": 4.222, "Cr": 35.635},
+          "cr_3p_eigenvalues_rel_vmtz_ha": {
+            "baandi_dirac_3p3_2": -1.224627,
+            "baandi_dirac_3p1_2": -1.263328,
+            "must_dirac_cc1_3p3_2": -1.224161,
+            "must_dirac_cc1_3p1_2": -1.262385,
+            "baandi_minus_must_3p3_2_mha": -0.466,
+            "jukkr_scalar_rel_3p": -1.23
+          }
+        },
+        "v_avg_zero_sensitivity_baandi_vs_jukkr": {
+          "delta_ef_baandi_minus_jukkr_mha": -0.378,
+          "window_ha": [-0.65, 0.9],
+          "total_l1_pct": 0.523,
+          "Ni_l1_pct": 0.532,
+          "Cr_l1_pct": 0.727
+        },
+        "observables_valence_m1p00_to_0_ha": {
+          "baandi": {
+            "ef_minus_vavg_rws_ha": 0.337285,
+            "dq_Ni": 0.023785,
+            "dq_Cr": -0.214061,
+            "dos_ef_per_ha": {"total": 54.911, "Ni": 55.593, "Cr": 48.773},
+            "int_dos_valence": {"total": 9.3331, "Ni": 9.7058, "Cr": 5.979},
+            "center_3d_l2_ev": {"Ni": -1.69, "Cr": -1.074},
+            "width_2sigma_3d_l2_ev": {"Ni": 3.071, "Cr": 3.763}
+          },
+          "jukkr": {
+            "ef_minus_vavg_rws_ha": 0.337663,
+            "dq_Ni": 0.023724,
+            "dq_Cr": -0.213521,
+            "dos_ef_per_ha": {"total": 53.849, "Ni": 54.373, "Cr": 49.136},
+            "int_dos_valence": {"total": 9.3532, "Ni": 9.7294, "Cr": 5.9668},
+            "center_3d_l2_ev": {"Ni": -1.701, "Cr": -1.072},
+            "width_2sigma_3d_l2_ev": {"Ni": 3.071, "Cr": 3.766}
+          },
+          "must_cc1": {
+            "ef_minus_vavg_rws_ha": 0.339855,
+            "dq_Ni": 0.03782,
+            "dq_Cr": -0.34036,
+            "dos_ef_per_ha": {"total": 54.069, "Ni": 54.613, "Cr": 49.167},
+            "int_dos_valence": {"total": 9.3316, "Ni": 9.7171, "Cr": 5.8623}
+          }
+        }
+      }
+    }
+  },
+  "regime_c_same_code_external_reproducibility": {
+    "status": "SEPARATE_CHECK_NO_HELD_OUT_VALUES_DISCLOSED",
+    "note": "Same-code reproducibility checks of external tools under matched input settings are strictly separated from cross-code validation and no private or held-out external reference numbers are disclosed in this repository."
+  },
+  "must_charge_correction_causal_ab": {
+    "sole_1_line_diff": "Include CPA/SRO Charge Correction :: 1 vs 0",
+    "eta_ha": 0.005,
+    "energy_shift_ha": 0.0,
+    "inner_cpa_warnings": 0,
+    "cases": {
+      "ag50pd50_fcc": {
+        "dq_Ag_cc1_to_cc0": [-0.04375, -0.02881],
+        "vmad_Ag_ry_cc1_to_cc0": [0.01629, 0.0],
+        "ef_minus_vavg_rws_ha_cc1_to_cc0": [0.24958, 0.25017],
+        "direct_cc1_vs_cc0_l1_pct": {"full_total": 1.223, "full_Ag": 2.095, "full_Pd": 0.801, "4d_total": 1.71, "4d_Ag": 3.036, "4d_Pd": 1.047},
+        "baandi_vs_must_full_l1_pct_cc1_to_cc0": [7.287, 7.957],
+        "baandi_vs_must_4d_l1_pct_cc1_to_cc0": [5.77, 6.956],
+        "jukkr_vs_must_full_l1_pct_cc1_to_cc0": [7.016, 7.695]
+      },
+      "ni90cr10_fcc": {
+        "dq_Cr_cc1_to_cc0": [-0.34036, -0.21297],
+        "vmad_Cr_ry_cc1_to_cc0": [0.14383, 0.0],
+        "ef_minus_vavg_rws_ha_cc1_to_cc0": [0.33986, 0.33954],
+        "baandi_minus_must_v_cr_rws_mha_cc1_to_cc0": [-26.63, -0.54],
+        "direct_cc1_vs_cc0_l1_pct": {"valence_total": 0.372, "valence_Cr": 2.3, "3d_total": 0.35, "3d_Cr": 2.499, "cr_3p_separate": 17.133},
+        "baandi_vs_must_valence_l1_pct_cc1_to_cc0": [3.002, 2.953],
+        "baandi_vs_must_3d_total_l1_pct_cc1_to_cc0": [1.53, 1.384],
+        "baandi_vs_must_3d_Cr_l1_pct_cc1_to_cc0": [2.51, 1.364],
+        "jukkr_vs_must_3d_Cr_l1_pct_cc1_to_cc0": [2.474, 1.469],
+        "baandi_vs_must_cr_3p_l1_pct_cc1_to_cc0": [32.78, 48.99],
+        "jukkr_vs_must_cr_3p_l1_pct_cc1_to_cc0": [34.42, 50.23]
+      },
+      "cu50ni50_fcc": {
+        "dq_Cu_cc1_to_cc0": [-0.00971, -0.00635],
+        "vmad_Cu_ry_cc1_to_cc0": [0.00408, 0.0],
+        "ef_minus_vavg_rws_ha_cc1_to_cc0": [0.32087, 0.32096],
+        "direct_cc1_vs_cc0_l1_pct": {"full_total": 0.176, "full_Cu": 0.395, "full_Ni": 0.142, "3d_total": 0.219},
+        "baandi_vs_must_full_l1_pct_cc1_to_cc0": [3.965, 4.092],
+        "baandi_vs_must_3d_l1_pct_cc1_to_cc0": [2.401, 2.596],
+        "jukkr_vs_must_full_l1_pct_cc1_to_cc0": [3.708, 3.818]
+      }
+    },
+    "causal_scope_caveat": "Switching Include CPA/SRO Charge Correction from 1 to 0 reduces |dQ| by 34%-37% across all three alloys, collapses Ni90Cr10 boundary V_Cr(R_WS) offset 49x, and nearly halves Ni90Cr10 Cr 3d VBS L1 (2.51% -> 1.36%). It does NOT explain the residual Ag50Pd50 (~7.3%-8.0%), Cu50Ni50 (~3.8%-4.1%), Ni90Cr10 valence (~3.0%), or Cr 3p semicore (32.8% -> 49.0%) differences, and does NOT prove a unique physical cause for remaining cross-code differences."
+  },
+  "ag50pd50_seeding_and_fail_closed_diagnostics": {
+    "production_gate_status": "FAIL_CLOSED_PRESERVED_UNRELAXED",
+    "dual_start_tol": 1e-06,
+    "unmixed_cpa_res_tol": 1e-08,
+    "seeded_pure_component_start": {
+      "scf_iters_passed": "155/155",
+      "contour_nodes_passed_iter0": "32/32",
+      "contour_nodes_passed_iter155": "32/32",
+      "baandi_vs_jukkr_full_l1_pct": 0.67,
+      "baandi_vs_jukkr_4d_l1_pct": 0.567
+    },
+    "raw_atomic_start_fail_closed": {
+      "iter0_nodes_passed": "32/32",
+      "anderson_beta_0p1": {
+        "first_failing_step": "iter 2->3 [eval 1]",
+        "e_f_ha": 0.061076,
+        "delta_v_rws_mha": -101.906,
+        "nodes_0_to_30_max_tdiff": 1.482e-08,
+        "sole_failing_node": 31,
+        "node31_im_z_ha": 0.00185,
+        "node31_t_diff_inf": 0.366764,
+        "node31_tau_diff_inf": 0.311563,
+        "harmonic_cancel_min_rho": 0.0699,
+        "max_t_vca_over_t_ata": 203.91,
+        "ata_max_im_tau": -1.84e-08,
+        "vca_max_im_tau": 0.1578
+      },
+      "linear_beta_0p03": {
+        "first_failing_step": "iter 9->10 [eval 3]",
+        "e_f_ha": 0.138581,
+        "delta_v_rws_mha": -45.279,
+        "nodes_0_to_30_max_tdiff": 1.527e-08,
+        "sole_failing_node": 31,
+        "node31_im_z_ha": 0.002017,
+        "node31_t_diff_inf": 0.099494,
+        "node31_tau_diff_inf": 0.191239,
+        "mechanism": "Pd s/p Ramsauer zero-crossing giving positive init Im(t_VCA) = +3.649e-3",
+        "ata_max_im_tau": -2.376e-07,
+        "vca_max_im_tau": 0.106
+      }
+    },
+    "offline_diagnostic_analysis_only": {
+      "production_solver_modified": false,
+      "d1_causality_note": "Real-space ASA DOS_c remains positive on VCA unphysical root (+188.99 / +6.58 /Ha); near real axis (Node 31), max Im(tau_ii) <= 0 cleanly rejects VCA (+0.158, +0.106) and accepts ATA (< 0).",
+      "d2_im_z_continuation_0p50_to_eta31": {
+        "all_steps_unmixed_res_lt_1e8": true,
+        "max_ata_vs_vca_chain_diff": 1.486e-08,
+        "selected_branch": "ATA",
+        "dist_to_direct_ata_anderson": 1.496e-08,
+        "dist_to_direct_ata_linear": 1.218e-08
+      },
+      "d3_contour_adjacent_warm_start_vs_ata": {
+        "anderson_iter2_nodes_passed": "32/32",
+        "anderson_iter2_max_tdiff": 1.447e-08,
+        "linear_iter9_nodes_passed": "32/32",
+        "linear_iter9_max_tdiff": 1.599e-08,
+        "native_seed_iter0_nodes_passed": "32/32",
+        "native_seed_iter155_nodes_passed": "32/32"
+      },
+      "d3_adversarial_negative_control": {
+        "cases_tested": 9,
+        "unphysical_branches_caught_fail_closed": "100% (zero uncaught)"
+      }
+    }
+  },
+  "negative_controls": {
+    "ni90cr10_must_ata_only_max_em_0": {
+      "sole_1_line_diff": "Maximum Effective Medium Iterations :: 1000 -> 0",
+      "inner_cpa_blocks_ata_vs_cpa": [0, 261],
+      "direct_ata_vs_cpa_l1_pct": {
+        "3d_core_total": 2.335,
+        "3d_core_Ni": 2.778,
+        "3d_core_Cr": 5.287,
+        "3d_core_Cr_linf_pct": 21.611,
+        "valence_total": 1.924,
+        "valence_Cr": 3.964
+      },
+      "dos_cr_ef_per_ha": {
+        "baandi_cpa": 48.77,
+        "jukkr_cpa": 49.14,
+        "must_cpa": 49.17,
+        "must_ata": 41.95,
+        "ata_drop_vs_cpa_pct": -14.68
+      },
+      "cross_code_3d_core_degradation_cpa_to_ata_l1_pct": {
+        "vs_baandi_total": [1.531, 3.267],
+        "vs_baandi_Cr": [2.509, 6.415],
+        "vs_jukkr_total": [1.399, 3.282],
+        "vs_jukkr_Cr": [2.475, 6.548]
+      }
+    },
+    "pure_ag_must_nonrelativistic_val_rel_0": {
+      "sole_1_line_diff": "Val. Electron Rel (>= 0) :: 1 -> 0 (Core Electron Rel :: 1 unchanged)",
+      "scf_iters_converged": 31,
+      "delta_ef_nr_minus_sr_ry": 0.015947,
+      "delta_ef_nr_minus_sr_ev": 0.217,
+      "band_4d_center_rel_ef_ev_sr_to_nr": [-4.442, -4.522],
+      "direct_nr_vs_sr_l1_pct": {
+        "4d_window_m0p35_m0p05": 7.51,
+        "4d_window_linf_pct": 16.009,
+        "valence_m0p50_p0p50": 6.131,
+        "full_shared": 5.594
+      },
+      "cross_code_4d_degradation_sr_to_nr_l1_pct": {
+        "vs_baandi_sr": [19.606, 24.006],
+        "vs_jukkr_sr": [21.027, 25.381]
+      }
+    }
+  }
+}

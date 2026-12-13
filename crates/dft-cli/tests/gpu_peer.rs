@@ -445,6 +445,209 @@ fn gpu_peer_python_comparator_selftest_passes() {
     );
 }
 
+/// Helper for the 5x7x9 signed-mode local-potential fixture:
+/// - `q = (1, -1, 2)`, `g = (-1, 2, -1)`
+/// - `V(r) = 0.23 + 0.7 * cos(2*pi*q.r) - 0.4 * sin(2*pi*q.r)` Ha
+/// - Sole PW coefficient `0.6 + 0.8i` at `g`
+/// - Deliberately unsorted gather Millers `[g - q, (2, -2, 0), g + q, g]`
+///   `= [(-2, 3, -3), (2, -2, 0), (0, 1, 1), (-1, 2, -1)]`
+/// Returns `(v_r, g_to_fft_linear, direct_discrete_sum_re_im, expected_analytic_re_im)`.
+fn signed_mode_5x7x9_fixture() -> (Vec<f64>, Vec<u32>, [(f64, f64); 4], [(f64, f64); 4]) {
+    let (nx, ny, nz) = (5_usize, 7_usize, 9_usize);
+    let n_grid = nx * ny * nz;
+    let q = [1_i32, -1, 2];
+    let g = [-1_i32, 2, -1];
+    let a = (0.6_f64, 0.8_f64);
+    let gather_millers = [[-2_i32, 3, -3], [2, -2, 0], [0, 1, 1], [-1, 2, -1]];
+    let two_pi = 2.0 * std::f64::consts::PI;
+
+    let wrap = |m: i32, dim: usize| -> usize { m.rem_euclid(dim as i32) as usize };
+    let g_to_fft: Vec<u32> = gather_millers
+        .iter()
+        .map(|&[mx, my, mz]| {
+            let ix = wrap(mx, nx);
+            let iy = wrap(my, ny);
+            let iz = wrap(mz, nz);
+            ((ix * ny + iy) * nz + iz) as u32
+        })
+        .collect();
+
+    let mut v_r = Vec::with_capacity(n_grid);
+    let mut direct = [(0.0_f64, 0.0_f64); 4];
+    for ix in 0..nx {
+        let rx = ix as f64 / nx as f64;
+        for iy in 0..ny {
+            let ry = iy as f64 / ny as f64;
+            for iz in 0..nz {
+                let rz = iz as f64 / nz as f64;
+                let qr = two_pi * (q[0] as f64 * rx + q[1] as f64 * ry + q[2] as f64 * rz);
+                let v = 0.23 + 0.7 * qr.cos() - 0.4 * qr.sin();
+                v_r.push(v);
+
+                // u(r) = a * exp(+2*pi*i * g.r)
+                let gr = two_pi * (g[0] as f64 * rx + g[1] as f64 * ry + g[2] as f64 * rz);
+                let (sg, cg) = gr.sin_cos();
+                let u_re = a.0 * cg - a.1 * sg;
+                let u_im = a.0 * sg + a.1 * cg;
+                let vu_re = v * u_re;
+                let vu_im = v * u_im;
+
+                // Forward DFT at each gather Miller: (1/N) * sum_r V(r)*u(r)*exp(-2*pi*i * G.r)
+                for (slot, &[mx, my, mz]) in direct.iter_mut().zip(&gather_millers) {
+                    let mr = two_pi * (mx as f64 * rx + my as f64 * ry + mz as f64 * rz);
+                    let (sm, cm) = mr.sin_cos();
+                    // exp(-i*mr) = cm - i*sm
+                    slot.0 += vu_re * cm + vu_im * sm;
+                    slot.1 += vu_im * cm - vu_re * sm;
+                }
+            }
+        }
+    }
+    let inv_n = 1.0 / (n_grid as f64);
+    for slot in &mut direct {
+        slot.0 *= inv_n;
+        slot.1 *= inv_n;
+    }
+
+    let analytic = [
+        (0.37, 0.16),   // g - q
+        (0.0, 0.0),     // (2, -2, 0)
+        (0.05, 0.40),   // g + q
+        (0.138, 0.184), // g
+    ];
+    (v_r, g_to_fft, direct, analytic)
+}
+
+#[test]
+fn signed_mode_local_potential_discrete_sum_oracle() {
+    let (_, g_to_fft, direct, analytic) = signed_mode_5x7x9_fixture();
+    // Confirm the gather map is deliberately unsorted and injective.
+    assert!(!g_to_fft.windows(2).all(|w| w[0] < w[1]));
+    for (idx, (&(dr, di), &(er, ei))) in direct.iter().zip(&analytic).enumerate() {
+        let err = (dr - er).hypot(di - ei);
+        assert!(
+            err <= 1e-13,
+            "row {idx}: discrete sum ({dr:.15}, {di:.15}) != analytic ({er}, {ei}), err={err:.3e}"
+        );
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "H200 CUDA hardware test; run with --features cuda --release -- --ignored --test-threads=1"]
+fn h200_signed_mode_local_potential_unsorted_gather_and_resident_shift() {
+    use dft_numerics::cuda_backend::Session;
+    use dft_numerics::linalg::ComplexMatrix;
+
+    let dims = [5_usize, 7, 9];
+    let n_grid = dims[0] * dims[1] * dims[2];
+    let (v_r, g_to_fft, direct, analytic) = signed_mode_5x7x9_fixture();
+
+    let mut x_host = ComplexMatrix::zeros(4, 1).expect("alloc host x");
+    x_host[(3, 0)].re = 0.6;
+    x_host[(3, 0)].im = 0.8;
+
+    let mut session = Session::new(0, None).expect("open H200 CUDA session");
+    let mut d_v = session.upload_f64(&v_r).expect("upload V(r)");
+    let d_map = session.upload_u32(&g_to_fft).expect("upload unsorted map");
+    let d_kin = session.upload_f64(&[0.0; 4]).expect("upload zero kinetic");
+    let d_x = session.upload_matrix(&x_host, 1).expect("upload x");
+    let mut d_out = session.alloc_matrix(4, 1, 1).expect("alloc out");
+    let mut d_box = session.alloc_c64(n_grid).expect("alloc FFT box");
+
+    // Apply #1: local-only operator (kinetic = 0, no nonlocal) on 5x7x9 grid.
+    let inv_n = 1.0 / (n_grid as f64);
+    session
+        .scatter_pw_to_fft_batch(d_x.view(), &d_map, &mut d_box, n_grid)
+        .expect("scatter #1");
+    session
+        .fft_3d_z2z_backward(dims, 1, &mut d_box)
+        .expect("ifft #1");
+    session
+        .mul_real_potential_batch(&mut d_box, 1, &d_v)
+        .expect("mul V #1");
+    session
+        .fft_3d_z2z_forward(dims, 1, &mut d_box)
+        .expect("fft #1");
+    session
+        .gather_fft_scale_add_kinetic_batch(
+            &d_box,
+            &d_map,
+            n_grid,
+            inv_n,
+            &d_kin,
+            d_x.view(),
+            d_out.view_mut(),
+        )
+        .expect("gather #1");
+    let hx1 = session.download_matrix(&d_out).expect("download hx1");
+
+    for idx in 0..4 {
+        let got = hx1[(idx, 0)];
+        let (dr, di) = direct[idx];
+        let (er, ei) = analytic[idx];
+        let err_direct = (got.re - dr).hypot(got.im - di);
+        let err_analytic = (got.re - er).hypot(got.im - ei);
+        assert!(
+            err_direct <= 1e-12 && err_analytic <= 1e-12,
+            "row {idx}: GPU ({:.15}, {:.15}) vs direct ({dr:.15}, {di:.15}) / analytic ({er}, {ei})",
+            got.re,
+            got.im
+        );
+    }
+
+    // Resident constant-shift check: shift V(r) -> V(r) + c in place with ZERO new allocations.
+    let allocs_before = session.budget().allocation_count;
+    let c_shift = 0.375_f64;
+    let v_shifted: Vec<f64> = v_r.iter().map(|&v| v + c_shift).collect();
+    session
+        .write_f64(&mut d_v, &v_shifted)
+        .expect("in-place resident V update");
+
+    session
+        .scatter_pw_to_fft_batch(d_x.view(), &d_map, &mut d_box, n_grid)
+        .expect("scatter #2");
+    session
+        .fft_3d_z2z_backward(dims, 1, &mut d_box)
+        .expect("ifft #2");
+    session
+        .mul_real_potential_batch(&mut d_box, 1, &d_v)
+        .expect("mul V #2");
+    session
+        .fft_3d_z2z_forward(dims, 1, &mut d_box)
+        .expect("fft #2");
+    session
+        .gather_fft_scale_add_kinetic_batch(
+            &d_box,
+            &d_map,
+            n_grid,
+            inv_n,
+            &d_kin,
+            d_x.view(),
+            d_out.view_mut(),
+        )
+        .expect("gather #2");
+    let hx2 = session.download_matrix(&d_out).expect("download hx2");
+
+    let allocs_after = session.budget().allocation_count;
+    assert_eq!(
+        allocs_after, allocs_before,
+        "resident potential shift + reapply must not allocate new device buffers (before={allocs_before}, after={allocs_after})"
+    );
+
+    for idx in 0..4 {
+        let delta_re = hx2[(idx, 0)].re - hx1[(idx, 0)].re;
+        let delta_im = hx2[(idx, 0)].im - hx1[(idx, 0)].im;
+        let exp_re = c_shift * x_host[(idx, 0)].re;
+        let exp_im = c_shift * x_host[(idx, 0)].im;
+        let err = (delta_re - exp_re).hypot(delta_im - exp_im);
+        assert!(
+            err <= 1e-12,
+            "row {idx}: shift delta ({delta_re:.15}, {delta_im:.15}) != c*x ({exp_re:.15}, {exp_im:.15}), err={err:.3e}"
+        );
+    }
+}
+
 // ============================================================================
 // H200 Hardware Acceptance Tests (`#[ignore]` on non-GPU CI)
 // Run with:

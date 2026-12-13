@@ -883,8 +883,9 @@ mode = "off"
 #[test]
 #[ignore = "H200 CUDA hardware test; requires PSEUDO_DIR with PseudoDojo NC-SR v0.4 PBE {Si,Mg,O}.upf"]
 fn h200_real_upf_paired_acceptance_cases_1_to_4() {
-    let pseudo_dir = std::env::var("PSEUDO_DIR")
-        .unwrap_or_else(|_| "/home/work/test/baandi-claude-main/pseudo/dojo".to_owned());
+    let pseudo_dir = std::env::var("PSEUDO_DIR").expect(
+        "PSEUDO_DIR must be set to a directory containing PseudoDojo NC-SR v0.4 PBE {Si,Mg,O}.upf",
+    );
     for upf in ["Si.upf", "Mg.upf", "O.upf"] {
         let p = Path::new(&pseudo_dir).join(upf);
         assert!(
@@ -998,8 +999,9 @@ fn h200_real_upf_paired_acceptance_cases_1_to_4() {
 #[test]
 #[ignore = "H200 CUDA hardware test; proves fresh-H shadow and GPU verification counters"]
 fn h200_fresh_h_and_verification_gpu_counter_proof() {
-    let pseudo_dir = std::env::var("PSEUDO_DIR")
-        .unwrap_or_else(|_| "/home/work/test/baandi-claude-main/pseudo/dojo".to_owned());
+    let pseudo_dir = std::env::var("PSEUDO_DIR").expect(
+        "PSEUDO_DIR must be set to a directory containing PseudoDojo NC-SR v0.4 PBE {Si,Mg,O}.upf",
+    );
     let si_upf = Path::new(&pseudo_dir).join("Si.upf");
     assert!(si_upf.is_file(), "missing {}", si_upf.display());
 

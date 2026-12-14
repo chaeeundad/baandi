@@ -121,13 +121,13 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-13 基于提交 44e9f977 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-14 基于提交 70e79fac 制作;如数字或措辞有出入,以英文 README.md 为准。
 
-截至 2026-12-13 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
+截至 2026-12-14 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
 **目前可用于:** 使用 LDA 或 PBE、在 Gamma 点或 k 网格上计算绝缘体周期体系的总能量、本征值和电子密度。可复现的运行:结果文件带有哈希、选项和能量审计。非极化固定占据体系的固定晶胞离子弛豫,包括一个可选的预条件 L-BFGS 优化器。受支持的非极化 PBE/LDA 范围内的隐式溶剂、固定电势(巨正则)、静电 QM/MM 与 DFT-CES(2) 计算。实验性的响应工作流:多能带 NSCF、在测试过的设置下的介电常数和 RPA 关联能,以及带 Wannier90 文件交换的局域轨道投影。
 
-**尚不可用:** 磁性和金属材料的普遍精度、通用 DFT+U 或 cRPA 参数、自旋或有限温度弛豫、Hubbard 力与杂化泛函。自旋、NLCC、Fermi–Dirac 的验证有限。
+**尚不可用:** 磁性和金属材料的普遍精度、通用 DFT+U 或 cRPA 参数、自旋或有限温度弛豫、杂化泛函。自旋、NLCC、Fermi–Dirac 的验证有限。
 
 **速度:** 当前的计时结论使用 docs/performance/comparison-rules.md 和 docs/performance/qe-vs-baandi-current.md 中带日期的同模型表格和条件匹配协议。2026-11-05 的转述描述的是较早的实现,并不代表当前参考驱动的性能。Real-Gamma 和 MPI 路径已实现。最新的 dev08 快照,MPI 8 个 rank 对 QE MPI 8 个 rank,各运行一次(2026-11-26,[尝试记录(attempts ledger)](docs/performance/attempts-ledger.md)):BAANDI 墙钟时间与 QE 墙钟时间之比,验证关闭时为 1.06x(si64)和 1.09x(si128),验证开启时为 1.49x 和 1.40x;目标是验证关闭时 0.90x。
 
@@ -156,7 +156,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | 固定上/下自旋电子数的共线自旋 | LDA-PW 与 PBE;合成解析 oracle 与零磁矩 oracle。没有经过验证的磁性材料基态;非共线与自旋轨道耦合仍不可用。[证据](crates/dft-engine/tests/collinear-evidence.json)。 |
 | 物理 | Grimme DFT-D3 色散(BJ 与零阻尼) | 可选构建(`--features dftd3`),在运行时加载官方 simple-dftd3 1.7.0 库;在 SCF 之后加到能量、力、应力和弛豫中。与 s-dftd3 程序一致到 1e-16 Ha,与有限差分一致到 1e-10 Ha/Bohr;与 QE vdw_corr='dft-d3' 的比较待进行。[ADR](docs/decisions/0048-dftd3-dispersion.md)。 |
 | 物理 | 非线性芯修正与 PseudoDojo NC 文件支持 | 独立的文件头检查与合成 NLCC oracle;Si/MgO 体相冒烟测试,与 QE 的比较待进行。数据集仍未获认证;超软赝势和 PAW 文件另行列出。[证据](tests/reference/datasets/p13c-status.json)。 |
-| 物理 | 原子力 | NC LDA/PBE、NLCC、固定自旋和 Fermi-Dirac,来自经过验证的 standard 态(默认)或 strict 认证态;能量有限差分与独立的标量检查。不支持 DFT+U 力;与 QE 的比较待进行。[证据](tests/reference/forces/manifest.json)。 |
+| 物理 | 原子力 | NC LDA/PBE、NLCC、固定自旋和 Fermi-Dirac,来自经过验证的 standard 态(默认)或 strict 认证态;能量有限差分与独立的标量检查。这些验证算例尚未与 QE 比较。[证据](tests/reference/forces/manifest.json)。 |
 | 物理 | 空间群对称性(k 点约化、密度对称化) | 可选的 k 点约化与密度对称化;完整/约化、自旋和有限温度检查。不支持磁性自旋交换;与 QE 的比较待进行。[证据](tests/reference/symmetry/evidence.json)。 |
 | 响应 | 多能带 NSCF、介电响应与 ACFDT–RPA 关联能 | 实验性的 `nscf`、`dielectric` 和 `rpa` 工作流。[R1–R3 比对](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy)适用于测试过的设置与约定。 |
 | 局域轨道 | 原子轨道投影与 Wannier90 文件交换 | `subspace` 将平面波态投影到局域轨道上并导出实空间跃迁积分。`wannier-export` 为外部 Wannier90 写出输入,其规范可由 `subspace` 读回。支持 Fermi-Dirac 金属和共线自旋;会拒绝切分简并组的能带窗口。[外部比对](tests/reference/response/r4/README.md)待进行。 |
@@ -171,7 +171,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 多尺度 | 静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(Track C) | 可选的 `[embedding]` 输入(带精确周期性 QM-MM Ewald 交叉求和的点电荷与高斯展宽 MM 电荷,或 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 网格及零均值 `electrostatic_potential` `.cube` 导出)、带 PBC 感知仿射连接原子投影的 Python `SubtractiveQMMM` 以及 `DftCesDriver`,在 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) 中被接受并于 2026-11-30 合并进 main。没有 `[embedding]` 时结果与纯平面波运行逐位相同(PseudoDojo PBE H2O |dE|=0, max|dF|=0)。在真实 PseudoDojo PBE H2O 上对照中心有限差分进行了检查(QM 力误差 7.0e-7 Ha/Bohr,展宽/点 MM 力误差 7.2e-9 与 5.7e-9 Ha/Bohr,DFT-CES(2) QM 力误差 6.3e-7 Ha/Bohr,MPI 1 与 4 个 rank 相差在 6.6e-13 Ha 以内),并有 21 个 Lean 4 证明(涵盖溶剂化、巨正则、cRPA 与嵌入共 80 条经过公理检查的命题)。在溶剂化、巨正则、symmetry!=off、应力和 strict-oracle 路径上会被拒绝;尚未与其他 QM/MM 或 DFT-CES 代码进行比较。 |
 | 基组 | 平面波与原子轨道混合(PW+AO)求解器 | 通过 `[mixed_basis]` 启用联合变分 PW+AO SCF，支持非自旋极化的 Γ 点及 k 点网格、固定或 Fermi–Dirac 占据、LDA/PBE 及 MPI k 点分布。 解析 Pulay 力和固定占据下的固定晶胞离子弛豫。与 SCF 后的 AO 投影不同，这会改变 SCF 本身的基组。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 | 动力学 | 固定晶胞 NVE BOMD 与谐波声子 | 关闭对称性的 NC 纯 PW。默认中央差分，对无 NLCC 且有带隙的 LDA 可选单进程 DFPT。 [范围](docs/reference/agent-capabilities.md#phonons-and-md). |
-| SCF | Dudarev DFT+U | Reference 自旋或 Fermi–Dirac SCF。非磁性 NC PW+AO Fermi–Dirac 使用独立路径。不支持非零 U 的导数。 |
+| SCF | Dudarev DFT+U | Reference 自旋或 Fermi–Dirac SCF。非磁性 NC PW+AO Fermi–Dirac 使用独立路径。非零 U 的力和固定 Miller 基组应力支持固定占据的串行 NC 纯 PW 计算,可用 atomic 和 ortho-atomic 投影子。不支持非零 U 的结构弛豫、Pulay 评估、PW+AO 或多进程导数。 [力](https://github.com/chaeeundad/baandi/pull/208) · [应力](https://github.com/chaeeundad/baandi/pull/261). |
 | 输运 | `baandi negf-bulk` | 从正交归一基底的 H(R) 计算零偏压体相透射率的实验功能。独立的 3D Poisson 求解器不提供自洽输运。 [证据](docs/validation/negf-phase2-p2a.md). |
 | CLI | 共享 TOML | 单进程非磁性固定占据纯 PW 的能带和 DOS 共享 SCF。 [范围](docs/architecture/shared-toml-workflows.md). |
 | CES | DFT-CES/CES2 | 实验功能包括 ASE、多进程 LAMMPS、持久会话和内存网格交换。集体 QM MPI 仅用于固定构型非磁性 NC 纯 PW。 |
@@ -198,7 +198,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-13 基于提交 44e9f977 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-14 基于提交 70e79fac 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -307,7 +307,7 @@ Rust 与独立的 Python 文件头读取器对 5 个文件(O、Ni、Al、Mg、Si
 | Si | 5.43e-09 | 5.55e-07 |
 | MgO | 2.81e-08 | 3.11e-05 |
 
-不确定度涵盖 SCF、截断能和 FFT 网格检查;它不是导数误差。两个和都低于 1e-04 Ha/Bohr 真实力上限的三分之一。这些结果并不能确立赝势的可迁移性。存储的运行使用的是 strict 认证态;自 ADR 0043 起,力也来自通过了不动点验证的 standard 态(默认路径),始终带有完整的 NC 导数;不支持 DFT+U 力。自旋和有限温度的力已在引擎/CLI 中存在;ASE 适配器仍仅限 Gamma/非极化。[力的范围](docs/validation/forces.md);与 QE 的比较待进行。
+不确定度涵盖 SCF、截断能和 FFT 网格检查;它不是导数误差。两个和都低于 1e-04 Ha/Bohr 真实力上限的三分之一。这些结果并不能确立赝势的可迁移性。存储的运行使用的是 strict 认证态;自 ADR 0043 起,力也来自通过了不动点验证的 standard 态(默认路径),始终带有完整的 NC 导数。这些算例不验证非零 U 下的力。自旋和有限温度的力已在引擎/CLI 中存在;ASE 适配器仍仅限 Gamma/非极化。[力的范围](docs/validation/forces.md);与 QE 的比较待进行。
 
 Mac 开销观测(每个算例一个样本,不作为性能验收):[`tests/reference/forces/cost.json`](tests/reference/forces/cost.json)。
 
@@ -634,7 +634,7 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 ### 电子响应与关联
 
 - **可用:** 纯平面波态上的能带/DOS 和 AO 投影；在已测试条件下可试用 NSCF、介电响应、RPA 和 cRPA。
-- 部分条件下可用 Dudarev DFT+U SCF。材料验证与导数尚待完成。 [#59](https://github.com/chaeeundad/baandi/pull/59) / [#78](https://github.com/chaeeundad/baandi/issues/78).
+- 部分条件下可用 Dudarev DFT+U SCF。更广泛的材料验证尚待完成。 [#59](https://github.com/chaeeundad/baandi/pull/59) / [#78](https://github.com/chaeeundad/baandi/issues/78).
 
 ### 溶剂化与多尺度耦合
 

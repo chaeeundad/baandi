@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-13",
+ "updated": "2026-12-14",
  "legend": {
   "done": "Works today",
   "progress": "Being built now",
@@ -154,7 +154,7 @@
    "status": "done",
    "area": "Physics",
    "feature": "Atomic forces",
-   "note": "NC LDA/PBE, NLCC, fixed spin and Fermi-Dirac, from a verified standard state (default) or a strict certified one; energy finite differences and independent scalar checks. DFT+U forces unsupported; comparison with QE pending. [Evidence](tests/reference/forces/manifest.json)."
+   "note": "NC LDA/PBE, NLCC, fixed spin and Fermi-Dirac, from a verified standard state (default) or a strict certified one; energy finite differences and independent scalar checks. For these fixtures, comparison with QE is pending. [Evidence](tests/reference/forces/manifest.json)."
   },
   {
    "status": "done",
@@ -262,7 +262,7 @@
    "status": "done",
    "area": "SCF",
    "feature": "Dudarev DFT+U",
-   "note": "Reference spin or Fermi–Dirac SCF. Separate nonmagnetic NC PW+AO Fermi–Dirac path. No active-U derivatives."
+   "note": "Reference spin or Fermi–Dirac SCF. Separate nonmagnetic NC PW+AO Fermi–Dirac path. Active-U forces and frozen-Miller stress: serial NC pure PW with fixed occupations, atomic and ortho-atomic projectors. No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives. [Forces](https://github.com/chaeeundad/baandi/pull/208) · [Stress](https://github.com/chaeeundad/baandi/pull/261)."
   },
   {
    "status": "done",
@@ -290,7 +290,7 @@
   "Experimental response workflows: many-band NSCF, dielectric constants and RPA correlation energies at the tested settings, and localized-orbital projection with Wannier90 file exchange."
  ],
  "not_yet": [
-  "General magnetic and metallic accuracy, transferable DFT+U or cRPA parameters, spin or finite-temperature relaxation, Hubbard forces and hybrid functionals. Spin, NLCC and Fermi–Dirac validation remains limited."
+  "General magnetic and metallic accuracy, transferable DFT+U or cRPA parameters, spin or finite-temperature relaxation, hybrid functionals. Spin, NLCC and Fermi–Dirac validation remains limited."
  ],
  "speed": "Current timing claims use the dated same-model tables and matched-condition protocol in docs/performance/comparison-rules.md and docs/performance/qe-vs-baandi-current.md. The 2026-11-05 relay describes earlier implementations and is not current reference-driver performance. Real-Gamma and MPI paths are implemented. Latest dev08 snapshot, MPI 8 ranks against QE MPI 8 ranks, one run each (2026-11-26, [attempts ledger](docs/performance/attempts-ledger.md)): BAANDI wall over QE wall 1.06x (si64) and 1.09x (si128) with verification off, 1.49x and 1.40x with verification on; the target is 0.90x with verification off."
 }

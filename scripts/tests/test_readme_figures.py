@@ -89,7 +89,7 @@ class ReadmeEvidence(unittest.TestCase):
         m = load()
         text = "\n".join(m.structural_results())
         for phrase in ("32 time-reversal representatives to 10", "inconclusive",
-                       "DFT+U forces are unsupported",
+                       "These fixtures do not test active-U forces",
                        "CLI spin-polarized or finite-temperature relaxation is unsupported",
                        "not an error bound", "Second scalar energy reimplementation",
                        "byte-identical", "Cutoff convergence is not claimed",
@@ -164,7 +164,7 @@ class ReadmeEvidence(unittest.TestCase):
             'Fixed-cell NVE BOMD and harmonic phonons': ('NC pure PW', 'single-rank DFPT', 'without NLCC'),
             '`baandi negf-bulk`': ('zero-bias', 'orthonormal', 'does not provide self-consistent transport'),
             'Shared TOML': ('Single-rank', 'fixed-occupation', 'bands and DOS'),
-            'Dudarev DFT+U': ('SCF', 'No active-U derivatives'),
+            'Dudarev DFT+U': ('SCF', 'serial NC pure PW with fixed occupations', 'atomic and ortho-atomic', 'No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives'),
         }.items():
             with self.subTest(feature=feature):
                 self.assertEqual(by_feature[feature]['status'], 'done')

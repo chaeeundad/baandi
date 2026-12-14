@@ -1005,6 +1005,9 @@ pub fn annotations() -> Vec<Key> {
         k("relax.max_displacement_bohr", "Bohr", "Largest atomic displacement per step.").d(r("max_displacement_bohr")),
         k("relax.trust_radius_bohr", "Bohr", "Trust radius of the quasi-Newton step.").d(r("trust_radius_bohr")),
         k("relax.warm_start", "-", "Start each SCF from the previous step's state.").d(r("warm_start")),
+        k("relax.augmented_warm_start", "-", "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.")
+            .d(json!(false))
+            .note("requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation)"),
         k("relax.fire_dt", "Angstrom/sqrt(eV)", "FIRE initial time step (ASE FIRE units).").d(r("fire_dt")),
         k("relax.fire_dt_max", "Angstrom/sqrt(eV)", "FIRE maximum time step (ASE FIRE units).").d(r("fire_dt_max")),
         k("relax.start_extrapolation", "-", "Start-density predictor between ionic steps (ions mode, with warm_start).").d(r("start_extrapolation")),

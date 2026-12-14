@@ -86,6 +86,7 @@ Gate numbers and tables: spec section 11.3 (taken from these files).
 | USPP C3 MgO + controls | `out8/uspp-mgo-c3.jsonl` | pass; both controls detected (force 30.8x gate, stress refused) |
 | PAW C3 MgO at 1e-20 Ry, 1000 it. | `out7/thr1e-20-it1000.jsonl` | pass (becsum 5.7e-11); run with env overrides equal to the committed defaults |
 | PAW C3 controls (1e-13 Ry) | `out5/paw-mgo-c3-controls-thr1e-13.jsonl` | TransposeD 26.5x force gate; IdentityAtomMap SCF refused; production arm there misses becsum only (threshold) |
+| distorted MgO after PR #257: failed 1e-19 receipt, paired A/B, committed 1e-20 on main `1c6120fc` + CI-equivalent full | `out9/README.md` | cause PR #257 (SCF stopping point); all gates pass at 1e-20, check.sh full rc 0 |
 | becsum threshold scans | `out2/mgo-thr*.jsonl`, `out5/`, `out6/`, `out7/` | see spec 11.3 |
 | FD of the symmetry-on energy | `out8/fd.jsonl` | force 9.1e-9 / 6.3e-9, stress 1.8e-10 (gates 1e-6, 1e-7) |
 | CLI end to end | `out3/cli.log` | pass USPP and PAW |

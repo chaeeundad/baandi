@@ -1,6 +1,8 @@
 # USPP and PAW plan (scope decision U12, 2026-11-30)
 
-Status: **plan, 2026-11-30**. No code yet. Owner decision U12 (AGENTS.md): BAANDI
+For merged scope and open qualification work see the [current roadmap](README.md). The dated baseline below records the original plan.
+
+Status: **plan, 2026-11-30**. This predates implementation. Owner decision U12 (AGENTS.md): BAANDI
 supports the three pseudopotential classes Quantum ESPRESSO supports:
 norm-conserving (NC, present), ultrasoft (USPP) and projector augmented wave (PAW).
 This page fixes the order, the gates and the oracles before any design or code.

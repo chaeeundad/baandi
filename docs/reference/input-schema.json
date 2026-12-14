@@ -5445,6 +5445,21 @@
       "additionalProperties": false,
       "description": "Ionic and variable-cell relaxation (tasks relax, cell-relax).",
       "properties": {
+        "augmented_warm_start": {
+          "description": "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.",
+          "type": "boolean",
+          "x-baandi": {
+            "default": false,
+            "doc": "docs/user/relaxation.md",
+            "meaning": "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.",
+            "notes": "requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation)",
+            "origin": "serde",
+            "path": "relax.augmented_warm_start",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
         "cell_dofs": {
           "description": "Allowed cell deformations in cell modes.",
           "enum": [
@@ -7463,6 +7478,49 @@
             "unit": "-"
           }
         },
+        "disentangle_max_iter": {
+          "description": "Maximum iterations of SMV frozen-window disentanglement.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 200,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Maximum iterations of SMV frozen-window disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_max_iter",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "disentangle_mix": {
+          "description": "Linear mixing factor in (0, 1] for SMV disentanglement.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.5,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Linear mixing factor in (0, 1] for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_mix",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "disentangle_tol": {
+          "description": "Convergence tolerance on Delta Omega_I for SMV disentanglement.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Convergence tolerance on Delta Omega_I for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr^2"
+          }
+        },
         "eigen_tolerance_ha": {
           "description": "Residual certificate of the bands.",
           "type": "number",
@@ -7474,6 +7532,25 @@
             "path": "subspace.eigen_tolerance_ha",
             "required": false,
             "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "frozen_window_ha": {
+          "description": "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: no frozen-window disentanglement",
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.frozen_window_ha",
+            "required": false,
+            "type": "array[2]",
             "unit": "Ha"
           }
         },
@@ -8209,7 +8286,7 @@
     },
     "task": {
       "additionalProperties": false,
-      "description": "Job run by a bare `baandi` (alias subcommands ignore it).",
+      "description": "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it).",
       "properties": {
         "checkpoint_dir": {
           "description": "nscf / rpa: per-k or per-q checkpoint directory.",
@@ -8256,7 +8333,9 @@
             "subspace",
             "wannier-export",
             "crpa",
-            "transport"
+            "transport",
+            "workflow",
+            "negf-poisson-3d-model"
           ],
           "type": "string",
           "x-baandi": {
@@ -8274,12 +8353,14 @@
               "subspace",
               "wannier-export",
               "crpa",
-              "transport"
+              "transport",
+              "workflow",
+              "negf-poisson-3d-model"
             ],
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "Job to run.",
-            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type",
+            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type",
             "origin": "serde",
             "path": "task.type",
             "required": false,
@@ -8291,7 +8372,7 @@
       "type": "object",
       "x-baandi": {
         "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
-        "meaning": "Job run by a bare `baandi` (alias subcommands ignore it).",
+        "meaning": "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it).",
         "origin": "serde",
         "path": "task",
         "required": false,
@@ -8547,6 +8628,404 @@
         "meaning": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
         "origin": "serde",
         "path": "transport",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
+    "workflow": {
+      "additionalProperties": false,
+      "description": "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts).",
+      "properties": {
+        "cache": {
+          "description": "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).",
+          "enum": [
+            "reuse",
+            "off"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "reuse",
+              "off"
+            ],
+            "default": "reuse",
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).",
+            "origin": "serde",
+            "path": "workflow.cache",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "cache_dir": {
+          "description": "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).",
+          "type": "string",
+          "x-baandi": {
+            "default_rule": "absent: <output.directory>/.workflow-cache",
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).",
+            "origin": "serde",
+            "path": "workflow.cache_dir",
+            "required": false,
+            "type": "string",
+            "unit": "path"
+          }
+        },
+        "samples": {
+          "description": "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bands_nbands": {
+                "description": "Sample override of `bands.nbands` (preserves `scf_id`).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands].nbands",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `bands.nbands` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].bands_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "bands_points_per_segment": {
+                "description": "Sample override of `bands.points_per_segment` (preserves `scf_id`).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands].points_per_segment",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `bands.points_per_segment` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].bands_points_per_segment",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "dos_kgrid": {
+                "description": "Sample override of `dos.dos_kgrid` (preserves `scf_id`).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].dos_kgrid",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.dos_kgrid` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_kgrid",
+                  "required": false,
+                  "type": "array[3]",
+                  "unit": "count"
+                }
+              },
+              "dos_nbands": {
+                "description": "Sample override of `dos.nbands` (preserves `scf_id`).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].nbands",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.nbands` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "dos_sigma_ev": {
+                "description": "Sample override of `dos.sigma_ev` (preserves `scf_id`).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].sigma_ev",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.sigma_ev` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_sigma_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "dos_spacing_ev": {
+                "description": "Sample override of `dos.spacing_ev` (preserves `scf_id`).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos].spacing_ev",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `dos.spacing_ev` (preserves `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].dos_spacing_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "ecutwfc_ry": {
+                "description": "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [basis].ecutwfc_ry",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].ecutwfc_ry",
+                  "required": false,
+                  "type": "number",
+                  "unit": "Ry"
+                }
+              },
+              "id": {
+                "description": "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`.",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`.",
+                  "origin": "serde",
+                  "path": "workflow.samples[].id",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "kgrid": {
+                "description": "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [basis] k-point specification",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).",
+                  "origin": "serde",
+                  "path": "workflow.samples[].kgrid",
+                  "required": false,
+                  "type": "array[3]",
+                  "unit": "count"
+                }
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: single unparameterized workflow run",
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).",
+            "origin": "serde",
+            "path": "workflow.samples",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "stages": {
+          "description": "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "bands_nbands": {
+                "description": "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].bands_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "bands_points_per_segment": {
+                "description": "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [bands] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].bands_points_per_segment",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "depends_on": {
+                "description": "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).",
+                "type": "string",
+                "x-baandi": {
+                  "default_rule": "absent: none (required for bands/dos, forbidden for scf)",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].depends_on",
+                  "required": false,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "dos_kgrid": {
+                "description": "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_kgrid",
+                  "required": false,
+                  "type": "array[3]",
+                  "unit": "count"
+                }
+              },
+              "dos_nbands": {
+                "description": "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_nbands",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "count"
+                }
+              },
+              "dos_sigma_ev": {
+                "description": "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_sigma_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "dos_spacing_ev": {
+                "description": "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "absent: inherit [dos] or sample override",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].dos_spacing_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "id": {
+                "description": "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].id",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "kind": {
+                "description": "Stage kind (`scf`, `bands`, `dos`).",
+                "enum": [
+                  "scf",
+                  "bands",
+                  "dos"
+                ],
+                "type": "string",
+                "x-baandi": {
+                  "allowed": [
+                    "scf",
+                    "bands",
+                    "dos"
+                  ],
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Stage kind (`scf`, `bands`, `dos`).",
+                  "origin": "serde",
+                  "path": "workflow.stages[].kind",
+                  "required": true,
+                  "type": "string (choice)",
+                  "unit": "-"
+                }
+              },
+              "output_subdir": {
+                "description": "Optional relative output subdirectory under the run/sample output root.",
+                "type": "string",
+                "x-baandi": {
+                  "default_rule": "absent: stages/<id>",
+                  "doc": "docs/architecture/shared-toml-workflows.md",
+                  "meaning": "Optional relative output subdirectory under the run/sample output root.",
+                  "origin": "serde",
+                  "path": "workflow.stages[].output_subdir",
+                  "required": false,
+                  "type": "string",
+                  "unit": "path"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "doc": "docs/architecture/shared-toml-workflows.md",
+            "meaning": "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles).",
+            "origin": "serde",
+            "path": "workflow.stages",
+            "required": true,
+            "type": "array",
+            "unit": "-"
+          }
+        }
+      },
+      "required": [
+        "stages"
+      ],
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/architecture/shared-toml-workflows.md",
+        "meaning": "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts).",
+        "origin": "serde",
+        "path": "workflow",
         "required": false,
         "type": "table",
         "unit": "-"

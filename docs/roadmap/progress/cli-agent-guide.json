@@ -1,7 +1,7 @@
 {
   "id": "cli-agent-guide",
   "category": "cli",
-  "label": "Agent guide and intent-to-input evaluations",
+  "label": "Agent guide and intent evaluations, with fixtures and checker merged and broader evaluation pending",
   "status": "active",
-  "evidence": "https://github.com/chaeeundad/baandi/pull/70"
+  "evidence": "https://github.com/chaeeundad/baandi/pull/196"
 }

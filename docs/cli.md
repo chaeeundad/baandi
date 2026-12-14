@@ -167,7 +167,9 @@ One program, VASP-style ([ADR 0053](decisions/0053-single-entry-and-progress-str
 In a directory with `input.toml`:
 
 ```sh
-baandi                 # runs the job of [task]; or: baandi -i other.toml
+baandi                 # runs the job of [task] in input.toml
+baandi other.toml      # positional alias of `baandi -i other.toml`
+baandi -i other.toml   # explicit single-entry input flag
 baandi                 # again, while it runs: shows its live state
 baandi watch [DIR]     # live or final state of a job (DIR: output dir or a dir with input.toml)
 baandi watch --plain   # text view (automatic when stdout is not a terminal); --once prints once
@@ -177,24 +179,80 @@ The `[task]` table selects the job; it is the only selector:
 
 | `type` | runs (alias) | requires |
 | --- | --- | --- |
-| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]` table |
+| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]`, `[md.bomd]`, `[phonon]`, `[workflow]` or `[negf_poisson_3d_model]` table |
 | `"relax"` | `baandi relax` (fixed cell) | `[relax]`, `mode` absent or `"ions"` |
 | `"cell-relax"` | `baandi relax` (variable cell) | `[relax]` with `mode = "cell"` or `"ions_cell"` |
+| `"md"` | `baandi md` | `[md.bomd]` |
+| `"phonon"` | `baandi phonon` | `[phonon]` |
 | `"bands"` | `baandi bands` | `[bands]` |
 | `"dos"` | `baandi dos` | |
 | `"nscf"` | `baandi nscf` | `[nscf]` |
 | `"dielectric"` | `baandi dielectric` | `[response]` (R2, ADR 0054) |
 | `"rpa"` | `baandi rpa` | `[response]`, optional `[rpa]` (R3, ADR 0055) |
+| `"subspace"` | `baandi subspace` | `[subspace]` (R4a, ADR 0059) |
+| `"wannier-export"` | `baandi wannier-export` | `[subspace]` (R4b, ADR 0060) |
+| `"crpa"` | `baandi crpa` | `[subspace]` and `[crpa]` (R4B-CRPA, ADR 0063) |
+| `"workflow"` | `baandi workflow` | `[workflow]` ([shared TOML workflows](architecture/shared-toml-workflows.md)) |
+| `"negf-poisson-3d-model"` | `baandi negf-poisson-3d-model` | `[negf_poisson_3d_model]` ([model-only 3D Poisson-NEGF](#model-only-3d-poisson-negf-negf_poisson_3d_model), separate from plane-wave DFT) |
 
-Optional keys: `resume = true` (relax, cell-relax; continue from
-`restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]` table never
-selects relaxation by itself, and every inconsistent combination is an input
-error (exit 1). Output goes to `[output] directory` (default `results`,
-relative to the working directory). The subcommands stay as aliases with
-their own arguments (an explicit subcommand ignores `[task]`), and the
-utilities (`validate`, `grid`, `convert`, `eval`, `explain`, `status`,
-`inspect-upf`, `pseudo`, `checkpoint`, `restart`, `preflight-review`) are
-unchanged.
+Optional keys: `resume = true` (relax, cell-relax, md; continue from
+`restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]`,
+`[md.bomd]`, `[phonon]`, `[workflow]` or `[negf_poisson_3d_model]` table never selects its task by itself,
+and every inconsistent combination is an input error (exit 1). Passing a
+positional `baandi FILE.toml` is an exact alias of `baandi -i FILE.toml`;
+combining `-i/--input` with a positional path, or passing an unrecognized
+non-`.toml` non-file token, fails closed (exit 1). Output goes to `[output]
+directory` (default `results`, relative to the working directory). The
+subcommands stay as aliases with their own arguments (an explicit subcommand
+ignores `[task]`), and the utilities (`validate`, `grid`, `convert`, `eval`,
+`explain`, `status`, `inspect-upf`, `pseudo`, `checkpoint`, `restart`,
+`preflight-review`) are unchanged. [`negf-bulk`](#zero-bias-bulk-transmission) takes a hopping file outside this task table.
+
+### Shared multi-stage TOML workflows (`baandi workflow`)
+
+Demonstrator v1 chains `scf -> bands` and `scf -> dos` in one normalized plan
+sharing a single certified ground-state SCF artifact across stages, explicit
+named samples (`[[workflow.samples]]`, no implicit Cartesian expansion), and
+subsequent runs. TOML and CLI produce the exact same `NormalizedWorkflowPlan`
+and call the identical underlying `bands` / `dos` engines (no duplicate
+numerical code):
+
+```sh
+baandi validate workflow.toml --json                  # zero-compute preflight + workflow_plan
+baandi workflow workflow.toml --plan-only --json      # zero-compute normalized plan
+baandi workflow.toml                                  # positional alias ([task] type = "workflow")
+baandi -i workflow.toml                               # equivalent flag form
+baandi workflow plain.toml --stages scf,bands,dos \
+  --output-dir results/wf --cache reuse               # explicit CLI form on a plain TOML input
+```
+
+Outputs are written distinctly under `<output_dir>/workflow_plan.json`,
+`<output_dir>/workflow_result.json` (`results.json`), and
+`stages/<stage_id>/` (or `samples/<sample_id>/stages/<stage_id>/`). Certified
+SCF artifacts live immutably under `<cache_dir>/<scf_id>/` (default
+`<output_dir>/.workflow-cache`) using schema `baandi_workflow_scf_state_v2`.
+Cross-run reuse requires the **exact same build** (`ProducerIdentity`: git
+commit, clean/dirty state, enabled Cargo features, backend, target, profile,
+rustc version, and live executable SHA-256) on the pure-Rust `faer` numerical
+path plus SHA-256 and fingerprint verification; legacy `v1` (`code_version`-only),
+unknown-provenance, corrupted, or tampered cache entries fail closed (exit 5).
+Builds linking optional dynamic external runtimes (`--features mkl`,
+`dgemm-timers`, or `mpi`) conservatively disable cross-invocation persistent
+SCF caching with an explicit warning (keeping in-memory SCF sharing for
+`bands` + `dos`, running fresh on subsequent invocations, and failing closed on
+pre-existing entries); BAANDI does not claim to hash the entire OS/libc dynamic
+dependency graph. Use `--cache off` for in-memory sharing on builds without git
+metadata.
+
+Workflow v1 scope (strict fail-closed): single-rank, fixed-occupation,
+nonmagnetic, pure plane-wave reference SCF → `bands` and `dos`. Multi-rank MPI,
+`[hubbard]`, collinear spin, Fermi–Dirac smearing, grand-canonical fixed
+chemical potential, `[embedding]`, `[solvation]`, `[mixed_basis]`, and
+`strict_oracle` fail closed in preflight. See
+[shared TOML workflows](architecture/shared-toml-workflows.md) for the full
+multi-stage task-family inventory (implemented vs planned) and the generic
+`WorkflowStageAdapter` contract, and [example 20](../examples/20-workflow-bands-dos/)
+for a runnable tutorial.
 
 Every job (bare entry or alias) writes, in its output directory:
 
@@ -2105,3 +2163,104 @@ Fixed-occupation inputs whose converged ground-state SCF has a vanishing band ga
 - `dynamical_matrices.json`: raw complex C-type `raw_force_constants_ha_bohr2` (`C(q)` in `Ha/Bohr^2`), mass-weighted `raw_dynamical_matrix_au2` (`D(q)` in `a.u.^-2`), electronic response and Ewald splits, on-site local/nonlocal tensors, raw Hermiticity / raw Gamma ASR / `q/-q` defects, and post-ASR `asr_force_constants_ha_bohr2` / `asr_dynamical_matrix_au2` at Gamma (`null` at non-Gamma `q`). Complex entries are `[re, im]`.
 - `phonon_gamma.csv`: written when Gamma is present in `q_points`, with the same `raw_*` and `asr_*` columns as finite-difference runs.
 - `phonon_bands.csv`: all requested `q_points` and modes (`q_kind = "dfpt_direct"`, matching the 18-column finite-difference CSV layout).
+
+## Zero-bias bulk transmission
+
+For a periodic orthonormal Hamiltonian, use the standalone Phase 2a command
+after producing a Wannier90-format hopping file. For example,
+
+```sh
+baandi negf-bulk subspace_hr.dat --output-dir bulk --axis 2 --k-perp 2x2 --energies=-0.05,0,0.05
+```
+
+The file uses eV. Supply energies and broadening in Hartree on the model's
+energy reference. Axis indices start at zero. Check transverse mesh and
+broadening convergence before interpreting the dimensionless transmission in
+`negf_bulk_transmission.csv` and `negf_bulk.json`. Optional `--write-htb`
+requires real principal-layer blocks. The upstream `subspace.frozen_window_ha`
+option enables SMV disentanglement relative to the VBM or Fermi level.
+See the [receipt and singular band-centre limit](validation/negf-phase2-p2a.md).
+This command assumes uniform leads at zero bias. It is outside the TOML task
+and shared workflow inventories.
+
+## Model-only 3D Poisson-NEGF (`[negf_poisson_3d_model]`)
+
+`[task] type = "negf-poisson-3d-model"` exposes the strictly **model-only** 3D
+self-consistent open-boundary Poisson–NEGF solver
+(`model_tag = "tight_binding_poisson_negf_3d_model"`). It is kept completely
+separate from plane-wave Kohn–Sham DFT inputs and **does not** run 3D DFT-NEGF,
+pseudopotentials, `V_xc[n(r)]`, ionic cores, non-orthogonal overlap (`S != I`),
+spin-polarized transport, spatially varying `eps(r)` / interior gates, or
+multi-rank MPI.
+
+Entry points (all equivalent when `[task] type = "negf-poisson-3d-model"`):
+
+```sh
+baandi validate input.toml --json                             # zero-compute preflight + plan
+baandi negf-poisson-3d-model input.toml --plan-only --json    # zero-compute normalized plan
+baandi input.toml                                             # positional alias of `baandi -i input.toml`
+baandi negf-poisson-3d-model input.toml \
+  --output-dir results/negf3d --cache reuse                   # explicit subcommand + persistent rho_ref cache
+```
+
+### Input contract and strict isolation
+
+- **Allowed top-level TOML tables only** (`deny_unknown_fields`): `[task]`,
+  `[negf_poisson_3d_model]`, and optional `[output]` (`directory` only).
+- **Required fields in `[negf_poisson_3d_model]`**: `model_tag =
+  "tight_binding_poisson_negf_3d_model"`, `units = "Ha"` (or `"hartree"`),
+  `orthogonality = "orthonormal"` (default), `model_file` (JSON file relative to
+  the input TOML with `schema_version = 1`, `model_kind = "two_terminal"` or
+  `"wide_band"`, Hermitian/coupling blocks as `[re, im]` pairs, and optional
+  `reference_rho`, `external_charge_e_per_bohr3`, or explicit basis arrays),
+  `fermi_energy_ha`, `kt_left_ha` (optional `kt_right_ha`), and `bias_ha`
+  (required when `samples` is empty). Optional scalars: `bias_split` (default
+  `0.5` in `[0, 1]`), `spin_degeneracy` (`1` or `2`, default `2`), `eta_ha`
+  (default `1e-11`), `cache` (`"off"` default or `"reuse"`), `cache_dir`.
+- **Nested tables**:
+  - `[negf_poisson_3d_model.grid]`: `dims = [nx, ny, nz]` (`nz >= 3`) and
+    exactly one of `lengths_bohr` or `spacing_bohr` (periodic `(x, y)`,
+    Dirichlet electrode planes `k = 0` and `k = nz - 1`).
+  - `[negf_poisson_3d_model.poisson]`: `relative_permittivity` (`>= 1.0`,
+    default `1.0`) and optional `external_charge_file` (mutually exclusive with
+    `external_charge_e_per_bohr3` in `model_file`; zero on `k = 0` and `k = nz - 1`).
+  - `[negf_poisson_3d_model.basis]`: `kind` (`"site_weights"` |
+    `"orthonormal_orbitals"`) and `construction` (`"uniform_planar_sites"` |
+    `"localized_gaussian_site_weights"` | `"lowdin_gaussian_orbitals"` |
+    `"explicit_from_model_file"`), plus `centers_bohr` / `sigmas_bohr` for
+    Gaussian constructions.
+  - `[negf_poisson_3d_model.solver]`: `reference_density`
+    (`"equilibrium_zero_bias"` default | `"explicit_from_model_file"`) and
+    solver tolerances (`tol_scf_ha`, `max_iterations`, `mixing`,
+    `anderson_depth`, Ozaki/contour/quadrature/surface settings, `anchor_tol`).
+  - `[[negf_poisson_3d_model.samples]]`: optional explicit named bias/parameter
+    list (`name`, `bias_ha`, optional `bias_split`/`eta_ha`/`kt_left_ha`/`kt_right_ha`;
+    no implicit Cartesian expansion).
+- **Fail-closed rejections (exit 1)**: any plane-wave DFT, post-SCF, `[workflow]`,
+  or `[negf]` top-level table; non-orthogonal keys (`overlap_matrix`, `overlap`,
+  `s_matrix`, `non_orthogonal`); non-Hartree units (`"eV"`, `"Ry"`, etc.);
+  `orthogonality != "orthonormal"`; wrong `model_tag`; `task.resume = true`;
+  `task.checkpoint_dir`; multi-rank MPI (`ranks > 1`). SCF non-convergence exits
+  with code 3; numerical solver failures exit with code 4.
+
+### `rho_ref` caching, outputs, and `eta`/bias-window limits
+
+- When `reference_density = "equilibrium_zero_bias"`, named samples sharing
+  identical zero-bias parameters compute `rho_ref` once in memory. Setting
+  `cache = "reuse"` persists `rho_ref` under `<cache_dir>/<rho_ref_id>/`
+  (default `<output_dir>/.negf3d-rho-ref-cache`) gated by exact
+  `ProducerIdentity` and SHA-256 verification; tampered, corrupted, or
+  mismatched entries fail closed (exit 5), and builds linking optional dynamic
+  runtimes (`mkl`, `dgemm-timers`, `mpi`) disable disk persistence while keeping
+  in-memory sharing (failing closed on pre-existing cache entries).
+- Outputs: `plan.json`, `results.json`, and per-sample
+  `samples/<name>/sample_result.json` (plus real-space `.bin` grids for
+  `u_el_ha`, `phi_ha_per_e`, `delta_ne_per_bohr3`, `net_charge_e_per_bohr3`).
+- **`eta_ha` and bias-window diagnostic scope**: finite positive broadening
+  `eta_ha` introduces an explicit `O(eta)` broadening leakage in
+  `signed_terminal_window_continuity_error_au` and
+  `max_interior_bond_divergence_au` for `two_terminal` models (which decreases
+  linearly as `eta_ha -> 0`), and signed Meir–Wingreen terminal influxes are
+  integrated over the finite bias window (`tail_multiplier * kT`).
+- See [example 21](../examples/21-negf-poisson-3d-model/README.md) for a
+  complete runnable asymmetric two-bias tutorial.

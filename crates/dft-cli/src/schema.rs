@@ -607,6 +607,11 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     (
+        "workflow",
+        "docs/architecture/shared-toml-workflows.md",
+        None,
+    ),
+    (
         "preflight",
         "docs/cli.md",
         Some("Full input preflight (P8G)"),
@@ -937,6 +942,14 @@ pub fn annotations() -> Vec<Key> {
             .rule("absent: band_range or all solved bands"),
         k("subspace.band_range", "index", "One-based inclusive band range [first, last].").excl(&["subspace.window_ha"])
             .rule("absent: window_ha or all solved bands"),
+        k("subspace.frozen_window_ha", "Ha", "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.")
+            .rule("absent: no frozen-window disentanglement"),
+        k("subspace.disentangle_max_iter", "count", "Maximum iterations of SMV frozen-window disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MAX_ITER),
+        k("subspace.disentangle_mix", "dimensionless", "Linear mixing factor in (0, 1] for SMV disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MIX),
+        k("subspace.disentangle_tol", "Bohr^2", "Convergence tolerance on Delta Omega_I for SMV disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_TOL),
         k("subspace.singular_tolerance", "dimensionless", "Smallest accepted eigenvalue of the overlap S = A^H A.")
             .d(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE),
         k("subspace.species", "-", "Single selector: species label of the projected orbitals.").excl(&["subspace.projections"])
@@ -1012,6 +1025,9 @@ pub fn annotations() -> Vec<Key> {
         k("relax.max_displacement_bohr", "Bohr", "Largest atomic displacement per step.").d(r("max_displacement_bohr")),
         k("relax.trust_radius_bohr", "Bohr", "Trust radius of the quasi-Newton step.").d(r("trust_radius_bohr")),
         k("relax.warm_start", "-", "Start each SCF from the previous step's state.").d(r("warm_start")),
+        k("relax.augmented_warm_start", "-", "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.")
+            .d(json!(false))
+            .note("requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation)"),
         k("relax.fire_dt", "Angstrom/sqrt(eV)", "FIRE initial time step (ASE FIRE units).").d(r("fire_dt")),
         k("relax.fire_dt_max", "Angstrom/sqrt(eV)", "FIRE maximum time step (ASE FIRE units).").d(r("fire_dt_max")),
         k("relax.start_extrapolation", "-", "Start-density predictor between ionic steps (ions mode, with warm_start).").d(r("start_extrapolation")),
@@ -1218,12 +1234,56 @@ pub fn annotations() -> Vec<Key> {
             .d(dft_engine::dfpt::DEFAULT_STERNHEIMER_MAX_ITERATIONS)
             .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         // [task]
-        k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type"),
+        k("task", "-", "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it)."),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type"),
         k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
             .d(false)
             .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),
         k("task.checkpoint_dir", "path", "nscf / rpa: per-k or per-q checkpoint directory.").rule("absent: no checkpoints"),
+        // [workflow]
+        k("workflow", "-", "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts)."),
+        k("workflow.cache", "-", "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).")
+            .d("reuse"),
+        k("workflow.cache_dir", "path", "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).")
+            .rule("absent: <output.directory>/.workflow-cache"),
+        k("workflow.stages", "-", "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles)."),
+        k("workflow.stages[].id", "-", "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`)."),
+        k("workflow.stages[].kind", "-", "Stage kind (`scf`, `bands`, `dos`)."),
+        k("workflow.stages[].depends_on", "-", "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).")
+            .rule("absent: none (required for bands/dos, forbidden for scf)"),
+        k("workflow.stages[].output_subdir", "path", "Optional relative output subdirectory under the run/sample output root.")
+            .rule("absent: stages/<id>"),
+        k("workflow.stages[].bands_nbands", "count", "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).")
+            .rule("absent: inherit [bands] or sample override"),
+        k("workflow.stages[].bands_points_per_segment", "count", "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).")
+            .rule("absent: inherit [bands] or sample override"),
+        k("workflow.stages[].dos_kgrid", "count", "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_sigma_ev", "eV", "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_spacing_ev", "eV", "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_nbands", "count", "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.samples", "-", "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).")
+            .rule("absent: single unparameterized workflow run"),
+        k("workflow.samples[].id", "-", "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`."),
+        k("workflow.samples[].ecutwfc_ry", "Ry", "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).")
+            .rule("absent: inherit [basis].ecutwfc_ry"),
+        k("workflow.samples[].kgrid", "count", "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).")
+            .rule("absent: inherit [basis] k-point specification"),
+        k("workflow.samples[].bands_nbands", "count", "Sample override of `bands.nbands` (preserves `scf_id`).")
+            .rule("absent: inherit [bands].nbands"),
+        k("workflow.samples[].bands_points_per_segment", "count", "Sample override of `bands.points_per_segment` (preserves `scf_id`).")
+            .rule("absent: inherit [bands].points_per_segment"),
+        k("workflow.samples[].dos_kgrid", "count", "Sample override of `dos.dos_kgrid` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].dos_kgrid"),
+        k("workflow.samples[].dos_sigma_ev", "eV", "Sample override of `dos.sigma_ev` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].sigma_ev"),
+        k("workflow.samples[].dos_spacing_ev", "eV", "Sample override of `dos.spacing_ev` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].spacing_ev"),
+        k("workflow.samples[].dos_nbands", "count", "Sample override of `dos.nbands` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].nbands"),
         // [preflight]
         k("preflight", "-", "Optional advisory structure checks (findings, no change of the input)."),
         k("preflight.minimum_distance_bohr", "Bohr", "Warn when two atoms are closer.").rule("absent: no check"),

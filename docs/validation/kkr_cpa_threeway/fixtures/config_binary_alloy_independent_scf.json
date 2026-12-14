@@ -1,0 +1,45 @@
+{
+  "system": "synthetic_ni90cr10_independent_scf",
+  "comparison_mode": "independent_scf_own_ef",
+  "eta_ha": 0.005,
+  "energy_shift_ha": 0.0,
+  "is_cpa_alloy": true,
+  "required_components": [
+    "Ni",
+    "Cr"
+  ],
+  "valence_window_ha": [
+    -1.0,
+    0.55
+  ],
+  "semicore_windows_ha": {
+    "cr_3p": [
+      -1.6,
+      -1.0
+    ]
+  },
+  "subwindows_ha": {
+    "d_band": [
+      -0.25,
+      0.1
+    ]
+  },
+  "datasets": [
+    {
+      "name": "code_a",
+      "format": "baandi_csv",
+      "path": "binary_alloy_independent_scf_a.csv",
+      "eta_ha": 0.005,
+      "converged": true,
+      "cpa_dual_start_check": true
+    },
+    {
+      "name": "code_b",
+      "format": "baandi_csv",
+      "path": "binary_alloy_independent_scf_b.csv",
+      "eta_ha": 0.005,
+      "converged": true,
+      "cpa_dual_start_check": true
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "response-negf",
+  "category": "response",
+  "label": "Fixed-block two-terminal transmission and orthonormal zero-bias uniform-lead transport",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/validation/negf-phase2-p2a.md"
+}

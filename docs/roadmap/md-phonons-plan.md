@@ -1,10 +1,10 @@
 # Native Molecular Dynamics and Phonon Workflows Roadmap
 
-Status: Phase 1 in active implementation (`dft-md-phonons`, single-owner AGY swarm).
+Phase 1 merged in #209 and #210. #217 adds FD timing and #231 adds [restricted DFPT](../reference/agent-capabilities.md#phonons-and-md). See the [Si receipts](../../tests/reference/phonon_dfpt/) and [current roadmap](README.md).
 
 ## Scope Separation: Phase 1 vs Follow-Up Phases
 
-### Phase 1 (Current Target — Separate MD and Phonon PR Drafts)
+### Phase 1 (Merged scope)
 Coupled strictly to BAANDI's native norm-conserving (NC) pure plane-wave SCF
 and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`,
 `symmetry.mode = "off"`, fixed cell, single-rank / threads-only verified first):
@@ -64,7 +64,7 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
      pure-PW system checked against an independent energy-curvature / external
      diagonalization oracle.
 
-### Phase 2+ (Explicitly Deferred — Tracked Separately After Phase 1 Lands)
+### Phase 2+ (Follow-ups, including drafts #212 and #213)
 - **Bounded-Checkpoint & Streamed-Output Design (MD scaling):** replace Phase 1A's
   full-history JSON `restart.json` rewrite with a constant-size `O(N_atoms)`
   latest-state checkpoint, an optional binary electronic `IonicSeed` sidecar
@@ -73,9 +73,7 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
   `O(steps^2 * N_atoms)` cumulative I/O and DOM RSS amplification for long MD runs.
 - **Thermostats & Barostats:** `NVT` (Bussi-Donadio-Parrinello CSVR, Nosé-Hoover
   chains, Langevin) and `NPT` variable-cell dynamics.
-- **DFPT (Density Functional Perturbation Theory):** linear-response Sternheimer
-  equations for arbitrary `q` without supercells and LO-TO Born effective
-  charges / dielectric coupling.
+- **DFPT (Density Functional Perturbation Theory):** extend the merged Sternheimer path to polar LO–TO corrections with Born effective charges and dielectric coupling.
 - **Multi-Rank MPI Orchestration:** parallel evaluation across independent
   displacements / multi-rank SCF communicators and distributed trajectory I/O.
 - **Additional Physics Combinations:** USPP/PAW, collinear spin, Fermi-Dirac

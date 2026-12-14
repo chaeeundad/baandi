@@ -11,6 +11,8 @@ pub mod hamiltonian;
 pub mod hartree;
 pub mod hubbard;
 pub mod kinetic;
+/// Native KKR-ASA and single-site CPA engine (Issue #221).
+pub mod kkr;
 pub mod paw;
 pub mod radial_shells;
 pub mod real_gamma;
@@ -86,6 +88,7 @@ pub mod ces;
 pub mod embedding;
 pub mod mixed_basis;
 pub mod mixed_basis_distributed;
+pub mod mixed_poisson;
 pub mod occupations;
 pub mod pbe_pw92;
 pub mod solvation;

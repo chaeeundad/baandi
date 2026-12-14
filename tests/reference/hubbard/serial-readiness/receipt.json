@@ -1,0 +1,60 @@
+{
+  "written_by": "Codex (OpenAI Codex, local readiness verifier)",
+  "pinned_production_source": "2b7299140a2399ba37bba57c2fd0216783e1443b",
+  "normalization_test": "cargo test --offline --locked -p dft-physics --test hubbard_derivatives real_nc_zno_projector_normalization_receipt -- --ignored --exact --nocapture",
+  "normalization_test_exit_code": 0,
+  "normalization_receipt": [
+    "RADIAL_NORM species=Zn channel=0 l=0 norm_squared=9.99999999994803712e-1 scale=1.00000000000259814e0",
+    "RADIAL_NORM species=Zn channel=1 l=1 norm_squared=9.99999999997941202e-1 scale=1.00000000000102940e0",
+    "RADIAL_NORM species=Zn channel=2 l=2 norm_squared=9.99999999917853488e-1 scale=1.00000000004107337e0",
+    "RADIAL_NORM species=Zn channel=3 l=0 norm_squared=9.99999078097484673e-1 scale=1.00000046095157624e0",
+    "RADIAL_NORM species=O channel=0 l=0 norm_squared=9.99999999639098691e-1 scale=1.00000000018045077e0",
+    "RADIAL_NORM species=O channel=1 l=1 norm_squared=9.99999053809016769e-1 scale=1.00000047309582718e0",
+    "FINITE_PW_NORM Zn3d_column=0 norm_squared=1.00696508173273847e0",
+    "FINITE_PW_NORM Zn3d_column=1 norm_squared=1.00696508173273847e0",
+    "FINITE_PW_NORM Zn3d_column=2 norm_squared=9.94116163369713646e-1",
+    "FINITE_PW_NORM Zn3d_column=3 norm_squared=1.00136670488426072e0",
+    "FINITE_PW_NORM Zn3d_column=4 norm_squared=9.92314850694161588e-1",
+    "ORTHO_RECEIPT full_ao=14 selected=5 defect=2.22044605025870688e-15"
+  ],
+  "scope": "BAANDI only; no SCF; not a QE normalization match",
+  "UPFs": {
+    "Zn.upf": "baaf5117e5ef03b8ab97977e1e9dee10f2e241c635f027f6bd12a2e41d2b2678",
+    "O.upf": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+  },
+  "inputs": {
+    "atomic/qe.in": "c431dd8be615a26ed8ae54020c4c3f521e06bd3baed6f464e702e44f180e8218",
+    "atomic/baandi.toml": "0534cf6c70cf67e78eccd3ad957156dbf12d61dad641cd42b8abb033069df1e5",
+    "ortho-atomic/qe.in": "3cca50b4ccb56fcaf62ab4e4ed859595b4772df998539d1f13b6162062531e64",
+    "ortho-atomic/baandi.toml": "5e24d1a2af7e429920d5479bf16d5829e041a0df2ac3a93c7ffd43afb2fd1b90"
+  },
+  "QE_binary_sha256": "2cf3b49cc7ed0a3f69b956a467923535d6b2b2725f8c2b26c192d2d199ad9d73",
+  "libxc": {
+    "version": "6.2.2",
+    "exchange_id": 101,
+    "correlation_id": 130,
+    "libxc_sha256": "e42d83d8bb9bf8a80d7cc86c5a2a831967ef552aa1973009e4679405bc0e0212",
+    "libxcf03_sha256": "bf28314565f959d0829252cd3723f5b2634d966df29f3171c89d94a51290ec54",
+    "identity": "verified via existing public headers, binary hashes and QE dynamic linkage; no new numerical Libxc run",
+    "public_header_hashes": {
+      "xc_version.h": "e60adf6508ae1426e16dd6d3f0c4901d3d260d6cc0cc2ac0830a5119fea891e2",
+      "xc_funcs.h": "3399cdc0a764fa2591227890f8e4b0a80c26dbfe6947fe5f43b5239d1290ce25"
+    }
+  },
+  "xcx": {
+    "version": "0.3.1",
+    "checksum": "adee813e5b64ee1efbd6e87d4eedb4ae8132e8e9c2e0ec6617cfb0f552dc7974"
+  },
+  "execution_status": "NO-GO before SCF: QE projector runtime normalization/full AO matching, actual Hubbard output, Linux build and noncontending slot remain prerequisites",
+  "original_FD_evidence": "unchanged; no fresh material SCF or new qualification claim",
+  "qe_user_document_hashes": {
+    "PW/Doc/INPUT_PW.def": "2c8416bc529df0110e6dd134ca9f0ee1c1ced93dadab76fd2cbf6fda492859b9",
+    "Doc/Hubbard_input.tex": "86bd001369ea85f0b3ba5e95d184ac76f61b7f4e91c48e2bd91c32cdb8f41282"
+  },
+  "tests": {
+    "force_reader": "6 passed; synthetic adversarial controls; Rust CLI test invokes this in CI",
+    "targeted_rust": "CLI2 passed1 ignored; physics3 passed1 ignored",
+    "physics_with_external_UPFs": "4 passed including no-SCF normalization receipt",
+    "original_workspace_failures": "not rerun or relabeled as passing by this test/docs update"
+  }
+}

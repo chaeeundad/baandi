@@ -118,6 +118,8 @@ pub struct Config {
     /// UX1 (ADR 0053): job selection of the single entry (`crate::task`);
     /// the drivers ignore it, the alias subcommands select their own job.
     pub task: Option<crate::task::TaskTable>,
+    /// Shared typed multi-stage TOML workflow (`[workflow]`, `baandi workflow`).
+    pub workflow: Option<crate::workflow::WorkflowConfig>,
 }
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -2760,10 +2762,9 @@ impl Config {
         // USPP-S4b: stress and relaxation with a dual grid are available for
         // ultrasoft / PAW runs; the norm-conserving case is rejected after the
         // pseudopotentials are read (`validate_nc_dual_grid_derivatives`).
+        // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] likewise (USPP/PAW
+        // only; the norm-conserving fixed-density start rejects a dual grid).
         for (present, key) in [
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
@@ -2812,6 +2813,17 @@ impl Config {
                 "relax: [relax] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
             )));
         }
+        for (present, key) in [
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+        ] {
+            if present {
+                return Err(ConfigError::Invalid(format!(
+                    "{key}: [{key}] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-PAW-NSCF-BANDS)"
+                )));
+            }
+        }
         Ok(())
     }
     /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
@@ -2831,10 +2843,11 @@ impl Config {
         // USPP-S4a/S4b: forces, stress and fixed-/variable-cell relaxation
         // are available (relaxation itself requires unpolarized fixed
         // occupations, as for norm-conserving runs).
+        // USPP-PAW-NSCF-BANDS: [bands], [dos] and [nscf] run the generalized
+        // fixed-density solve (unpolarized; collinear spin is rejected by
+        // name below, before any SCF, and again in the engine and the
+        // post-SCF context).
         for (present, key) in [
-            (self.bands.is_some(), "bands"),
-            (self.dos.is_some(), "dos"),
-            (self.nscf.is_some(), "nscf"),
             (self.response.is_some(), "response"),
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
@@ -2852,6 +2865,23 @@ impl Config {
                 return invalid(format!(
                     "{key}: [{key}] is not supported with {WHAT} (stage S4/S5)"
                 ));
+            }
+        }
+        if self
+            .spin
+            .as_ref()
+            .is_some_and(|s| s.mode != SpinMode::Unpolarized)
+        {
+            for (present, key) in [
+                (self.bands.is_some(), "bands"),
+                (self.dos.is_some(), "dos"),
+                (self.nscf.is_some(), "nscf"),
+            ] {
+                if present {
+                    return invalid(format!(
+                        "{key}: [{key}] with collinear spin is not supported with {WHAT} (the augmented fixed-density solve is unpolarized only; stage S5)"
+                    ));
+                }
             }
         }
         if self
@@ -2935,14 +2965,66 @@ impl Config {
         ] {
             if present {
                 return invalid(format!(
-                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U NSCF, no forces)"
+                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in this DFT+U slice (no frozen-V_U NSCF or relaxation)"
                 ));
             }
         }
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
-            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
-            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
-            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
+        if self.output.as_ref().is_some_and(|o| o.stress) {
+            if fd {
+                return invalid("hubbard stress: finite-temperature CLI route remains unqualified; use fixed collinear occupations".into());
+            }
+            if self
+                .scf
+                .as_ref()
+                .is_some_and(|s| s.verify.as_deref() == Some("off"))
+            {
+                return invalid("hubbard stress requires scf.verify = \"fixed_point\"".into());
+            }
+            if self
+                .output
+                .as_ref()
+                .is_some_and(|o| o.stress_pulay_assessment)
+            {
+                return invalid(
+                    "hubbard stress: stress_pulay_assessment (cutoff scan) remains unqualified; disable output.stress_pulay_assessment".into(),
+                );
+            }
+            for (unsupported, route) in [
+                (self.mixed_basis.is_some(), "mixed_basis"),
+                (self.solvation.is_some(), "solvation"),
+                (self.embedding.is_some(), "embedding"),
+                (self.symmetry.mode != SymmetryMode::Off, "symmetry"),
+            ] {
+                if unsupported {
+                    return invalid(format!(
+                        "hubbard stress: {route} is unqualified; requires NC pure PW without symmetry, solvation or embedding"
+                    ));
+                }
+            }
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) {
+            if fd {
+                return invalid("hubbard forces: finite-temperature CLI route remains unqualified; use fixed collinear occupations".into());
+            }
+            if self
+                .scf
+                .as_ref()
+                .is_some_and(|s| s.verify.as_deref() == Some("off"))
+            {
+                return invalid("hubbard forces require scf.verify = \"fixed_point\"".into());
+            }
+            for (unsupported, route) in [
+                (self.mixed_basis.is_some(), "mixed_basis"),
+                (self.solvation.is_some(), "solvation"),
+                (self.embedding.is_some(), "embedding"),
+                (self.symmetry.mode != SymmetryMode::Off, "symmetry"),
+            ] {
+                if unsupported {
+                    return invalid(format!(
+                        "hubbard forces: {route} is unqualified; requires NC pure PW without symmetry, solvation or embedding"
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -3656,6 +3738,15 @@ pub struct Subspace {
     pub window_ha: Option<[f64; 2]>,
     /// Explicit 1-based inclusive band index range [first, last].
     pub band_range: Option<[usize; 2]>,
+    /// Optional inner frozen energy window [min, max] in Ha relative to the
+    /// reference energy (VBM or Fermi level) for SMV disentanglement.
+    pub frozen_window_ha: Option<[f64; 2]>,
+    /// Maximum iterations for SMV frozen-window disentanglement (default 200).
+    pub disentangle_max_iter: Option<usize>,
+    /// Linear mixing factor in (0, 1] for SMV disentanglement (default 0.5).
+    pub disentangle_mix: Option<f64>,
+    /// Convergence tolerance on |Delta Omega_I| in Bohr^2 for SMV disentanglement (default 1e-10).
+    pub disentangle_tol: Option<f64>,
     /// Minimum acceptable overlap eigenvalue of S = A^H A (default 1e-10).
     pub singular_tolerance: Option<f64>,
     /// Single-selector shorthand (plan 3.6): species label.

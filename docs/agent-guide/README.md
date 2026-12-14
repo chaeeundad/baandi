@@ -1,12 +1,8 @@
 # BAANDI agent guide
 
-For an AI agent that turns a stated intent ("relax this POSCAR in water",
-"band gap of a magnetic oxide", "Al metal energy") into a BAANDI input, checks
-it, runs it and reads the result. Key names, units and defaults come only from
-`baandi schema` ([input-keys.md](../reference/input-keys.md),
-[input-schema.json](../reference/input-schema.json)); this guide never overrides
-them. `baandi validate` decides whether an input is acceptable; advice here never
-changes that verdict.
+Use `baandi schema` for keys, units and defaults
+([keys](../reference/input-keys.md), [schema](../reference/input-schema.json)).
+`baandi validate` decides input acceptance.
 
 ## 1. Workflow
 
@@ -53,8 +49,11 @@ then check section 10, because some combinations are refused.
 | orbital populations, hoppings, Wannier90 files, cRPA U/J | `subspace` / `wannier-export` / `crpa` | [localized-orbitals](recipes/localized-orbitals.md) | `[subspace]` (+ `[crpa]`) |
 | many empty bands at fixed density | `nscf` | ([cli.md](../cli.md#many-band-fixed-density-solve-baandi-nscf-r1)) | `[nscf] bands` |
 | restart / continue | relax: `[task] resume = true`; nscf/rpa: `checkpoint_dir`; SCF checkpoints: [checkpoint-format.md](../checkpoint-format.md) | | identical input, UPFs, build, threads and ranks |
+| shared SCF for bands/DOS | `workflow` | [limits](../architecture/shared-toml-workflows.md) | single-rank fixed nonmagnetic pure PW |
 | phonons | `phonon` | [FD / DFPT](../reference/agent-capabilities.md#phonons-and-md) | `[phonon]`; finite difference default |
 | fixed-cell NVE dynamics | `md` | [native MD](../reference/agent-capabilities.md#phonons-and-md) | `[md.bomd]`; not a thermostat or barostat |
+
+For zero-bias bulk transmission use [`baandi negf-bulk`](../cli.md#zero-bias-bulk-transmission) outside TOML.
 
 ## 4. Structure
 
@@ -224,7 +223,7 @@ potential) without saying so.
 ```sh
 baandi validate input.toml --json
 baandi explain input.toml
-baandi -i input.toml                 # job of [task]; output in [output] directory (default results/)
+baandi input.toml                    # positional alias of `baandi -i input.toml` (job of [task])
 baandi watch results --plain --once  # progress of a running job
 mpirun -np 4 baandi run input.toml   # SCF on MPI ranks; needs a build with --features mpi
 ```

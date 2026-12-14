@@ -339,7 +339,7 @@ class AgentGuideTest(unittest.TestCase):
         expected = schema["properties"]["task"]["properties"]["type"]["enum"]
         text = CAPABILITIES.read_text()
         table = text.split("## CLI task types", 1)[1].split("\n## ", 1)[0]
-        documented = re.findall(r"^\| `([a-z-]+)` \|", table, re.M)
+        documented = re.findall(r"^\| `([a-z0-9-]+)` \|", table, re.M)
         self.assertCountEqual(documented, expected, "update the CLI capability table")
 
     def test_agent_capability_choices_and_defaults(self):

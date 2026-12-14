@@ -735,3 +735,19 @@ hashes. Settings: PBE, unpolarized, fixed occupations, unshifted 2x2x2.
   1.4e-5 Ha, PAW 5.7e-4 to 3.4e-3 Ha (DEF-BAANDI-003).
 
 Record: `tests/reference/uspp-paw/sym-scf-2026-12-11/ec2-realupf/README.md`.
+
+### 10.9 Real-UPF P1 parity and the three-site C3 p-channel control (EC2, 2026-12-12)
+
+Run on `main` `da501d8a` plus test code only (`uspp_paw_symmetry_real.rs`); no engine change, gates unchanged.
+
+- **P1 on real files** (cases `uspp-si-p1`, `paw-si-p1`: three Si atoms on general positions, |G| = 1 asserted, 8 of 8 k): |dE| 0 (USPP) and 2.8e-14 Ha (PAW), gate 1e-10 Ha.
+- **Three-site C3 control** (`real_upf_c3_p_channel_negative_control`): the option of section 10.3, implemented on a conventional MgO cell displaced to exact C3 symmetry, with two 3-site orbits.
+  - The closed-form precheck gives exactly 1/3 for the transposed D and for the identity atom map, on all three p components, for both kinds.
+  - SCF production against the full mesh: 1.2e-12 Ha (USPP) and 6.1e-12 Ha (PAW).
+  - Controls detected: 9.4e-6 Ha (USPP) and 1.23e-5 Ha (PAW).
+  - A first Si3 C3 fixture was dropped because its full-mesh reference did not converge (gapless under fixed occupations).
+- **Synthetic tests on the same head:** the P-1 arm and the transposed-D precheck listed above as not yet run have now run.
+  - P-1: |dF| 3.9e-13 Ha (USPP) and 7.3e-14 Ha (PAW).
+  - Transposed-D precheck: 0.5 on both kinds.
+
+Record: `tests/reference/uspp-paw/sym-scf-2026-12-11/ec2-c3-p1-2026-12-12/README.md`.

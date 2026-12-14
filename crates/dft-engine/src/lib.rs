@@ -76,6 +76,7 @@ pub use forces::{ElectronicState, ForceResult, ForceState, forces};
 pub mod dfpt;
 pub mod ionic;
 pub mod md;
+pub mod negf_poisson_3d;
 pub mod phonon;
 
 mod force_identity;

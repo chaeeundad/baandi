@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-09",
+ "updated": "2026-12-14",
  "legend": {
   "done": "Works today",
   "progress": "Being built now",
@@ -141,7 +141,7 @@
   {
    "status": "planned",
    "area": "Physics",
-   "feature": "DFT+U, meta-GGA, hybrid functionals",
+   "feature": "Meta-GGA and hybrid functionals",
    "note": "Roadmap and validation oracles are in docs/research/xc-and-manybody-roadmap.md."
   },
   {
@@ -154,7 +154,7 @@
    "status": "done",
    "area": "Physics",
    "feature": "Atomic forces",
-   "note": "NC LDA/PBE, NLCC, fixed spin and Fermi-Dirac, from a verified standard state (default) or a strict certified one; energy finite differences and independent scalar checks. DFT+U forces unsupported; comparison with QE pending. [Evidence](tests/reference/forces/manifest.json)."
+   "note": "NC LDA/PBE, NLCC, fixed spin and Fermi-Dirac, from a verified standard state (default) or a strict certified one; energy finite differences and independent scalar checks. For these fixtures, comparison with QE is pending. [Evidence](tests/reference/forces/manifest.json)."
   },
   {
    "status": "done",
@@ -178,7 +178,7 @@
    "status": "progress",
    "area": "Response",
    "feature": "cRPA screened interaction parameters",
-   "note": "Experimental `crpa` workflow, slice 1 ([ADR 0063](docs/decisions/0063-crpa-conventions.md)): constrained chi0 (weighted, band or none), Madelung q = 0 head by default, bare and screened U/V tensors with Kanamori and Hubbard reductions, on atomic-orbital or Wannier90 subspaces, for insulators and Fermi-Dirac metals. Checked only against analytic and internal oracles ([cRPA evidence](tests/reference/response/crpa/README.md)); the RESPACK comparison and the SrVO3 runs are pending. Not yet usable as validated U/J for DFT+U. See the [RPA/cRPA roadmap](docs/roadmap/rpa-crpa-plan.md)."
+   "note": "Experimental `crpa` workflow, slice 1 ([ADR 0063](docs/decisions/0063-crpa-conventions.md)): constrained chi0 (weighted, band or none), Madelung q = 0 head by default, bare and screened U/V tensors with Kanamori and Hubbard reductions, on atomic-orbital or Wannier90 subspaces, for insulators and Fermi-Dirac metals. Experimental SrVO3 comparison with RESPACK. Bare U still differs. No general U/J qualification. [Evidence](tests/reference/response/crpa/dev08-2026-12-01/README.md) · [RPA/cRPA](docs/roadmap/rpa-crpa-plan.md)."
   },
   {
    "status": "planned",
@@ -199,22 +199,16 @@
    "note": "Optional fixed chemical potential in `[occupations]` for charged cells in a linearized Poisson-Boltzmann solvent (kappa > 0 required), [ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), merged to main on 2026-11-30. Checked with a real-pseudopotential O2 in LPB water sweep (monotonic mu sweep, Maxwell relation error 1.4e-9 e) and 59 Lean 4 axiom-checked statements. Not validated against experiment or another code; free-moment and strict-oracle paths are rejected. [Report](docs/research/extensible-dft/gate4-gcdft-report.md)."
   },
   {
-   "status": "planned",
-   "area": "Method",
-   "feature": "External environments and multiscale coupling",
-   "note": "Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). The native DFT-CES/CES2 driver couples DFT to explicit-solvent classical MD through serial LAMMPS. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md)."
-  },
-  {
    "status": "done",
    "area": "Speed",
    "feature": "MPI distributed reference path",
-   "note": "MPI is implemented behind a build feature; its distributed reference path is validated under documented gates. k-point pools are on by default (`auto`, 2026-11-27; dev08 MPI 8 ranks: wall time GeTe -11 %, B12 -6 %, IrI3 neutral; peak memory -17 to -25 %). GPU remains a design topic with no implementation."
+   "note": "MPI is implemented behind a build feature; its distributed reference path is validated under documented gates. k-point pools are on by default (`auto`, 2026-11-27; dev08 MPI 8 ranks: wall time GeTe -11 %, B12 -6 %, IrI3 neutral; peak memory -17 to -25 %)."
   },
   {
-   "status": "planned",
+   "status": "progress",
    "area": "Speed",
-   "feature": "GPU backends",
-   "note": "GPU remains a design topic with no implementation."
+   "feature": "Optional GPU acceleration",
+   "note": "The first target is norm-conserving (NC) PBE SCF in FP64 on a single NVIDIA H200, including fixed-point verification. No supported GPU runtime or GPU benchmark result is available yet. [#163](https://github.com/chaeeundad/baandi/issues/163)"
   },
   {
    "status": "done",
@@ -244,13 +238,7 @@
    "status": "done",
    "area": "Physics",
    "feature": "Ultrasoft (USPP) and PAW pseudopotentials: SCF, forces, stress and relaxation",
-   "note": "UPF USPP and PAW files with LDA/PBE, collinear spin and Fermi-Dirac occupations, k meshes and MPI. Forces and stress agree with QE 7.6 on the same files within the stated gates in the 16 tested runs (Si, MgO, GaN, Fe); see the validation results below. Absolute PBE PAW energies are not validated against QE. Crystal symmetry, spin or Fermi-Dirac relaxation and the DFT+U/solvation/embedding/response combinations are rejected for USPP/PAW."
-  },
-  {
-   "status": "planned",
-   "area": "Physics",
-   "feature": "Molecular dynamics and phonons",
-   "note": "Planned; not available yet."
+   "note": "UPF USPP and PAW files with LDA/PBE, collinear spin and Fermi-Dirac occupations, k meshes and MPI. Forces and stress agree with QE 7.6 on the same files within the stated gates in the 16 tested runs (Si, MgO, GaN, Fe); see the validation results below. Absolute PBE PAW energies are not validated against QE. Nonmagnetic single-grid energy SCF admits crystal symmetry. Keep it off for derivatives. Spin or Fermi-Dirac relaxation and combinations with DFT+U, solvation, embedding or response remain excluded."
   },
   {
    "status": "done",
@@ -263,6 +251,36 @@
    "area": "Basis sets",
    "feature": "Mixed plane-wave and atomic-orbital (PW+AO) solver",
    "note": "Joint variational PW+AO SCF via `[mixed_basis]`: unpolarized Gamma/k meshes, fixed or Fermi–Dirac occupations, LDA/PBE and MPI k-point distribution. Analytic Pulay forces and fixed-cell ionic relaxation with fixed occupations. This changes the SCF basis, unlike post-SCF AO projection. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md)."
+  },
+  {
+   "status": "done",
+   "area": "Dynamics",
+   "feature": "Fixed-cell NVE BOMD and harmonic phonons",
+   "note": "NC pure PW with symmetry off. Central differences by default, optional single-rank DFPT for gapped LDA without NLCC. [Scope](docs/reference/agent-capabilities.md#phonons-and-md)."
+  },
+  {
+   "status": "done",
+   "area": "SCF",
+   "feature": "Dudarev DFT+U",
+   "note": "Reference spin or Fermi–Dirac SCF. Separate nonmagnetic NC PW+AO Fermi–Dirac path. Active-U forces and frozen-Miller stress: serial NC pure PW with fixed occupations, atomic and ortho-atomic projectors. No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives. [Forces](https://github.com/chaeeundad/baandi/pull/208) · [Stress](https://github.com/chaeeundad/baandi/pull/261)."
+  },
+  {
+   "status": "done",
+   "area": "Transport",
+   "feature": "`baandi negf-bulk`",
+   "note": "Experimental zero-bias bulk transmission from orthonormal H(R). The standalone 3D Poisson solver does not provide self-consistent transport. [Evidence](docs/validation/negf-phase2-p2a.md)."
+  },
+  {
+   "status": "done",
+   "area": "CLI",
+   "feature": "Shared TOML",
+   "note": "Single-rank nonmagnetic fixed-occupation pure PW shares SCF across bands and DOS. [Scope](docs/architecture/shared-toml-workflows.md)."
+  },
+  {
+   "status": "done",
+   "area": "CES",
+   "feature": "DFT-CES/CES2",
+   "note": "Experimental ASE, multi-rank LAMMPS, persistent sessions and in-memory grids. Collective QM MPI is restricted to fixed-frame nonmagnetic NC pure PW."
   }
  ],
  "can_today": [
@@ -272,8 +290,7 @@
   "Experimental response workflows: many-band NSCF, dielectric constants and RPA correlation energies at the tested settings, and localized-orbital projection with Wannier90 file exchange."
  ],
  "not_yet": [
-  "Validated magnetic and metallic material accuracy; DFT+U for correlated transition-metal oxides; cRPA U/J values are experimental and not yet compared with another code. Spin, NLCC and Fermi-Dirac options have limited validation below.",
-  "Spin-polarized or finite-temperature relaxation in the CLI, DFT+U forces, molecular dynamics, phonons and hybrid functionals."
+  "General magnetic and metallic accuracy, transferable DFT+U or cRPA parameters, spin or finite-temperature relaxation, hybrid functionals. Spin, NLCC and Fermi–Dirac validation remains limited."
  ],
  "speed": "Current timing claims use the dated same-model tables and matched-condition protocol in docs/performance/comparison-rules.md and docs/performance/qe-vs-baandi-current.md. The 2026-11-05 relay describes earlier implementations and is not current reference-driver performance. Real-Gamma and MPI paths are implemented. Latest dev08 snapshot, MPI 8 ranks against QE MPI 8 ranks, one run each (2026-11-26, [attempts ledger](docs/performance/attempts-ledger.md)): BAANDI wall over QE wall 1.06x (si64) and 1.09x (si128) with verification off, 1.49x and 1.40x with verification on; the target is 0.90x with verification off."
 }

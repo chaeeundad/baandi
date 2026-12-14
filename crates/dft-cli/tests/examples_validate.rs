@@ -30,6 +30,50 @@ fn every_workflow_passes_preflight_with_synthetic_potentials() {
         fs::create_dir(&dir).unwrap();
         assert!(input.with_file_name("README.md").is_file());
         let mut config: toml::Value = toml::from_str(&fs::read_to_string(&input).unwrap()).unwrap();
+        if config
+            .get("task")
+            .and_then(|t| t.get("type"))
+            .and_then(toml::Value::as_str)
+            == Some("negf-poisson-3d-model")
+        {
+            for extra in fs::read_dir(input.parent().unwrap()).unwrap() {
+                let extra = extra.unwrap().path();
+                let name = extra.file_name().unwrap();
+                if extra.is_file() && name != "input.toml" && name != "README.md" {
+                    fs::copy(&extra, dir.join(name)).unwrap();
+                }
+            }
+            let prepared = dir.join("input.toml");
+            fs::copy(&input, &prepared).unwrap();
+            let output = Command::new(env!("CARGO_BIN_EXE_baandi"))
+                .current_dir(&dir)
+                .arg("validate")
+                .arg(&prepared)
+                .arg("--json")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}: {}\n{}",
+                input.display(),
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["valid"], true, "{}", input.display());
+            assert_eq!(
+                report["model"],
+                "tight_binding_poisson_negf_3d_model",
+                "{}",
+                input.display()
+            );
+            assert_eq!(report["overrides"], serde_json::json!([]));
+            assert!(
+                !dir.join("results").exists(),
+                "validate must not create results directory"
+            );
+            continue;
+        }
         let functional = match config["xc"]["functional"].as_str().unwrap() {
             "lda-pz" => "SLA PZ",
             "lda-pw" => "SLA PW",

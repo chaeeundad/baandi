@@ -201,6 +201,8 @@ pub(super) fn evaluate<K: Collective>(
             // first map may keep the empty-band threshold for empty bands
             // instead of converging every band to the occupied threshold. It
             // changes the map-1 density when no redo follows.
+            options.residual_guard_max_threshold_ha =
+                ref_davidson::Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
             options.first_step = first_step
                 && !dft_numerics::switches::on(dft_numerics::switches::Id::K_FIRST_EMPTY_RULE);
             options.return_hx = true;
@@ -224,6 +226,8 @@ pub(super) fn evaluate<K: Collective>(
                 )
                 .map_err(numerical)?
             };
+            let guard_bands = options.residual_guard_count();
+            let guard_active = guard_bands > 0 && options.occupied_residual_threshold(0).is_some();
             for retry in 0..6 {
                 calls.push(super::k_driver::solve_record(
                     &mut solve,
@@ -232,7 +236,12 @@ pub(super) fn evaluate<K: Collective>(
                     first_step && retry == 0,
                     diagnostics,
                 ));
-                if solve.converged.iter().filter(|&&v| !v).count() <= 5.max(bands / 4) {
+                let occupied_done = !guard_active
+                    || solve.converged[..guard_bands].iter().all(|&v| v)
+                    || solve.record.iterations.len() < options.max_iterations;
+                if occupied_done
+                    && solve.converged.iter().filter(|&&v| !v).count() <= 5.max(bands / 4)
+                {
                     break;
                 }
                 if retry == 5 {

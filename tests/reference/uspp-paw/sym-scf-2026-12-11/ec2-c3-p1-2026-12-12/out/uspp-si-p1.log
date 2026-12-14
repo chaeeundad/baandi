@@ -1,0 +1,7 @@
+
+running 1 test
+{"case":"uspp-si-p1","ecutwfc_ry":40,"ecutrho_ry":160,"grid":[45,45,45],"bands":10,"k_sym":8,"k_full":8,"group_order":1,"converged":[true,true],"e_sym_ha":-14.1261720065342,"e_full_ha":-14.1261720065342,"abs_de_ha":0.000e0,"aug_sym":-0.016101059663,"aug_full":-0.016101059663,"wall_sym_s":16.2,"wall_full_s":7.9}
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 24.19s
+
+rc=0

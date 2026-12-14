@@ -1,11 +1,7 @@
-#[path = "bands.rs"]
-mod bands;
 #[path = "crpa.rs"]
 mod crpa;
 #[path = "dielectric.rs"]
 mod dielectric;
-#[path = "dos.rs"]
-mod dos;
 #[path = "nscf.rs"]
 mod nscf;
 mod refscf_check;
@@ -18,7 +14,7 @@ mod subspace;
 mod transport;
 #[path = "wannier.rs"]
 mod wannier;
-use dft_cli::checkpoint_io;
+pub(crate) use dft_cli::{bands, checkpoint_io, dos};
 #[path = "pseudo.rs"]
 mod pseudo;
 use clap::{Parser, Subcommand};
@@ -28,13 +24,14 @@ use std::{path::PathBuf, process::ExitCode};
 const ABOUT: &str = "BAANDI plane-wave Kohn-Sham DFT engine";
 const LONG_ABOUT: &str = "BAANDI plane-wave Kohn-Sham DFT engine.
 
-One program, VASP-style: run `baandi` in a directory that holds `input.toml`
-(or `baandi -i FILE`) and it runs the job selected by the input's [task] table:
+One program, VASP-style: run `baandi` in a directory that holds `input.toml`,
+`baandi FILE.toml`, or `baandi -i FILE` and it runs the job selected by the
+input's [task] table:
 
   [task]
-  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf
+  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf | workflow | negf-poisson-3d-model
   # resume = true        # relax / cell-relax / md: continue from restart.json
-  # checkpoint_dir = \"ck\" # nscf: per-k checkpoint units
+  # checkpoint_dir = \"ck\" # nscf / rpa: per-k or per-q checkpoint units
 
 Every job writes a live progress stream (progress.jsonl) and a lock
 (baandi.lock) in its output directory ([output] directory, default results).
@@ -43,15 +40,18 @@ its live state (SCF convergence, relaxation trajectory, timings, warnings) in
 a terminal UI; `--plain` or a non-terminal stdout gives a text view.
 
 The subcommands below remain as aliases of the same jobs (run = scf, relax,
-bands, dos, nscf) and as utilities (validate, grid, convert, explain, status,
-inspect-upf, pseudo, checkpoint, restart). See docs/cli.md, \"Running and
-monitoring\".";
+bands, dos, nscf, workflow) and as utilities (validate, grid, convert, explain,
+status, inspect-upf, pseudo, checkpoint, restart). See docs/cli.md, \"Running
+and monitoring\".";
 
 #[derive(Parser)]
 #[command(name = "baandi", version, about = ABOUT, long_about = LONG_ABOUT)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Positional input TOML file alias (`baandi FILE.toml`, identical to `baandi -i FILE.toml`).
+    #[arg(value_name = "INPUT_TOML")]
+    input_file: Option<PathBuf>,
     /// Input file of the single entry (default: input.toml in the working directory).
     #[arg(short = 'i', long = "input")]
     input: Option<PathBuf>,
@@ -253,6 +253,46 @@ enum Command {
         #[arg(long)]
         subgrid: Option<usize>,
     },
+    /// Run or plan a shared typed multi-stage TOML workflow (demonstrator v1: SCF -> Bands and DOS).
+    Workflow {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Comma-separated stage kinds (e.g. `scf,bands,dos`) when the input has no `[workflow]` table.
+        #[arg(long, value_delimiter = ',')]
+        stages: Option<Vec<String>>,
+        /// Override certified SCF cache policy: `reuse` (default) or `off`.
+        #[arg(long)]
+        cache: Option<String>,
+        /// Override immutable certified SCF artifact cache directory.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Validate and emit the normalized workflow plan without running SCF or NSCF.
+        #[arg(long)]
+        plan_only: bool,
+        /// Emit the normalized workflow plan or final workflow result as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run or plan a strictly model-only 3D self-consistent open-boundary Poisson-NEGF calculation (`[negf_poisson_3d_model]`).
+    #[command(name = "negf-poisson-3d-model")]
+    NegfPoisson3dModel {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Override zero-bias reference density cache policy: `off` (default) or `reuse`.
+        #[arg(long)]
+        cache: Option<String>,
+        /// Override zero-bias reference density cache directory.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Validate and emit the normalized plan without running any solver.
+        #[arg(long)]
+        plan_only: bool,
+        /// Emit the normalized plan or final result as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Describe every input key (type, unit, default, allowed values, rules):
     /// a table, `--json` (JSON Schema draft 2020-12 with x-baandi annotations)
     /// or `--markdown` (docs/reference/input-keys.md).
@@ -338,6 +378,59 @@ enum Command {
         #[command(subcommand)]
         command: dft_cli::setup::Command,
     },
+    /// Compute zero-bias bulk NEGF transmission from a Wannier90 `*_hr.dat` Hamiltonian (Issue #222, P2a).
+    NegfBulk(dft_cli::negf::NegfBulkArgs),
+    /// Compute two-terminal device-junction NEGF transmission from separate lead & supercell `*_hr.dat` files (Issue #222, P2b).
+    NegfDevice(Box<dft_cli::negf::NegfDeviceArgs>),
+    /// Compute fixed-H (non-self-consistent) Landauer–Büttiker finite-bias I–V & dI/dV from verified P2b `*_hr.dat` files (Issue #222, P3).
+    NegfIv(Box<dft_cli::negf::NegfIvArgs>),
+    /// [Experimental] Run native KKR-ASA / single-site CPA fixed-potential DOS or experimental SCF (Issue #221).
+    Kkr {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Validate input TOML and potential files without executing or writing output artifacts.
+        #[arg(long)]
+        validate_only: bool,
+    },
+    /// [Experimental] Fail-closed compatibility preflight audit for KKR/KKR-CPA decks and stock potentials (Issue #221).
+    KkrPreflight {
+        /// Directory containing `i_new`, `position.dat`, and optional stock potential files.
+        deck_dir: PathBuf,
+        /// Optional path to write the machine-readable JSON audit report (stdout if omitted).
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Stock nspin=2 spin-channel projection policy: reject_split (default) | explicit_average | spin_up | spin_down.
+        #[arg(long, default_value = "reject_split")]
+        spin_policy: String,
+        /// Stock radial grid resampling policy: reject_deficit (default) | explicit_constant_extension.
+        #[arg(long, default_value = "reject_deficit")]
+        resampling_policy: String,
+        /// Explicit VWN variant declaration when deck specifies Exch-Corr. LDA Type = 1: vwn5 | vwn_rpa.
+        #[arg(long)]
+        vwn_variant: Option<String>,
+    },
+    /// [Experimental] Clean-room MuST ASA ASCII potential converter to native BAANDI CSV + receipt (Issue #221).
+    KkrImportMust {
+        /// One or more MuST ASA ASCII potential files (e.g., `Al_mt_v`, or `Cu_mt_v Ni_mt_v`).
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Output directory for native BAANDI potential CSV(s) and `kkr_must_import_receipt.json`.
+        #[arg(long)]
+        output_dir: PathBuf,
+        /// Optional validated MuST deck directory (`i_new` + `position.dat`) to bind and cross-check.
+        #[arg(long)]
+        deck: Option<PathBuf>,
+        /// Explicit source energy unit (only `rydberg` is supported; fails closed on unknown values).
+        #[arg(long, default_value = "rydberg")]
+        source_unit: String,
+        /// Explicit source potential quantity/gauge (only `r_times_v_total_ry` is supported).
+        #[arg(long, default_value = "r_times_v_total_ry")]
+        source_quantity: String,
+        /// Opt-in flag allowing `nspin = 2` files ONLY when spin channels are strictly identical (`<= 1e-12 Ha`). Split magnetic files always fail closed.
+        #[arg(long)]
+        allow_identical_nspin2: bool,
+    },
     /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
     /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
@@ -383,7 +476,12 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             input,
             json,
             explain,
-        } => return dft_cli::config::preflight::cli_check(input, *json, *explain),
+        } => {
+            if dft_cli::negf_poisson_3d::is_negf_poisson_3d_input(input) {
+                return dft_cli::negf_poisson_3d::cli_validate(input, *json, *explain);
+            }
+            return dft_cli::config::preflight::cli_check(input, *json, *explain);
+        }
         Command::PreflightReview {
             input,
             proposal,
@@ -449,6 +547,13 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Command::Setup { command } => return dft_cli::setup::execute(command),
+        Command::NegfBulk(args) => return dft_cli::negf::execute_bulk(args).map_err(Into::into),
+        Command::NegfDevice(args) => {
+            return dft_cli::negf::execute_device(args).map_err(Into::into);
+        }
+        Command::NegfIv(args) => {
+            return dft_cli::negf::execute_iv(args).map_err(Into::into);
+        }
         _ => {}
     }
     if let Command::Pseudo { command, registry } = &command {
@@ -519,6 +624,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -532,6 +640,8 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::WannierExport { .. }
         | Command::Dos { .. }
         | Command::Transport { .. }
+        | Command::Workflow { .. }
+        | Command::NegfPoisson3dModel { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -539,6 +649,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
         | Command::Convert { .. }
+        | Command::Kkr { .. }
+        | Command::KkrPreflight { .. }
+        | Command::KkrImportMust { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
         | Command::HiWorker(_) => {
@@ -559,6 +672,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -572,6 +688,8 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::WannierExport { .. }
         | Command::Dos { .. }
         | Command::Transport { .. }
+        | Command::Workflow { .. }
+        | Command::NegfPoisson3dModel { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -579,6 +697,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
         | Command::Convert { .. }
+        | Command::Kkr { .. }
+        | Command::KkrPreflight { .. }
+        | Command::KkrImportMust { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
         | Command::HiWorker(_) => {
@@ -682,14 +803,14 @@ impl Resolved {
     }
 }
 
-/// UX1 (ADR 0053): resolve a bare `baandi` / `baandi -i FILE`.
+/// UX1 (ADR 0053): resolve a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE`.
 fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
     use dft_cli::{monitor, progress, task};
     let no_progress = cli.no_progress;
     if let Some(command) = cli.command {
-        if cli.input.is_some() || cli.plain {
+        if cli.input.is_some() || cli.input_file.is_some() || cli.plain {
             return Err(
-                "-i/--input and --plain belong to the bare `baandi` entry; a subcommand takes its own arguments"
+                "positional INPUT_TOML, -i/--input and --plain belong to the bare `baandi` entry; a subcommand takes its own arguments"
                     .into(),
             );
         }
@@ -698,9 +819,28 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             no_progress,
         });
     }
-    let explicit = cli.input.is_some();
+    if cli.input.is_some() && cli.input_file.is_some() {
+        return Err(
+            "cannot supply both a positional INPUT_TOML and -i/--input; pass only one input path"
+                .into(),
+        );
+    }
+    if let Some(ref positional) = cli.input_file {
+        let is_toml_ext = positional
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("toml"));
+        if !is_toml_ext && !positional.is_file() {
+            return Err(format!(
+                "unrecognized subcommand or non-TOML argument {:?}; pass a .toml input file (e.g. `baandi input.toml`), use `baandi -i FILE`, or see `baandi --help`",
+                positional.display()
+            ));
+        }
+    }
+    let explicit = cli.input.is_some() || cli.input_file.is_some();
     let input = cli
         .input
+        .or(cli.input_file)
         .unwrap_or_else(|| PathBuf::from(task::DEFAULT_INPUT));
     let watch = |dir: PathBuf| Resolved {
         command: Command::Watch {
@@ -716,12 +856,14 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             return Ok(watch(here.to_owned()));
         }
         return Err(format!(
-            "no {} in the working directory: run `baandi hi` to start a guided session, write an input, use `baandi -i FILE`, or see `baandi --help`",
+            "no {} in the working directory: run `baandi hi` to start a guided session, write an input, use `baandi FILE.toml` or `baandi -i FILE`, or see `baandi --help`",
             task::DEFAULT_INPUT
         ));
     }
     let resolved = task::resolve(&input)?;
-    if !mpi && monitor::live_job(&resolved.output_dir) {
+    let is_negf3d = resolved.task == task::TaskType::NegfPoisson3dModel;
+    let no_progress = no_progress || is_negf3d;
+    if !mpi && !is_negf3d && monitor::live_job(&resolved.output_dir) {
         eprintln!(
             "A job is running in {}; showing its progress (q quits; the job continues).",
             resolved.output_dir.display()
@@ -799,6 +941,23 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             quadrature: None,
             subgrid: None,
         },
+        task::TaskType::Workflow => Command::Workflow {
+            input,
+            output_dir: None,
+            stages: None,
+            cache: None,
+            cache_dir: None,
+            plan_only: false,
+            json: false,
+        },
+        task::TaskType::NegfPoisson3dModel => Command::NegfPoisson3dModel {
+            input,
+            output_dir: None,
+            cache: None,
+            cache_dir: None,
+            plan_only: false,
+            json: false,
+        },
     };
     Ok(Resolved {
         command,
@@ -843,6 +1002,12 @@ fn progress_session(
         Command::Transport {
             input, output_dir, ..
         } => (input, output_dir.as_ref(), "transport"),
+        Command::Workflow {
+            input,
+            output_dir,
+            plan_only: false,
+            ..
+        } => (input, output_dir.as_ref(), "workflow"),
         _ => return Ok(None),
     };
     if no_progress || dft_cli::parallel::rank() > 0 {
@@ -875,6 +1040,11 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
             stop_to_verified: true,
             ..
         } => None,
+        Command::Validate { input, .. }
+            if dft_cli::negf_poisson_3d::is_negf_poisson_3d_input(input) =>
+        {
+            None
+        }
         Command::Relax { input, .. }
         | Command::Md { input, .. }
         | Command::Phonon { input, .. }
@@ -889,6 +1059,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::WannierExport { input, .. }
         | Command::Dos { input, .. }
         | Command::Transport { input, .. }
+        | Command::Workflow { input, .. }
         | Command::Run { input, .. }
         | Command::Validate { input, .. }
         | Command::Grid { input }
@@ -902,7 +1073,14 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Explain { .. }
         | Command::InspectUpf { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
+        | Command::NegfPoisson3dModel { .. }
         | Command::Pseudo { .. }
+        | Command::Kkr { .. }
+        | Command::KkrPreflight { .. }
+        | Command::KkrImportMust { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
         | Command::HiWorker(_) => None,
@@ -941,6 +1119,106 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         (code, Some(message))
     };
     match &command {
+        Command::Kkr {
+            input,
+            output_dir,
+            validate_only,
+        } => {
+            return match dft_cli::kkr::cli_execute(input, output_dir.as_deref(), *validate_only) {
+                Ok(summary) => {
+                    if summary.validated_only {
+                        println!(
+                            "KKR input valid (mode={}, scope={}, verification_status={})",
+                            summary.mode.as_str(),
+                            summary.scope,
+                            summary.verification_status
+                        );
+                    } else if let Some(idos) = summary.integrated_dos {
+                        println!(
+                            "KKR finished (mode={}, scope={}, points={}, integrated_dos={:.8}, output={})",
+                            summary.mode.as_str(),
+                            summary.scope,
+                            summary.energy_points,
+                            idos,
+                            summary.output_dir.display()
+                        );
+                    } else {
+                        println!(
+                            "KKR finished (mode={}, scope={}, iterations={:?}, E_total={:?} Ha, output={})",
+                            summary.mode.as_str(),
+                            summary.scope,
+                            summary.scf_iterations,
+                            summary.total_energy_ha,
+                            summary.output_dir.display()
+                        );
+                    }
+                    (0, None)
+                }
+                Err(e) => fail(e.exit_code(), e.to_string()),
+            };
+        }
+        Command::KkrPreflight {
+            deck_dir,
+            output,
+            spin_policy,
+            resampling_policy,
+            vwn_variant,
+        } => {
+            let opts = dft_cli::kkr::KkrPreflightOptions {
+                deck_dir: deck_dir.clone(),
+                output: output.clone(),
+                spin_policy: spin_policy.clone(),
+                resampling_policy: resampling_policy.clone(),
+                vwn_variant: vwn_variant.clone(),
+            };
+            return match dft_cli::kkr::cli_preflight(&opts) {
+                Ok(report) => {
+                    if let Some(out) = output {
+                        println!(
+                            "KKR deck preflight compatible=true (system={}, report={})",
+                            report.system_id,
+                            out.display()
+                        );
+                    }
+                    (0, None)
+                }
+                Err(e) => fail(e.exit_code(), e.to_string()),
+            };
+        }
+        Command::KkrImportMust {
+            inputs,
+            output_dir,
+            deck,
+            source_unit,
+            source_quantity,
+            allow_identical_nspin2,
+        } => {
+            let req = dft_cli::kkr_must_potential::MustImportRequest {
+                inputs: inputs
+                    .iter()
+                    .map(dft_cli::kkr_must_potential::MustPotentialInputSpec::from_path)
+                    .collect(),
+                output_dir: output_dir.clone(),
+                deck_dir: deck.clone(),
+                parse_options: dft_cli::kkr_must_potential::MustParseOptions {
+                    source_unit: source_unit.clone(),
+                    source_quantity: source_quantity.clone(),
+                    allow_identical_nspin2: *allow_identical_nspin2,
+                },
+            };
+            return match dft_cli::kkr_must_potential::import_must_potentials(&req) {
+                Ok(summary) => {
+                    println!(
+                        "MuST ASCII import succeeded (components={}, verification_status={}, receipt={})",
+                        summary.receipt.components.len(),
+                        summary.receipt.verification_status,
+                        summary.receipt_path.display()
+                    );
+                    (0, None)
+                }
+                Err(e) => fail(e.exit_code(), e.to_string()),
+            };
+        }
         Command::Hi(args) => {
             return match dft_cli::hi::launcher::run_hi(args) {
                 Ok(code) => (code, None),
@@ -984,6 +1262,67 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         }),
         Command::Bands { input, output_dir } => Some(bands::execute(input, output_dir.as_deref())),
         Command::Dos { input, output_dir } => Some(dos::execute(input, output_dir.as_deref())),
+        Command::Workflow {
+            input,
+            output_dir,
+            stages,
+            cache,
+            cache_dir,
+            plan_only,
+            json,
+        } => {
+            let parsed_stages = match stages {
+                Some(list) => match list
+                    .iter()
+                    .map(|s| dft_cli::workflow::WorkflowStageKind::parse(s))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(v) => Some(v),
+                    Err(e) => return fail(1, e),
+                },
+                None => None,
+            };
+            let parsed_cache = match cache {
+                Some(c) => match dft_cli::workflow::WorkflowCacheMode::parse(c) {
+                    Ok(v) => Some(v),
+                    Err(e) => return fail(1, e),
+                },
+                None => None,
+            };
+            let opts = dft_cli::workflow::CliWorkflowOptions {
+                output_dir: output_dir.clone(),
+                stages: parsed_stages,
+                cache: parsed_cache,
+                cache_dir: cache_dir.clone(),
+                plan_only: *plan_only,
+                json: *json,
+            };
+            Some(dft_cli::workflow::execute(input, &opts).map(|_| ()))
+        }
+        Command::NegfPoisson3dModel {
+            input,
+            output_dir,
+            cache,
+            cache_dir,
+            plan_only,
+            json,
+        } => {
+            let parsed_cache = match cache {
+                Some(c) => match dft_cli::workflow::WorkflowCacheMode::parse(c) {
+                    Ok(v) => Some(v),
+                    Err(e) => return fail(1, e),
+                },
+                None => None,
+            };
+            let opts = dft_cli::negf_poisson_3d::CliOptions {
+                output_dir: output_dir.clone(),
+                cache: parsed_cache,
+                cache_dir: cache_dir.clone(),
+                plan_only: *plan_only,
+                json: *json,
+            };
+            Some(dft_cli::negf_poisson_3d::execute(input, &opts).map(|_| ()))
+        }
         Command::Dielectric { input, output_dir } => {
             Some(dielectric::execute(input, output_dir.as_deref()))
         }

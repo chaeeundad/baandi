@@ -17,10 +17,12 @@
 //! per-spin matrix of an unpolarized state (`n^up = n^down = n / 2`); every
 //! energy, trace and remainder then counts it twice (`multiplicity() == 2`).
 pub mod energy;
+pub mod forces;
 pub mod occupations;
 pub mod operator;
 pub mod projectors;
 pub mod rotation;
+pub mod stress;
 
 pub use energy::{EnergyTerms, energy, potential, remainder, trace_product, u_derivative};
 pub use occupations::Occupations;

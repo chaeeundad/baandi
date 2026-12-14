@@ -629,12 +629,16 @@ dependencies = [
  "dft-geometry",
  "dft-lammps",
  "dft-mpi",
+ "dft-negf",
  "dft-numerics",
  "dft-physics",
  "dft-solvers",
  "dft-units",
  "dft-upf",
+ "faer",
  "jsonschema",
+ "ndarray",
+ "num-complex",
  "ratatui",
  "serde",
  "serde_json",
@@ -656,14 +660,20 @@ name = "dft-engine"
 version = "0.1.0"
 dependencies = [
  "dft-basis",
+ "dft-engine",
  "dft-geometry",
  "dft-mpi",
+ "dft-negf",
  "dft-numerics",
  "dft-physics",
  "dft-response",
  "dft-solvers",
  "dft-units",
  "dft-upf",
+ "faer",
+ "ndarray",
+ "num-complex",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

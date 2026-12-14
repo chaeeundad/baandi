@@ -30,10 +30,13 @@ use dft_physics::data::{Array3, Complex64};
 use dft_physics::occupations::{Constraint, FermiDirac, Layout};
 use dft_response::subspace::{
     ChannelGauge, CorrelatedSubspaceParts, KProjection, OrbitalLabel, build_real_space_hamiltonian,
-    embed_gauge, project_k, projected_populations, raw_overlap_all_bands,
+    disentangle_frozen_window, embed_gauge, project_k, projected_populations,
+    raw_overlap_all_bands,
 };
 pub use dft_response::subspace::{
-    CorrelatedSubspace, DEFAULT_SINGULAR_TOLERANCE, GaugeKind, RealSpaceHamiltonian, ReferenceKind,
+    CorrelatedSubspace, DEFAULT_DISENTANGLE_MAX_ITER, DEFAULT_DISENTANGLE_MIX,
+    DEFAULT_DISENTANGLE_TOL, DEFAULT_SINGULAR_TOLERANCE, DisentangleOptions, DisentangleReport,
+    GaugeKind, RealSpaceHamiltonian, ReferenceKind,
 };
 use dft_response::wannier::{SpreadReport, evaluate_spreads, find_bvector_shells, mesh_neighbors};
 use dft_response::wfgrid::{BlochSet, wannier_on_box};
@@ -112,6 +115,13 @@ pub struct SubspaceOptions {
     pub solver: BandSolver,
     pub eigen_tolerance: f64,
     pub window: BandWindow,
+    /// Optional inner frozen window (same energy reference as `window`). When
+    /// `Some`, SMV disentanglement preserves all bands inside the frozen window
+    /// before Loewdin gauge smoothing; `None` keeps the one-shot Loewdin path.
+    pub frozen_window: Option<BandWindow>,
+    pub disentangle_max_iter: usize,
+    pub disentangle_mix: f64,
+    pub disentangle_tol: f64,
     pub projections: Vec<ProjectionSelector>,
     pub singular_tolerance: f64,
     /// Occupations of the ground state (insulator or Fermi-Dirac metal).
@@ -129,6 +139,10 @@ impl SubspaceOptions {
             solver: BandSolver::Dense,
             eigen_tolerance: 1e-6,
             window: BandWindow::All,
+            frozen_window: None,
+            disentangle_max_iter: DEFAULT_DISENTANGLE_MAX_ITER,
+            disentangle_mix: DEFAULT_DISENTANGLE_MIX,
+            disentangle_tol: DEFAULT_DISENTANGLE_TOL,
             projections,
             singular_tolerance: DEFAULT_SINGULAR_TOLERANCE,
             occupations: SubspaceOccupations::Fixed,
@@ -206,6 +220,8 @@ pub struct ChannelResult {
     /// Marzari-Vanderbilt spreads (Bohr^2) and centers (Bohr) of the
     /// Loewdin functions (automatic B1 shells).
     pub spreads: SpreadReport,
+    /// SMV frozen-window disentanglement report (`Some` iff `options.frozen_window` was set).
+    pub disentangle: Option<DisentangleReport>,
     /// Real-space functions on the box (when requested).
     pub functions: Option<WannierGrid>,
     pub function_checks: Option<FunctionChecks>,
@@ -813,6 +829,29 @@ fn subspace_impl<K: Collective>(
             "subspace: Fermi-Dirac smearing must be positive and finite",
         ));
     }
+    if let Some(fw) = options.frozen_window {
+        if let BandWindow::EnergyRelative { min_ha, max_ha } = fw
+            && (!min_ha.is_finite() || !max_ha.is_finite() || min_ha >= max_ha)
+        {
+            return Err(invalid("subspace: frozen_window_ha must satisfy min < max"));
+        }
+        if options.disentangle_max_iter == 0 {
+            return Err(invalid("subspace: disentangle_max_iter must be positive"));
+        }
+        if !options.disentangle_mix.is_finite()
+            || options.disentangle_mix <= 0.0
+            || options.disentangle_mix > 1.0
+        {
+            return Err(invalid(
+                "subspace: disentangle_mix must be finite and in (0, 1]",
+            ));
+        }
+        if !options.disentangle_tol.is_finite() || options.disentangle_tol <= 0.0 {
+            return Err(invalid(
+                "subspace: disentangle_tol must be finite and positive",
+            ));
+        }
+    }
     let points = gamma_mesh(options.k_mesh)?;
     let orbitals = resolve_trial_orbitals(
         input.cell,
@@ -1008,6 +1047,7 @@ fn subspace_impl<K: Collective>(
         let mut k_weights = Vec::with_capacity(points.len());
         let mut eigenvalues_out = Vec::with_capacity(points.len());
         let mut full_evecs = Vec::with_capacity(points.len());
+        let mut frozen_bands_all = Vec::with_capacity(points.len());
         let mut window_electrons = 0.0_f64;
 
         for (k_idx, (spectrum, basis)) in spectra.iter().zip(&nscf.bases).enumerate() {
@@ -1037,6 +1077,28 @@ fn subspace_impl<K: Collective>(
                     inside,
                     outside,
                 ));
+            }
+            if let Some(fw) = options.frozen_window {
+                let frozen_bands =
+                    select_window_bands(&spectrum.eigenvalues, fw, reference_energy_ha)?;
+                if let Some(dft_response::crpa::WindowCut::Split { inside, outside }) =
+                    dft_response::crpa::degenerate_window_cut(
+                        &spectrum.eigenvalues,
+                        &frozen_bands,
+                        dft_response::crpa::DEGENERACY_TOLERANCE,
+                        |_| true,
+                    )
+                {
+                    return Err(window_cut_error(
+                        "subspace frozen_window",
+                        k_idx,
+                        points[k_idx].fractional,
+                        &spectrum.eigenvalues,
+                        inside,
+                        outside,
+                    ));
+                }
+                frozen_bands_all.push(frozen_bands);
             }
             let proj = project_k(
                 &full,
@@ -1079,6 +1141,49 @@ fn subspace_impl<K: Collective>(
             full_evecs.push(full);
         }
 
+        // Bloch overlaps M(k, b) (used both for opt-in SMV frozen-window
+        // disentanglement and for final Marzari-Vanderbilt spread evaluation).
+        let (mmn, _) = super::wannier::compute_mmn(&points, &nscf.bases, &full_evecs, &neighbors)?;
+
+        let disentangle = if options.frozen_window.is_some() {
+            let window_bands_all: Vec<Vec<usize>> =
+                projections.iter().map(|p| p.window_bands.clone()).collect();
+            let raw_overlaps_all: Vec<ComplexMatrix> =
+                projections.iter().map(|p| p.overlap_raw.clone()).collect();
+            let dis_opts = DisentangleOptions {
+                max_iter: options.disentangle_max_iter,
+                mix: options.disentangle_mix,
+                conv_tol: options.disentangle_tol,
+                singular_tol: options.singular_tolerance,
+            };
+            let (dis_projections, report) = disentangle_frozen_window(
+                &window_bands_all,
+                &frozen_bands_all,
+                &raw_overlaps_all,
+                &eigenvalues_out,
+                &bset,
+                &neighbors,
+                &mmn,
+                dis_opts,
+            )
+            .map_err(|e| {
+                let channel = if nch == 2 {
+                    format!(" (channel {s})")
+                } else {
+                    String::new()
+                };
+                ScfError::Numerical(format!("subspace disentangle{channel}: {e}"))
+            })?;
+            projections = dis_projections;
+            hamiltonians_k = projections
+                .iter()
+                .map(|p| p.hamiltonian_k.clone())
+                .collect();
+            Some(report)
+        } else {
+            None
+        };
+
         let occ_slices: Vec<&[f64]> = occ_s.iter().map(Vec::as_slice).collect();
         let (raw_populations_window, lowdin_populations) =
             projected_populations(&k_weights, &occ_slices, &projections, spin_factor)
@@ -1105,7 +1210,6 @@ fn subspace_impl<K: Collective>(
         let hr_hermiticity_defect = real_space.hermiticity_defect();
 
         // Spreads of the Loewdin functions (gauge on all bands).
-        let (mmn, _) = super::wannier::compute_mmn(&points, &nscf.bases, &full_evecs, &neighbors)?;
         let embedded: Vec<ComplexMatrix> = projections
             .iter()
             .map(|p| embed_gauge(&p.window_bands, &p.gauge, bands))
@@ -1152,6 +1256,7 @@ fn subspace_impl<K: Collective>(
             real_space,
             hr_hermiticity_defect,
             spreads,
+            disentangle,
             functions,
             function_checks,
         });

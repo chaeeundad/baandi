@@ -198,6 +198,12 @@ impl Context {
                 "embedding: bands/DOS/subspace/cRPA post-processing is not supported with [embedding] (ADR 0064)",
             ));
         }
+        if config.hubbard.is_some() {
+            return Err(err(
+                1,
+                "hubbard: bands/DOS/NSCF/subspace/cRPA post-processing is unsupported with [hubbard] in this DFT+U slice (no frozen-V_U NSCF)",
+            ));
+        }
         if config.mixed_basis.is_some() && !allow_mixed_basis {
             return Err(err(
                 1,

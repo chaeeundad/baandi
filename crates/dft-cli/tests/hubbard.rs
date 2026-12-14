@@ -267,7 +267,7 @@ fn out_of_scope_inputs_reject_naming_the_key() {
             "hubbard.projector",
         ),
         (HUBBARD.to_string(), "hubbard: DFTU-1"),
-        (format!("{SPIN}{HUBBARD}[output]\nforces=true\n"), "hubbard"),
+        (format!("{SPIN}{HUBBARD}[output]\nstress=true\n"), "hubbard"),
         (format!("{SPIN}{HUBBARD}[bands]\npath='G-X'\n"), "bands"),
         (
             "[spin]\nmode='unpolarized'\nstarting_magnetization={M1=0.5}\n".to_string(),

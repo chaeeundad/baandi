@@ -2942,10 +2942,38 @@ impl Config {
                 ));
             }
         }
-        if self.wants_stress() {
-            return invalid(
-                "hubbard: stress remains unqualified (DFTU-2); disable output.stress".into(),
-            );
+        if self.output.as_ref().is_some_and(|o| o.stress) {
+            if fd {
+                return invalid("hubbard stress: finite-temperature CLI route remains unqualified; use fixed collinear occupations".into());
+            }
+            if self
+                .scf
+                .as_ref()
+                .is_some_and(|s| s.verify.as_deref() == Some("off"))
+            {
+                return invalid("hubbard stress requires scf.verify = \"fixed_point\"".into());
+            }
+            if self
+                .output
+                .as_ref()
+                .is_some_and(|o| o.stress_pulay_assessment)
+            {
+                return invalid(
+                    "hubbard stress: stress_pulay_assessment (cutoff scan) remains unqualified; disable output.stress_pulay_assessment".into(),
+                );
+            }
+            for (unsupported, route) in [
+                (self.mixed_basis.is_some(), "mixed_basis"),
+                (self.solvation.is_some(), "solvation"),
+                (self.embedding.is_some(), "embedding"),
+                (self.symmetry.mode != SymmetryMode::Off, "symmetry"),
+            ] {
+                if unsupported {
+                    return invalid(format!(
+                        "hubbard stress: {route} is unqualified; requires NC pure PW without symmetry, solvation or embedding"
+                    ));
+                }
+            }
         }
         if self.output.as_ref().is_some_and(|o| o.forces) {
             if fd {

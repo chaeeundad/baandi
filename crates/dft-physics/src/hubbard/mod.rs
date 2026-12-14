@@ -22,6 +22,7 @@ pub mod occupations;
 pub mod operator;
 pub mod projectors;
 pub mod rotation;
+pub mod stress;
 
 pub use energy::{EnergyTerms, energy, potential, remainder, trace_product, u_derivative};
 pub use occupations::Occupations;

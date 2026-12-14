@@ -37,6 +37,6 @@ GATES (pre-registered, spec section 8 item 2 and section 4 item 4; never relaxed
 - Symmetry off and NC unchanged (code paths untouched when the symmetry list is empty or no augmented species is present).
 - `cargo fmt --all -- --check`, `cargo clippy --release -p dft-engine -p dft-cli --all-targets -- -D warnings`.
 
-SCF THRESHOLD (a convergence setting of the harness, not a gate): 1e-13 Ry for Si, 1e-19 Ry for distorted MgO, 1e-20 Ry with up to 1000 iterations for C3 MgO; at 1e-13 the full-mesh MgO becsum is not group-symmetric to 1e-10 (spec 11.3).
+SCF THRESHOLD (a convergence setting of the harness, not a gate): 1e-13 Ry for Si, 1e-20 Ry with up to 1000 iterations for both MgO cells (distorted MgO was 1e-19 Ry until the PR #257 Davidson change moved its PAW becsum difference to 2.0e-10 at 1e-19; spec 11.3); at 1e-13 the full-mesh MgO becsum is not group-symmetric to 1e-10 (spec 11.3).
 
 RESULTS: all gates pass (spec section 11.3); controls detected on C3 MgO; FD within the S4a/S4b classes; CLI end to end passes for USPP and PAW; MPI (Open MPI 4.1.2, 1 and 2 ranks, pools off/on/auto) agrees to 1e-12 relative, not bit-identical across rank counts. Details: spec section 11 and `tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md`.

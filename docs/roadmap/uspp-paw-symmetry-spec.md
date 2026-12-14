@@ -839,8 +839,20 @@ full-mesh self-asymmetry):
 | paw-mgo-distorted | 2.9e-8 | 3.8e-9 (3.1e-10) | | 1.9e-10 (8.8e-12) | | 8.0e-11 (9.0e-12) | | |
 | paw-mgo-c3 | 1.2e-7 (3.7e-8) | | 2.5e-9 (1.2e-9) | 8.2e-10 (3.5e-10) | 3.2e-10 (5.8e-11) | 1.07e-10 (1.3e-11), 600 it.; not converged in 200 | 5.7e-11 (1.1e-11), 1000 it. | not converged in 1000 |
 
-The fixtures therefore run at 1e-19 Ry (distorted MgO) and 1e-20 Ry with up
-to 1000 SCF iterations (C3 MgO) on both arms; the gate is unchanged. The
+The fixtures therefore run at 1e-20 Ry with up to 1000 SCF iterations on
+both MgO cells and both arms; the gate is unchanged. Distorted MgO first ran
+at 1e-19 Ry (the table above). On the prospective merge with main
+`e74c2b99`, which contains the generalized-Davidson change of PR #257, PAW
+distorted MgO at 1e-19 Ry gave max |d becsum| 2.03e-10 (full-mesh
+self-asymmetry 8.9e-12; dE 1.1e-13 Ha, dF 3.2e-12 Ha/Bohr, d sigma 1.5e-13
+Ha/Bohr^3). A paired run on one host, one thread per pinned core, same UPF
+files and inputs, showed the cause: this branch alone 7.965e-11 (twice,
+bit-identical to the original record), this branch plus only PR #257
+2.033e-10, the merge 2.033e-10 (twice). At 1e-20 Ry: this branch 6.0e-11,
+the merge 5.5e-11. PR #257 moves where the SCF stops, not the symmetry
+operation, and the 1e-19 margin (0.8 of the gate) was too small; both MgO
+cells now use the C3 setting. Evidence:
+`tests/reference/uspp-paw/sym-derivs-2026-12-13/out9/`. The
 becsum gate is the tightest of the four and on PAW it is SCF-threshold
 limited, close to the convergence floor (1e-21 Ry does not converge).
 
@@ -918,8 +930,8 @@ pass (release, EC2).
   stress <= 1e-9) than section 8 item 2. Every case above also meets those
   (largest force difference 9.2e-12, stress 1.2e-12), but the gate applied
   is the one of section 8.
-- The becsum gate needs 1e-19 to 1e-20 Ry SCF thresholds on the MgO
-  fixtures (PAW C3 also up to 1000 iterations), close to the convergence
+- The becsum gate needs 1e-20 Ry SCF thresholds on the MgO fixtures
+  (up to 1000 iterations), close to the convergence
   floor (see above). An absolute 1e-10 becsum gate for PAW is therefore
   marginal; whether it should become relative to the largest entry (3.4 on
   PAW C3) is an open question for the owner. The gate was not changed.

@@ -129,7 +129,7 @@ fn fixture(name: &str) -> Fixture {
             elements: vec!["Mg", "O"],
             ecutrho_ry: 200.,
             electrons: 16,
-            threshold_ry: 1e-19,
+            threshold_ry: 1e-20,
         },
         "mgo-c3" => Fixture {
             rows: [[MGO_A, 0., 0.], [0., MGO_A, 0.], [0., 0., MGO_A]],
@@ -169,10 +169,11 @@ fn read_upfs(kind: &str, elements: &[&str]) -> Vec<dft_upf::Pseudopotential> {
 }
 
 /// Convergence threshold (Ry) of a case: `BAANDI_SYM_DERIV_THRESHOLD_RY`
-/// when set, else the fixture's (1e-13 Si, 1e-19 distorted MgO, 1e-20 C3
-/// MgO). At looser thresholds the full-mesh MgO becsum is not yet
-/// group-symmetric to the 1e-10 gate (PAW C3: 1.2e-7 at 1e-13, 1.1e-10 at
-/// 1e-19; spec section 11.3), so the difference is convergence-limited. The
+/// when set, else the fixture's (1e-13 Si, 1e-20 for both MgO cells). At
+/// looser thresholds the full-mesh MgO becsum is not yet group-symmetric to
+/// the 1e-10 gate (PAW C3: 1.2e-7 at 1e-13, 1.1e-10 at 1e-19; PAW distorted
+/// MgO after the Davidson change of PR #257: 2.0e-10 at 1e-19, 5.5e-11 at
+/// 1e-20; spec section 11.3), so the difference is convergence-limited. The
 /// same on both arms; a convergence setting, not a gate.
 fn threshold_ry(fixture: f64) -> f64 {
     std::env::var("BAANDI_SYM_DERIV_THRESHOLD_RY")

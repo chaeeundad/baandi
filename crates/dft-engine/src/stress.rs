@@ -72,10 +72,11 @@ pub struct StressResult {
 /// Complete analytic derivative at fixed Miller set. Explicitly does not claim
 /// cutoff convergence; `stress` additionally estimates the cutoff correction.
 pub fn frozen_stress(state: &StressState<'_>) -> Result<StressResult, ScfError> {
-    preconditions(state)?;
     if state.options.mixed_basis.is_some() {
+        preconditions_common(state)?;
         return crate::mixed_basis::stress(state);
     }
+    preconditions(state)?;
 
     // ADR 0043 (ONEPATH-2): a standard state is accepted exactly when forces
     // accept it, i.e. with a passed fixed-point verification; the shared force
@@ -112,6 +113,10 @@ pub fn forces_and_frozen_stress(
     }
     let start = std::time::Instant::now();
     preconditions(state)?;
+    // Keep active-U forces and stress cleanly separable via their separate passes.
+    if state.options.hubbard.as_ref().is_some_and(|h| h.active()) {
+        return Ok(None);
+    }
     let validated = crate::forces::validate(state)?;
     let (mut stress, forces) = frozen_pass(state, validated, 0, true, start)?;
     stress.timings = vec![("joint_with_forces", 0.)];
@@ -120,6 +125,11 @@ pub fn forces_and_frozen_stress(
 }
 
 fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
+    hubbard_stress_delivery(state)?;
+    preconditions_common(state)
+}
+
+fn preconditions_common(state: &StressState<'_>) -> Result<(), ScfError> {
     // USPP-S4b: ultrasoft / PAW stress (rows `uspp_overlap`,
     // `uspp_augmentation`, `paw_one_center`) is available on the states of the
     // reference drivers, also with a dual density grid (dense-sphere local,
@@ -477,6 +487,10 @@ fn frozen_pass(
     } else {
         None
     };
+    let hubbard = hubbard_stress(state)?;
+    if hubbard.is_some() {
+        lap("hubbard", &mut timings);
+    }
     let mut parts = vec![
         ("kinetic", kinetic),
         ("local", local),
@@ -489,6 +503,9 @@ fn frozen_pass(
     ];
     if let Some(a) = augmentation {
         parts.push(("augmentation", a));
+    }
+    if let Some(h) = hubbard {
+        parts.push(("hubbard", h));
     }
     let mut raw = [[0.; 3]; 3];
     for (_, part) in &parts {
@@ -549,6 +566,8 @@ fn frozen_pass(
             "complete USPP/PAW frozen-Miller strain derivative (USPP-S4b; ADR 0067 decision 9)"
         } else if entry.term_id == "entropy" {
             "stationary F at fixed theta,N,M: no explicit entropy strain term"
+        } else if entry.term_id == "hubbard" {
+            "serial NC fixed-occupation pure-PW explicit Hubbard frozen-Miller strain derivative"
         } else if entry.term_id == "solvation" {
             "analytic solvation stress unavailable in Phase B1"
         } else if entry.term_id == "embedding" {
@@ -708,6 +727,179 @@ fn augmented_stress(
     let augmentation = d::augmentation_stress(&integrals, &occupancy, volume).map_err(error)?;
     Ok((kinetic, nonlocal, augmentation))
 }
+
+/// Active-U pure-PW frozen-Miller stress admission. Admits only serial NC
+/// fixed-occupation pure-PW states without symmetry, solvation, embedding or
+/// mixed basis; every other route fails closed. Inactive/U=0 returns `Ok(None)`
+/// so the non-Hubbard stress path stays bit-identical.
+fn hubbard_stress_delivery<'a>(
+    state: &StressState<'a>,
+) -> Result<Option<&'a crate::refscf::hubbard::HubbardDelivery>, ScfError> {
+    let delivered = match state.electronic {
+        ElectronicState::Reference(run) => run.hubbard.as_ref(),
+        _ => None,
+    };
+    let active = state.options.hubbard.as_ref().is_some_and(|h| h.active());
+    if (active || delivered.is_some_and(|h| h.active))
+        && state.options.hubbard.as_deref() != delivered.map(|h| &h.model)
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: Hubbard model differs from the delivered state",
+        ));
+    }
+    if !active {
+        return Ok(None);
+    }
+    use dft_mpi::Collective;
+    if state.options.mixed_basis.is_some()
+        || crate::refscf::uspp::active(state.potentials)?
+        || state.options.solvation.is_some()
+        || state.options.embedding.is_some()
+        || !state.symmetry.is_empty()
+        || crate::parallel::SharedComm::active().is_some_and(|c| c.size() > 1)
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: active-U requires serial NC fixed-occupation pure PW without symmetry, solvation or embedding; other routes remain gated",
+        ));
+    }
+    let ElectronicState::Reference(run) = state.electronic else {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: active-U requires the electronic reference delivery",
+        ));
+    };
+    if run.policy.is_finite() {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: finite-temperature active-U stress remains unqualified; use fixed collinear occupations",
+        ));
+    }
+    let h = run
+        .hubbard
+        .as_ref()
+        .filter(|h| h.active)
+        .ok_or(ScfError::InvalidInput(
+            "observables.stress: missing active Hubbard delivery",
+        ))?;
+    if !run.converged
+        || state.options.verification != crate::Verification::FixedPoint
+        || !run.verification.as_ref().is_some_and(|v| v.passed())
+        || h.n_out.spins() != run.blocks.len()
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: unconverged, unverified or inconsistent Hubbard delivery",
+        ));
+    }
+    Ok(Some(h))
+}
+
+/// Explicit frozen-Miller Hubbard stress tensor `(1 / Omega) dE_U / d eps_{ab}`
+/// (Ha/Bohr^3, unsymmetrized tensile-positive) from the delivered output
+/// occupations and orbitals. Rebuilds the exact same full-AO set as SCF,
+/// including non-U neighbor atoms required by Loewdin orthonormalization.
+fn hubbard_stress(state: &StressState<'_>) -> Result<Option<Tensor>, ScfError> {
+    use dft_numerics::linalg::{MatrixOp, gemm};
+    use dft_physics::hubbard::{self as h, AoChannel, Site, projectors};
+    let Some(delivery) = hubbard_stress_delivery(state)? else {
+        return Ok(None);
+    };
+    let ElectronicState::Reference(run) = state.electronic else {
+        unreachable!("checked reference delivery")
+    };
+    let err = |e: h::HubbardError| ScfError::Numerical(format!("Hubbard stress: {e}"));
+    let la = |e: dft_numerics::linalg::LinalgError| ScfError::Numerical(e.to_string());
+    let mut channels = Vec::new();
+    let mut selected = Vec::new();
+    let mut sites = Vec::new();
+    let mut col_offset = 0;
+    for (atom, a) in state.atoms.iter().enumerate() {
+        let pp = state
+            .potentials
+            .iter()
+            .find(|p| p.label == a.species)
+            .ok_or(ScfError::InvalidInput("Hubbard stress: missing potential"))?
+            .potential;
+        for (channel, w) in pp.atomic_wavefunctions().unwrap_or(&[]).iter().enumerate() {
+            if w.l > h::MAX_L {
+                continue;
+            }
+            let dim = 2 * w.l + 1;
+            channels.push(AoChannel {
+                atom,
+                position_cartesian_bohr: state
+                    .cell
+                    .fractional_to_cartesian_bohr(a.fractional_position),
+                potential: pp,
+                channel,
+                l: w.l,
+            });
+            if let Some(shell) = delivery
+                .model
+                .shells
+                .iter()
+                .find(|s| s.species == a.species && s.channel == channel)
+            {
+                selected.extend(col_offset..col_offset + dim);
+                sites.push(Site {
+                    atom,
+                    l: w.l,
+                    u_eff_ha: shell.u_eff_ha(),
+                });
+            }
+            col_offset += dim;
+        }
+    }
+    let mut potential = h::Occupations::for_sites(run.blocks.len(), &sites).map_err(err)?;
+    h::potential(&delivery.n_out, &sites, &mut potential).map_err(err)?;
+    let volume = state.cell.volume_bohr3();
+    let mut total = [[0.0; 3]; 3];
+    for (spin, blocks) in run.blocks.iter().enumerate() {
+        for (k, b) in blocks.iter().enumerate() {
+            let basis = state.options.basis(state.cell, b.point.fractional, 1.0)?;
+            let ao = projectors::atomic_orbital_columns(
+                &basis,
+                volume,
+                &channels,
+                state.options.radial_even_rule,
+            )
+            .map_err(err)?;
+            let columns = projectors::hubbard_columns(&ao, &selected, delivery.model.projector, k)
+                .map_err(err)?
+                .columns;
+            let p =
+                gemm(&columns, MatrixOp::Adjoint, &b.orbitals, MatrixOp::Identity).map_err(la)?;
+            let weights: Vec<_> = b
+                .occupations
+                .iter()
+                .map(|f| f * b.point.weight / potential.multiplicity())
+                .collect();
+            let dao = h::stress::atomic_strain_derivatives(
+                &basis,
+                volume,
+                &channels,
+                state.options.radial_even_rule,
+            )
+            .map_err(err)?;
+            let part = h::stress::stress_contribution(
+                &ao,
+                &dao,
+                &selected,
+                delivery.model.projector,
+                k,
+                &b.orbitals,
+                &p,
+                &potential,
+                spin,
+                &weights,
+                volume,
+            )
+            .map_err(err)?;
+            add(&mut total, &part);
+        }
+    }
+    if total.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(ScfError::NonFinite);
+    }
+    Ok(Some(total))
+}
 fn add(a: &mut Tensor, b: &Tensor) {
     for (a, b) in a.iter_mut().flatten().zip(b.iter().flatten()) {
         *a += b;
@@ -827,6 +1019,11 @@ fn pulay_scan(
     prepared: Option<&crate::refscf::symmetry::Prepared>,
     mut result: StressResult,
 ) -> Result<StressResult, ScfError> {
+    if state.options.hubbard.as_ref().is_some_and(|h| h.active()) {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: active-U cutoff-scan Pulay assessment remains unqualified; disable stress_pulay_assessment",
+        ));
+    }
     let start = std::time::Instant::now();
     let c = state.options.cutoff_hartree;
     let steps = [0.05 * c, 0.10 * c];

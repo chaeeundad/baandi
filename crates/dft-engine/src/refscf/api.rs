@@ -396,6 +396,45 @@ async fn solve_continuation_inner(
     if input.options.mixed_basis.is_some() {
         crate::mixed_basis::validate_request(&input, &request)?;
     }
+    if input.options.hubbard.as_ref().is_some_and(|h| h.active()) {
+        if request.save_ionic_seed {
+            return Err(ScfError::InvalidInput(
+                "active-U relax/ionic continuation remains unqualified (DFTU-2)",
+            ));
+        }
+        if request.derivatives.stress {
+            use dft_mpi::Collective;
+            let multi_rank = comm.as_ref().is_some_and(|c| c.size() > 1)
+                || crate::parallel::SharedComm::active().is_some_and(|c| c.size() > 1);
+            if request.derivatives.pulay_assessment != crate::stress::PulayAssessmentMode::Off {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U cutoff-scan Pulay assessment remains unqualified; use PulayAssessmentMode::Off",
+                ));
+            }
+            if input.options.verification != crate::Verification::FixedPoint {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U stress requires Verification::FixedPoint",
+                ));
+            }
+            if !matches!(request.policy, Some(electronic::Policy::FixedSpin(_))) {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U stress requires fixed collinear occupations; finite-temperature and scalar routes remain unqualified",
+                ));
+            }
+            if input.options.mixed_basis.is_some()
+                || super::uspp::active(input.potentials)?
+                || input.options.solvation.is_some()
+                || input.options.embedding.is_some()
+                || request.symmetry.is_some()
+                || multi_rank
+            {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U stress requires serial NC fixed-occupation pure PW without symmetry, solvation, embedding or mixed_basis",
+                ));
+            }
+        }
+    }
+
     if input.options.embedding.is_some() && request.symmetry.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",

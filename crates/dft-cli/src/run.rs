@@ -2367,6 +2367,32 @@ fn execute_mode_inner(
         if !electronic_route || mode.observe || mode.agent {
             return Err(error(1, crate::hubbard_out::ROUTE));
         }
+        let hubbard_forces = config.output.as_ref().is_some_and(|o| o.forces);
+        let hubbard_stress = config.output.as_ref().is_some_and(|o| o.stress);
+        if (hubbard_forces || hubbard_stress) && crate::parallel::size() > 1 {
+            return Err(error(
+                1,
+                if hubbard_stress && !hubbard_forces {
+                    "hubbard stress: multi-rank delivery is unqualified; use one rank"
+                } else {
+                    "hubbard forces: multi-rank delivery is unqualified; use one rank"
+                },
+            ));
+        }
+        if (hubbard_forces || hubbard_stress)
+            && refs
+                .iter()
+                .any(|p| p.potential.class() != dft_upf::PseudopotentialClass::NormConserving)
+        {
+            return Err(error(
+                1,
+                if hubbard_stress && !hubbard_forces {
+                    "hubbard stress: requires norm-conserving datasets; USPP/PAW remain unqualified"
+                } else {
+                    "hubbard forces: requires norm-conserving datasets; USPP/PAW remain unqualified"
+                },
+            ));
+        }
         opts.hubbard = Some(Box::new(
             crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
         ));
@@ -4675,6 +4701,9 @@ fn requested_forces(
 }
 fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     let mut per_term = json!({"ewald":f.ewald,"local":f.local,"nonlocal":f.nonlocal,"core":f.core});
+    if let Some(hubbard) = &f.hubbard {
+        per_term["hubbard"] = json!(hubbard);
+    }
     if let Some(solvation) = &f.solvation {
         per_term["solvation"] = json!(solvation);
     }
@@ -6866,6 +6895,7 @@ mod tests {
             mm_forces: None,
             pulay: None,
             augmentation: None,
+            hubbard: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,

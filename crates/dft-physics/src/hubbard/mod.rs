@@ -16,6 +16,7 @@
 //! Spin convention: an [`Occupations`] with one spin block stores the
 //! per-spin matrix of an unpolarized state (`n^up = n^down = n / 2`); every
 //! energy, trace and remainder then counts it twice (`multiplicity() == 2`).
+pub mod augmented;
 pub mod energy;
 pub mod forces;
 pub mod occupations;

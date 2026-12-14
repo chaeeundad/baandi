@@ -150,6 +150,18 @@ consistency rule (ADR 0067 owner decision 4).
   the one-time scaling use the generalized radial norm, with the same 1e-6
   tolerance (no relaxation); a file that fails it rejects by name; NC files
   keep the plain norm bit-identically.
+- **U0 outcome (2026-12-14, `tests/reference/uspp-paw/dftu-u0-2026-12-14/`).**
+  Measured on 59 channels of GBRV v1.x USPP and PSlibrary PAW files (Ni, Mn,
+  Zn, Sr, V, O): the plain norm misses 1 by 3.7e-3 to 0.66 in every channel,
+  so G-h would reject them all. GBRV: generalized norm within 9.6e-8 of 1
+  (2.3e-12 with the stored `PP_Q`), all pass 1e-6. PSlibrary PAW: generalized
+  norm off by up to 2.7e-4 and every 3d channel fails 1e-6 (Mn 6.6e-5,
+  Ni 2.3e-4 / 6.3e-6, Zn 1.4e-5, V 2.7e-4), with `PP_Q` and `int Q^0 dr`
+  agreeing to 1e-7. Q2 is decided for USPP (generalized norm, 1e-6); the PAW
+  rule is a new owner decision recorded in the ticket (options A-C,
+  recommendation B: one-time scaling to unit generalized norm with the
+  deviation recorded, a pre-registered corrupt-file bound, and the QE U = 0
+  occupation check).
 - PAW alternative (not proposed first): projecting the all-electron partial
   waves through `rho_ij` inside the sphere (the convention of ABINIT and other
   PAW codes) is a different model with a different oracle; ABINIT 10.8.3 on
@@ -327,7 +339,8 @@ Risks:
 Open questions:
 - **Q1** Projection type first: both in U1 with ortho-atomic primary (BAANDI
   default, recommended) or atomic only first.
-- **Q2** Normalization of augmented `PP_CHI`: generalized radial norm with the
+- **Q2** (owner accepted the recommendation 2026-12-14; decided on U0 data for
+  USPP, PAW rule open, see 2.6) Normalization of augmented `PP_CHI`: generalized radial norm with the
   unchanged 1e-6 tolerance (recommended, decided on U0 data) or plain norm.
 - **Q3** PAW Hubbard orbital: QE-style pseudo-atomic `PP_CHI` with `S`
   (recommended; oracle exists) or one-centre all-electron partial waves via

@@ -27,6 +27,7 @@ are not task types.
 | `subspace` | Localized-orbital populations and Hamiltonian. |
 | `wannier-export` | Wannier90 interchange files for the supported subspace. |
 | `crpa` | Experimental screened interaction; not automatic Hubbard input. |
+| `transport` | Bulk 3D NC pure-PW CRTA linearized Boltzmann transport (`tricubic_hermite` default for tested fixed-μ Na and n-type MgO; opt-in diagnostic `direct`; not device NEGF). |
 | `workflow` | Shared typed multi-stage workflow (v1: single-rank nonmagnetic fixed-occ SCF -> Bands and DOS). |
 | `negf-poisson-3d-model` | Model-only orthonormal Hartree 3D tight-binding Poisson–NEGF (`[negf_poisson_3d_model]`, no KS-DFT). |
 

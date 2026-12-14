@@ -42,6 +42,8 @@ pub enum TaskType {
     WannierExport,
     /// SCF followed by the constrained RPA tensors (`baandi crpa`, R4B-CRPA).
     Crpa,
+    /// SCF followed by 3D bulk CRTA Boltzmann electronic transport (`baandi transport`, Transport T1).
+    Transport,
     /// Shared typed multi-stage TOML workflow (`baandi workflow`, `[workflow]`).
     Workflow,
     /// Strictly model-only 3D self-consistent open-boundary Poisson-NEGF
@@ -65,6 +67,7 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Transport => "transport",
             Self::Workflow => "workflow",
             Self::NegfPoisson3dModel => "negf-poisson-3d-model",
         }
@@ -84,6 +87,7 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Transport => "transport",
             Self::Workflow => "workflow",
             Self::NegfPoisson3dModel => "negf-poisson-3d-model",
         }
@@ -339,6 +343,11 @@ mod tests {
                 "[task]\ntype='crpa'\n[subspace]\n[crpa]\n",
                 TaskType::Crpa,
                 "crpa",
+            ),
+            (
+                "[task]\ntype='transport'\n[transport]\n",
+                TaskType::Transport,
+                "transport",
             ),
             (
                 "[task]\ntype='workflow'\n[workflow]\nstages=[]\n",

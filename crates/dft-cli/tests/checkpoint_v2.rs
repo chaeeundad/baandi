@@ -416,3 +416,223 @@ nbands=4
     assert!(String::from_utf8_lossy(&out.stdout).contains('2'));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn collinear_starting_magnetization_checkpoint_matches_cold_and_rejects_cross_branch() {
+    let dir = std::env::temp_dir().join(format!("esle-collinear-cp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("synthetic.upf"),
+        atomic_text().replace("element=\"Xx\"", "element=\"Fe\""),
+    )
+    .unwrap();
+    let invoke = |args: &[&str]| {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_dft-cli"));
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("BAANDI_")) {
+            c.env_remove(k);
+        }
+        c.env("RAYON_NUM_THREADS", "1")
+            .env("OMP_NUM_THREADS", "1")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let make_input = |name: &str, mag: Option<(f64, f64)>| {
+        let mag_line = match mag {
+            Some((m1, m2)) => format!("starting_magnetization={{Fe1={m1}, Fe2={m2}}}\n"),
+            None => String::new(),
+        };
+        format!(
+            r#"[system]
+name="collinear checkpoint {name}"
+lattice_unit="bohr"
+lattice_vectors=[[6.0,0.0,0.0],[0.0,6.0,0.0],[0.0,0.0,6.0]]
+[[system.atoms]]
+species="Fe1"
+fractional=[0.0,0.0,0.0]
+[[system.atoms]]
+species="Fe2"
+fractional=[0.5,0.5,0.5]
+[pseudopotentials]
+Fe1={{path="synthetic.upf", element="Fe"}}
+Fe2={{path="synthetic.upf", element="Fe"}}
+[basis]
+ecutwfc_ry=5.0
+kpoints=[[0.25,0.25,0.25,1.0]]
+[xc]
+functional="lda-pw"
+allow_functional_override=true
+[spin]
+mode="collinear"
+{mag_line}[occupations]
+mode="fermi_dirac"
+smearing_ha=0.01
+band_cap=10
+[scf]
+nbands=10
+max_iterations=80
+seed=12345
+"#
+        )
+    };
+    let mut part_states = std::collections::BTreeMap::new();
+    for (tag, mag) in [
+        ("nm_absent", None),
+        ("nm", Some((0.0, 0.0))),
+        ("fm", Some((0.5, 0.5))),
+        ("afm", Some((0.5, -0.5))),
+    ] {
+        let toml_name = format!("{tag}.toml");
+        fs::write(dir.join(&toml_name), make_input(tag, mag)).unwrap();
+        let cold_dir = format!("cold-{tag}");
+        let unint_cp = format!("unint-{tag}.cp");
+        let part_cp = format!("part-{tag}.cp");
+        let resumed_cp = format!("resumed-{tag}.cp");
+        for args in [
+            vec![
+                "run",
+                &toml_name,
+                "--output-dir",
+                &cold_dir,
+                "--no-progress",
+            ],
+            vec![
+                "checkpoint",
+                &toml_name,
+                &unint_cp,
+                "--kind",
+                "result",
+                "--no-progress",
+            ],
+            vec![
+                "checkpoint",
+                &toml_name,
+                &part_cp,
+                "--iteration",
+                "2",
+                "--no-progress",
+            ],
+            vec![
+                "restart",
+                &toml_name,
+                &part_cp,
+                &resumed_cp,
+                "--no-progress",
+            ],
+        ] {
+            let out = invoke(&args);
+            assert!(
+                out.status.success(),
+                "{tag} {:?}: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        let cold: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(dir.join(&cold_dir).join("results.json")).unwrap(),
+        )
+        .unwrap();
+        let cold_e = cold["energies"]["total"]["ha"].as_f64().unwrap();
+        let cold_iters = cold["convergence"]["iterations"].as_u64().unwrap() as usize;
+        part_states.insert(
+            tag,
+            io::read_reference(&dir.join(&part_cp))
+                .unwrap()
+                .checkpoint(0)
+                .unwrap()
+                .state,
+        );
+        let a = io::read_reference(&dir.join(&unint_cp))
+            .unwrap()
+            .result
+            .unwrap();
+        let b = io::read_reference(&dir.join(&resumed_cp))
+            .unwrap()
+            .result
+            .unwrap();
+        assert_eq!(
+            a.energy_ha_bits, b.energy_ha_bits,
+            "{tag}: unint != split energy"
+        );
+        assert_eq!(
+            a.density_sha256, b.density_sha256,
+            "{tag}: unint != split density"
+        );
+        assert_eq!(
+            a.orbitals_sha256, b.orbitals_sha256,
+            "{tag}: unint != split orbitals"
+        );
+        assert_eq!(
+            a.iterations, b.iterations,
+            "{tag}: unint != split iterations"
+        );
+        assert_eq!(
+            a.verification_attempts, b.verification_attempts,
+            "{tag}: unint != split verification_attempts"
+        );
+        assert_eq!(
+            a.energy_ha_bits,
+            cold_e.to_bits(),
+            "{tag}: cold ({cold_e}) != checkpoint ({})",
+            f64::from_bits(a.energy_ha_bits)
+        );
+        assert_eq!(
+            a.iterations, cold_iters,
+            "{tag}: cold != checkpoint iterations"
+        );
+    }
+    // Non-vacuous proof that starting_magnetization actually entered the checkpointed SCF state.
+    assert_ne!(
+        part_states["fm"], part_states["nm"],
+        "fm state collapsed onto nm"
+    );
+    assert_ne!(
+        part_states["afm"], part_states["nm"],
+        "afm state collapsed onto nm"
+    );
+    assert_ne!(
+        part_states["fm"], part_states["afm"],
+        "fm state collapsed onto afm"
+    );
+    // Negative controls: cross-branch fm->afm mismatch, warm v2 rejection, checksum tamper
+    let cross = invoke(&[
+        "restart",
+        "afm.toml",
+        "part-fm.cp",
+        "cross.cp",
+        "--no-progress",
+    ]);
+    assert!(!cross.status.success());
+    assert!(String::from_utf8_lossy(&cross.stderr).contains("identity mismatch"));
+    assert!(!dir.join("cross.cp").exists());
+    let warm = invoke(&[
+        "checkpoint",
+        "fm.toml",
+        "warm.cp",
+        "--iteration",
+        "2",
+        "--kind",
+        "warm",
+        "--no-progress",
+    ]);
+    assert!(!warm.status.success());
+    assert!(String::from_utf8_lossy(&warm.stderr).contains("warm import is not an exact restart"));
+    assert!(!dir.join("warm.cp").exists());
+    let mut bad = fs::read(dir.join("part-fm.cp")).unwrap();
+    let len = bad.len();
+    bad[len - 33] ^= 1;
+    fs::write(dir.join("bad-fm.cp"), bad).unwrap();
+    let tamp = invoke(&[
+        "restart",
+        "fm.toml",
+        "bad-fm.cp",
+        "tamp.cp",
+        "--no-progress",
+    ]);
+    assert!(!tamp.status.success());
+    assert!(String::from_utf8_lossy(&tamp.stderr).contains("checksum"));
+    assert!(!dir.join("tamp.cp").exists());
+    fs::remove_dir_all(dir).unwrap();
+}

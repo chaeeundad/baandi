@@ -1,0 +1,19 @@
+== 2026-12-13T03:13:43Z core 8: BAANDI_SYM_DERIV_CASES=uspp-mgo-c3 BAANDI_SYM_DERIV_CONTROLS=1 BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/out/uspp-mgo-c3.jsonl /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... {"case":"uspp-mgo-c3","kind":"uspp","ecutrho_ry":200,"grid":[36,36,36],"bands":36,"atoms":8,"mesh_group_order":3,"crystal_group_order":3,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-315.7360443143343,"e_full_ha":-315.7360443143349,"abs_de_ha":5.684e-13,"max_dbecsum":7.094e-14,"max_df_ha_bohr":5.350e-14,"max_dsigma_ha_bohr3":1.374e-15,"max_abs_force_full":1.506650e-2,"max_abs_stress_full":2.071235e-4,"max_abs_offdiag_stress_full":1.808070e-6,"forces_full":[[1.296872629489e-2,-1.506649616914e-2,-2.015262637964e-3],[-2.015262637953e-3,1.296872629487e-2,-1.506649616914e-2],[-1.506649616919e-2,-2.015262637958e-3,1.296872629489e-2],[1.346278102958e-2,1.346278102961e-2,1.346278102959e-2],[-7.888601366015e-3,9.331236125306e-3,-2.991550382817e-3],[-2.991550382826e-3,-7.888601366051e-3,9.331236125246e-3],[9.331236125351e-3,-2.991550382847e-3,-7.888601366006e-3],[-7.429396704910e-3,-7.429396704850e-3,-7.429396704911e-3]],"forces_sym":[[1.296872629489e-2,-1.506649616916e-2,-2.015262637958e-3],[-2.015262637958e-3,1.296872629489e-2,-1.506649616916e-2],[-1.506649616916e-2,-2.015262637958e-3,1.296872629489e-2],[1.346278102959e-2,1.346278102959e-2,1.346278102959e-2],[-7.888601366024e-3,9.331236125299e-3,-2.991550382832e-3],[-2.991550382832e-3,-7.888601366024e-3,9.331236125299e-3],[9.331236125299e-3,-2.991550382832e-3,-7.888601366024e-3],[-7.429396704887e-3,-7.429396704887e-3,-7.429396704887e-3]],"stress_full":[[-2.071234590126e-4,-1.808069724711e-6,-1.808069724720e-6],[-1.808069724711e-6,-2.071234590114e-4,-1.808069724723e-6],[-1.808069724720e-6,-1.808069724723e-6,-2.071234590119e-4]],"stress_sym":[[-2.071234590128e-4,-1.808069724721e-6,-1.808069724721e-6],[-1.808069724721e-6,-2.071234590128e-4,-1.808069724721e-6],[-1.808069724721e-6,-1.808069724721e-6,-2.071234590128e-4]],"wall_sym_s":33.9,"wall_full_s":40.6,"pass":true}
+
+thread 'symmetry_derivatives_match_full_mesh' (3807483) panicked at crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:222:72:
+stress: Numerical("stress: antisymmetric norm 7.249808607743174e-9 Ha/Bohr^3 exceeds 1e-10")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    symmetry_derivatives_match_full_mesh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 129.80s
+
+rc=101
+== 2026-12-13T03:15:53Z end

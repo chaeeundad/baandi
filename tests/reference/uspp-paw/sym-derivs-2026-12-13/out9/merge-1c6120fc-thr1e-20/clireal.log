@@ -1,0 +1,11 @@
+== 2026-12-14T05:53:46Z core 13: BAANDI_SYM_CLI_KINDS=uspp,paw /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_cli_real-54d6fd5b8673e690 --ignored --nocapture --test-threads=1
+
+running 1 test
+test symmetry_auto_forces_and_stress_match_symmetry_off ... {"case":"cli-uspp-si-distorted","grid":[30, 30, 30],"density_operations":12,"k_sym":4,"k_off":8,"converged":[true,true],"e_sym_ha":-9.4989870387871,"e_off_ha":-9.4989870387871,"abs_de_ha":1.776e-15,"max_df_ha_bohr":3.365e-16,"max_dsigma_ha_bohr3":8.825e-17,"max_abs_force_off":1.939118e-2,"augmentation_terms":true,"forces_sym":[[0.01939117713584583,0.01939117713584583,0.019391177135845823],[-0.019391177135845823,-0.01939117713584582,-0.019391177135845823]],"stress_sym":[[-0.0003476251993135727,0.00008826324223868262,0.00008826324223868262],[0.00008826324223868262,-0.0003476251993135762,0.0000882632422386824],[0.00008826324223868262,0.0000882632422386824,-0.0003476251993135762]]}
+{"case":"cli-paw-si-distorted","grid":[30, 30, 30],"density_operations":12,"k_sym":4,"k_off":8,"converged":[true,true],"e_sym_ha":-46.6275339680547,"e_off_ha":-46.6275339680547,"abs_de_ha":2.132e-14,"max_df_ha_bohr":2.525e-14,"max_dsigma_ha_bohr3":3.635e-16,"max_abs_force_off":1.949482e-2,"augmentation_terms":true,"forces_sym":[[0.019494816793569205,0.019494816793569205,0.019494816793569205],[-0.019494816793569205,-0.019494816793569198,-0.019494816793569198]],"stress_sym":[[-0.00035266213655668925,0.00008907282896017821,0.00008907282896017821],[0.00008907282896017821,-0.0003526621365566927,0.000089072828960178],[0.00008907282896017821,0.000089072828960178,-0.00035266213655668925]]}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 121.08s
+
+rc=0
+== 2026-12-14T05:55:47Z end

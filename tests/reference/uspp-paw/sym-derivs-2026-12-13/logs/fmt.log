@@ -1,0 +1,159 @@
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-cli/src/config.rs:2805:
+         if self.symmetry.mode == SymmetryMode::Auto {
+             const SYM: &str = "symmetry.mode: crystal symmetry with ultrasoft (USPP) and PAW pseudopotentials is validated only for unpolarized fixed-occupation runs on a single density grid";
+             for (present, what) in [
+-                (self.collinear(), "collinear spin ([spin] mode = \"collinear\")"),
++                (
++                    self.collinear(),
++                    "collinear spin ([spin] mode = \"collinear\")",
++                ),
+                 (
+                     self.finite_temperature()?.is_some(),
+                     "Fermi-Dirac occupations ([occupations] mode = \"fermi_dirac\")",
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-cli/tests/uspp_cli.rs:705:
+ #[test]
+ fn augmented_symmetry_scope_is_named() {
+     let auto = "[symmetry]\nmode = \"auto\"\n";
+-    let base = EXAMPLE.replace(
+-        "kpoints = [[0.0, 0.0, 0.0]]",
+-        "kgrid = [2, 2, 2]\n",
+-    );
++    let base = EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", "kgrid = [2, 2, 2]\n");
+     let parse = |extra: &str, basis: &str| {
+-        let text = format!("{}\n{extra}", base.replace("ecutwfc_ry = 30.0", &format!("ecutwfc_ry = 30.0\n{basis}")));
++        let text = format!(
++            "{}\n{extra}",
++            base.replace("ecutwfc_ry = 30.0", &format!("ecutwfc_ry = 30.0\n{basis}"))
++        );
+         Config::parse_unvalidated(&text).unwrap_or_else(|e| panic!("{extra}: {e}"))
+     };
+     // In scope: accepted (single grid, unpolarized, fixed occupations), also
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-cli/tests/uspp_cli.rs:717:
+     // with forces and stress, and with an explicit 4x density cutoff.
+     for (extra, basis) in [
+         (auto.to_string(), ""),
+-        (format!("{auto}[output]\nforces = true\nstress = true\n"), ""),
++        (
++            format!("{auto}[output]\nforces = true\nstress = true\n"),
++            "",
++        ),
+         (auto.to_string(), "ecutrho_ry = 120.0"),
+         (format!("{auto}[spin]\nmode = \"unpolarized\"\n"), ""),
+     ] {
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/src/refscf/uspp.rs:523:
+         let p = potentials
+             .iter()
+             .find(|p| p.label == atoms[a].species)
+-            .ok_or(ScfError::InvalidInput("USPP/PAW symmetry: missing potential"))?;
++            .ok_or(ScfError::InvalidInput(
++                "USPP/PAW symmetry: missing potential",
++            ))?;
+         atom_ls.push(
+             p.potential
+                 .projectors()
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_derivatives.rs:1700:
+             "USPP single grid: {e}"
+         );
+     }
+-    println!("USPP single grid: guard passed, uncertified symmetry list rejected by the model identity");
++    println!(
++        "USPP single grid: guard passed, uncertified symmetry list rejected by the model identity"
++    );
+ }
+ 
+ fn reject_with_symmetry<'a>(
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_nscf.rs:1:
++
++
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:101:
+             electrons: 8,
+         },
+         "si-strained" => Fixture {
+-            rows: strained(
+-                fcc(SI_A),
+-                [[0., 0.02, 0.], [0.02, 0., 0.], [0., 0., -0.01]],
+-            ),
++            rows: strained(fcc(SI_A), [[0., 0.02, 0.], [0.02, 0., 0.], [0., 0., -0.01]]),
+             atoms: vec![("Si", [0.; 3]), ("Si", [0.25; 3])],
+             elements: vec!["Si"],
+             ecutrho_ry: 160.,
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:217:
+ 
+ type Control = dft_engine::refscf::uspp::becsum_symmetry_control::Control;
+ 
+-fn derivatives(view: &dft_engine::forces::ForceState<'_>) -> (Vec<[f64; 3]>, [[f64; 3]; 3], Vec<Vec<f64>>) {
++fn derivatives(
++    view: &dft_engine::forces::ForceState<'_>,
++) -> (Vec<[f64; 3]>, [[f64; 3]; 3], Vec<Vec<f64>>) {
+     let f = dft_engine::forces(view).unwrap_or_else(|e| panic!("forces: {e}"));
+     let s = dft_engine::stress::frozen_stress(view).unwrap_or_else(|e| panic!("stress: {e}"));
+-    let rho = dft_engine::forces::augmented_occupancy(view).unwrap_or_else(|e| panic!("becsum: {e}"));
++    let rho =
++        dft_engine::forces::augmented_occupancy(view).unwrap_or_else(|e| panic!("becsum: {e}"));
+     assert_eq!(rho.len(), 1, "unpolarized occupancy");
+     (f.values, s.values, rho.into_iter().next().unwrap())
+ }
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:374:
+         let db = max_becsum(&sym.becsum, &off.becsum);
+         let df = max_vec(&sym.forces, &off.forces);
+         let ds = max_tensor(&sym.stress, &off.stress);
+-        let fmax = off.forces.iter().flatten().fold(0., |m: f64, v| m.max(v.abs()));
+-        let smax = off.stress.iter().flatten().fold(0., |m: f64, v| m.max(v.abs()));
++        let fmax = off
++            .forces
++            .iter()
++            .flatten()
++            .fold(0., |m: f64, v| m.max(v.abs()));
++        let smax = off
++            .stress
++            .iter()
++            .flatten()
++            .fold(0., |m: f64, v| m.max(v.abs()));
+         let sym_offdiag = (0..3)
+             .flat_map(|a| (0..3).filter(move |&b| b != a).map(move |b| (a, b)))
+             .fold(0., |m: f64, (a, b)| m.max(off.stress[a][b].abs()));
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:382:
+-        let pass = sym.converged && off.converged && de <= 1e-10 && db <= 1e-10 && df <= 1e-6 && ds <= 1e-8;
++        let pass = sym.converged
++            && off.converged
++            && de <= 1e-10
++            && db <= 1e-10
++            && df <= 1e-6
++            && ds <= 1e-8;
+         let line = format!(
+             "{{\"case\":\"{name}\",\"kind\":\"{kind}\",\"ecutrho_ry\":{},\"grid\":[{},{},{}],\"bands\":{bands},\"atoms\":{},\"mesh_group_order\":{order},\"crystal_group_order\":{crystal_order},\"k_sym\":{},\"k_full\":{},\"converged\":[{},{}],\"e_sym_ha\":{:.13},\"e_full_ha\":{:.13},\"abs_de_ha\":{de:.3e},\"max_dbecsum\":{db:.3e},\"max_df_ha_bohr\":{df:.3e},\"max_dsigma_ha_bohr3\":{ds:.3e},\"max_abs_force_full\":{fmax:.6e},\"max_abs_stress_full\":{smax:.6e},\"max_abs_offdiag_stress_full\":{sym_offdiag:.6e},\"forces_full\":{},\"forces_sym\":{},\"stress_full\":{},\"stress_sym\":{},\"wall_sym_s\":{:.1},\"wall_full_s\":{:.1},\"pass\":{pass}}}",
+             fx.ecutrho_ry,
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:403:
+         println!("{line}");
+         lines.push(line);
+         if order < 2 || sym.k >= off.k {
+-            failures.push(format!("{name}: fixture is trivial (|G| {order}, k {}/{})", sym.k, off.k));
++            failures.push(format!(
++                "{name}: fixture is trivial (|G| {order}, k {}/{})",
++                sym.k, off.k
++            ));
+         }
+         if !pass {
+             failures.push(format!(
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:440:
+                 println!("{line}");
+                 lines.push(line);
+                 if !detected {
+-                    failures.push(format!("{name} {control:?}: not detected (dF {e_df:e}, dsigma {e_ds:e})"));
++                    failures.push(format!(
++                        "{name} {control:?}: not detected (dF {e_df:e}, dsigma {e_ds:e})"
++                    ));
+                 }
+             }
+         }
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:601:
+             failures.push(format!("{name}: an FD geometry lost every operation"));
+         }
+         if !pass {
+-            failures.push(format!("{name}: force {force_err:e}, stress {stress_err:e}"));
++            failures.push(format!(
++                "{name}: force {force_err:e}, stress {stress_err:e}"
++            ));
+         }
+     }
+     if let Some(path) = out {

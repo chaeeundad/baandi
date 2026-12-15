@@ -1,0 +1,6 @@
+head b6df0274c51a06a184cbb075302cb0b9115c337a diff 03f229009780427a47ebcdf7c1b81665d57ef6c447f7b898a027c734cb9f9d99
+09564294e98f395f9860cc52d1efcf72f21db5e3adf9401e00d19cf6e089e0de  /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863
+2026-12-13T03:30:24Z
+fd: head b6df0274c51a06a184cbb075302cb0b9115c337a diff aefa408ec694ff58d2b02ec8dc7270dfb5c8cb5d92a73879a7bf04dd2ea35493
+51a59bfe7a1317af60fe45eb63fd3c78701b81fe5f034b467c76e74fd868efd3  /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863
+2026-12-13T03:41:03Z

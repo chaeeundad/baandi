@@ -2833,10 +2833,37 @@ impl Config {
     pub fn validate_uspp_scope(&self) -> Result<(), ConfigError> {
         let invalid = |m: String| Err(ConfigError::Invalid(m));
         const WHAT: &str = "ultrasoft (USPP) and PAW pseudopotentials in USPP-S3";
+        // Spec `docs/roadmap/uspp-paw-symmetry-spec.md` section 11: crystal
+        // symmetry (Wigner-D becsum average, symmetrized forces and stress) is
+        // validated for unpolarized fixed-occupation runs on a single density
+        // grid. Every other combination keeps a named rejection.
         if self.symmetry.mode == SymmetryMode::Auto {
-            return invalid(format!(
-                "symmetry.mode: {WHAT} require symmetry.mode = \"off\" (Wigner-D symmetrization of rho_ij is not implemented yet)"
-            ));
+            const SYM: &str = "symmetry.mode: crystal symmetry with ultrasoft (USPP) and PAW pseudopotentials is validated only for unpolarized fixed-occupation runs on a single density grid";
+            for (present, what) in [
+                (
+                    self.collinear(),
+                    "collinear spin ([spin] mode = \"collinear\")",
+                ),
+                (
+                    self.finite_temperature()?.is_some(),
+                    "Fermi-Dirac occupations ([occupations] mode = \"fermi_dirac\")",
+                ),
+                (
+                    self.dual_density_grid(),
+                    "a dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or basis.smooth_fft_grid)",
+                ),
+                (self.relax.is_some(), "relaxation ([relax])"),
+                (
+                    self.pulay_assessment() != dft_engine::PulayAssessmentMode::Off,
+                    "the Pulay cutoff scan (output.stress_pulay_assessment)",
+                ),
+            ] {
+                if present {
+                    return invalid(format!(
+                        "{SYM}; {what} is not supported with symmetry.mode = \"auto\"; set symmetry.mode = \"off\""
+                    ));
+                }
+            }
         }
         // USPP-S3: collinear spin (fixed sector or Fermi-Dirac) runs on the
         // reference spin/FD driver with per-channel D^eff and becsum.

@@ -16,6 +16,12 @@ use dft_solvers::{
 use num_complex::Complex64 as C;
 use std::sync::{Arc, Mutex};
 
+/// Maximum column batch width sent into multi-rank `DistributedPairFft` calls.
+/// Keeps `FftWorkBuffers::{send,recv}` bounded (e.g. ~13 MiB/rank instead of
+/// growing to full block / power-of-two Vec capacity on wide band counts) while
+/// preserving bit-identical per-band FFTs and ascending density accumulation.
+const COMPLEX_FFT_BATCH_CHUNK: usize = 16;
+
 fn error(e: impl std::fmt::Display) -> SolverError {
     SolverError::Application(e.to_string())
 }
@@ -522,10 +528,20 @@ impl DistributedComplexHamiltonian {
         let mut s = scratch.lock().expect("operator scratch lock");
         {
             let guard = FftWorkGuard::new(&mut self.fft, &mut s.fft_work);
-            guard
-                .fft
-                .apply_local_batch_planes(comm, out.as_mut_slice(), &self.potential, x.cols())
-                .map_err(error)?;
+            let ll = guard.fft.local_len();
+            let cols = x.cols();
+            for start in (0..cols).step_by(COMPLEX_FFT_BATCH_CHUNK) {
+                let end = (start + COMPLEX_FFT_BATCH_CHUNK).min(cols);
+                guard
+                    .fft
+                    .apply_local_batch_planes(
+                        comm,
+                        &mut out.as_mut_slice()[start * ll..end * ll],
+                        &self.potential,
+                        end - start,
+                    )
+                    .map_err(error)?;
+            }
         }
         for band in 0..x.cols() {
             for (g, &t) in self.kinetic.iter().enumerate() {
@@ -606,10 +622,19 @@ impl DistributedComplexHamiltonian {
         {
             let ComplexOperatorScratch { back, fft_work, .. } = &mut *s;
             let guard = FftWorkGuard::new(&mut self.fft, fft_work);
-            guard
-                .fft
-                .apply_local_batch_planes(comm, back.as_mut_slice(), change, x.cols())
-                .map_err(error)?;
+            let ncols = x.cols();
+            for start in (0..ncols).step_by(COMPLEX_FFT_BATCH_CHUNK) {
+                let end = (start + COMPLEX_FFT_BATCH_CHUNK).min(ncols);
+                guard
+                    .fft
+                    .apply_local_batch_planes(
+                        comm,
+                        &mut back.as_mut_slice()[start * rows..end * rows],
+                        change,
+                        end - start,
+                    )
+                    .map_err(error)?;
+            }
         }
         for (h, d) in hx.as_mut_slice().iter_mut().zip(s.back.as_slice()) {
             *h += d;
@@ -659,17 +684,31 @@ impl DistributedComplexHamiltonian {
         {
             let ComplexOperatorScratch { back, fft_work, .. } = &mut *s;
             let guard = FftWorkGuard::new(&mut self.fft, fft_work);
-            guard
-                .fft
-                .apply_local_batch_kept_planes(
-                    comm,
-                    back.as_mut_slice(),
-                    change,
-                    x.cols(),
-                    kept,
-                    planes,
-                )
-                .map_err(error)?;
+            let ncols = x.cols();
+            for start in (0..ncols).step_by(COMPLEX_FFT_BATCH_CHUNK) {
+                let end = (start + COMPLEX_FFT_BATCH_CHUNK).min(ncols);
+                let chunk_cols = end - start;
+                let chunk_kept = kept.saturating_sub(start).min(chunk_cols);
+                let chunk_slice = &mut back.as_mut_slice()[start * rows..end * rows];
+                if chunk_kept > 0 {
+                    guard
+                        .fft
+                        .apply_local_batch_kept_planes(
+                            comm,
+                            chunk_slice,
+                            change,
+                            chunk_cols,
+                            chunk_kept,
+                            &planes[start * pp..],
+                        )
+                        .map_err(error)?;
+                } else {
+                    guard
+                        .fft
+                        .apply_local_batch_planes(comm, chunk_slice, change, chunk_cols)
+                        .map_err(error)?;
+                }
+            }
         }
         for (h, d) in hx.as_mut_slice().iter_mut().zip(s.back.as_slice()) {
             *h += d;
@@ -751,7 +790,7 @@ impl DistributedComplexHamiltonian {
                 || prefix_nonfinite
                 || weights.iter().any(|v| !v.is_finite() || *v < 0.),
         )?;
-        let prefix_len = prefix_len.expect("validated prefix length");
+        let _ = prefix_len.expect("validated prefix length");
         density.fill(0.);
         if n_bands == 0 {
             return Ok(());
@@ -783,25 +822,31 @@ impl DistributedComplexHamiltonian {
                 }
             }
         } else {
-            guard
-                .fft
-                .begin_to_real_batch(comm, &x.as_slice()[..prefix_len], n_bands)
-                .map_err(error)?;
-            for (band, &weight) in weights.iter().enumerate() {
-                for i in 0..guard.fft.plane_count() {
-                    guard
-                        .fft
-                        .to_real_plane_in(band, n_bands, i)
-                        .map_err(error)?;
-                    if band < keep_bands {
-                        let at = band * pp + i * plane_len;
-                        keep[at..at + plane_len].copy_from_slice(guard.fft.plane());
-                    }
-                    for (n, z) in density[i * plane_len..(i + 1) * plane_len]
-                        .iter_mut()
-                        .zip(guard.fft.plane())
-                    {
-                        *n += weight * z.norm_sqr() / volume;
+            let ll = guard.fft.local_len();
+            for start in (0..n_bands).step_by(COMPLEX_FFT_BATCH_CHUNK) {
+                let end = (start + COMPLEX_FFT_BATCH_CHUNK).min(n_bands);
+                let chunk = end - start;
+                guard
+                    .fft
+                    .begin_to_real_batch(comm, &x.as_slice()[start * ll..end * ll], chunk)
+                    .map_err(error)?;
+                for (local_b, &weight) in weights[start..end].iter().enumerate() {
+                    let band = start + local_b;
+                    for i in 0..guard.fft.plane_count() {
+                        guard
+                            .fft
+                            .to_real_plane_in(local_b, chunk, i)
+                            .map_err(error)?;
+                        if band < keep_bands {
+                            let at = band * pp + i * plane_len;
+                            keep[at..at + plane_len].copy_from_slice(guard.fft.plane());
+                        }
+                        for (n, z) in density[i * plane_len..(i + 1) * plane_len]
+                            .iter_mut()
+                            .zip(guard.fft.plane())
+                        {
+                            *n += weight * z.norm_sqr() / volume;
+                        }
                     }
                 }
             }

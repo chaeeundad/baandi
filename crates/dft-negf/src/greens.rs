@@ -371,7 +371,10 @@ fn smith_doubling_stein(a: &Mat<C64>, b: &Mat<C64>, rhs: &Mat<C64>) -> Option<Ma
 
 /// Bounded Newton-Stein polish for a near-converged retarded surface Green
 /// function `g_init` whose Dyson residual lies in
-/// `(dyson_tol, DYSON_POLISH_TRIGGER_RES]`.
+/// `(target_res, DYSON_POLISH_TRIGGER_RES]` (where
+/// `target_res = (dyson_tol * 1e-4).min(1e-12)`), eliminating step
+/// discontinuities across `dyson_tol` while keeping the fail-closed gate
+/// strictly at `<= dyson_tol`.
 ///
 /// Solves the linearized Dyson fixed-point equation `X - A X B = Phi(g) - g`
 /// (`Phi(g) = (z - h00 - t_out g t_out^H)^-1`, `A = Phi * t_out`,
@@ -381,9 +384,10 @@ fn smith_doubling_stein(a: &Mat<C64>, b: &Mat<C64>, rhs: &Mat<C64>) -> Option<Ma
 /// imaginary shift `+i * eta_jac` while keeping the right-hand side `Phi(z; g) - g`
 /// at the exact target energy `z`.
 ///
-/// Returns `Some(g_polished)` only if every step stays finite and within the
-/// local basin (`||X||_F <= 1e-2 * ||g||_F.max(1.0)`), the polished matrix is
-/// strictly retarded (`Im Tr g <= 0` and
+/// Returns `Some(g_polished)` only if at least one step strictly reduces the
+/// Dyson residual while staying finite and within the local basin
+/// (`||X||_F <= 1e-2 * ||g||_F.max(1.0)`), the polished matrix is strictly
+/// retarded (`Im Tr g <= 0` and
 /// `min_eig(i(g - g^H)) >= -1e-10 * ||g||_F`), and the final unshifted Dyson
 /// residual satisfies `<= dyson_tol`.
 pub fn polish_surface_green_newton_stein(
@@ -399,7 +403,8 @@ pub fn polish_surface_green_newton_stein(
         return None;
     }
     let mut res = surface_dyson_residual(z, h00, t_out, g_init);
-    if !res.is_finite() || res <= dyson_tol || res > DYSON_POLISH_TRIGGER_RES {
+    let target_res = (dyson_tol * 1e-4).min(1e-12);
+    if !res.is_finite() || res <= target_res || res > DYSON_POLISH_TRIGGER_RES {
         return None;
     }
     let zi = Mat::from_fn(n, n, |i, j| if i == j { z } else { C64::new(0.0, 0.0) });
@@ -407,19 +412,19 @@ pub fn polish_surface_green_newton_stein(
     let energy_scale = (frobenius(t_out) / (n as f64).sqrt()).max(f64::MIN_POSITIVE);
 
     let mut g_cur = g_init.clone();
-    let target_res = (dyson_tol * 1e-4).min(1e-12);
+    let mut improved = false;
     for _ in 0..MAX_POLISH_NEWTON_STEPS {
         let sigma = t_out * &g_cur * &t_adj;
         let a_exact = &zi - h00 - &sigma;
         let Ok(phi) = checked_inverse("surface polish Phi", &a_exact, solve_residual_tol) else {
-            if res <= dyson_tol {
+            if improved && res <= dyson_tol {
                 break;
             }
             return None;
         };
         let delta = &phi - &g_cur;
         if !is_finite(&delta) {
-            if res <= dyson_tol {
+            if improved && res <= dyson_tol {
                 break;
             }
             return None;
@@ -444,7 +449,7 @@ pub fn polish_surface_green_newton_stein(
             smith_doubling_stein(&a1, &b1, &delta)
         });
         let Some(x) = step_opt else {
-            if res <= dyson_tol {
+            if improved && res <= dyson_tol {
                 break;
             }
             return None;
@@ -452,33 +457,34 @@ pub fn polish_surface_green_newton_stein(
 
         let g_norm = frobenius(&g_cur);
         if !g_norm.is_finite() || frobenius(&x) > POLISH_MAX_STEP_RATIO * g_norm.max(1.0) {
-            if res <= dyson_tol {
+            if improved && res <= dyson_tol {
                 break;
             }
             return None;
         }
         let g_next = &g_cur + &x;
         if !is_finite(&g_next) {
-            if res <= dyson_tol {
+            if improved && res <= dyson_tol {
                 break;
             }
             return None;
         }
         let next_res = surface_dyson_residual(z, h00, t_out, &g_next);
         if !next_res.is_finite() || next_res >= res {
-            if res <= dyson_tol {
+            if improved && res <= dyson_tol {
                 break;
             }
             return None;
         }
         g_cur = g_next;
         res = next_res;
+        improved = true;
         if res <= target_res {
             break;
         }
     }
 
-    if !res.is_finite() || res > dyson_tol {
+    if !improved || !res.is_finite() || res > dyson_tol {
         return None;
     }
     if trace(&g_cur).im > 0.0 {

@@ -626,6 +626,107 @@ fn owned(a: faer::MatRef<'_, Complex64>) -> Result<ComplexMatrix, LinalgError> {
     Ok(result)
 }
 
+/// Cholesky factorization `A = L L^T` of a real symmetric positive-definite
+/// matrix. Sequential faer calls. Used to solve SPD linear systems `A X = B`
+/// without forming `A^-1` explicitly (e.g., Boltzmann transport `L_0 X = L_1`).
+#[derive(Debug, Clone)]
+pub struct RealCholesky {
+    lower: Mat<f64>,
+}
+
+/// `Ok(None)` when `a` is not numerically positive definite (a pivot fails
+/// or is not positive); `Err` for non-square, non-finite or non-symmetric input.
+pub fn real_cholesky(a: &crate::RealMatrix) -> Result<Option<RealCholesky>, LinalgError> {
+    use faer::linalg::cholesky::llt::factor;
+    if a.rows() != a.cols() {
+        return Err(LinalgError::NotSquare);
+    }
+    if a.as_slice().iter().any(|v| !v.is_finite()) {
+        return Err(LinalgError::NonFinite);
+    }
+    let n = a.rows();
+    let scale = a.as_slice().iter().map(|v| v.abs()).fold(1.0_f64, f64::max);
+    let tol = 1e-10 * scale;
+    let mut lower = Mat::<f64>::zeros(n, n);
+    for j in 0..n {
+        if a[(j, j)] <= 0.0 {
+            return Ok(None);
+        }
+        lower[(j, j)] = a[(j, j)];
+        for i in 0..j {
+            let lo = a[(j, i)];
+            let hi = a[(i, j)];
+            let defect = (lo - hi).abs();
+            if defect > tol {
+                return Err(LinalgError::NotHermitian {
+                    defect,
+                    allowed: tol,
+                });
+            }
+            let avg = 0.5 * (lo + hi);
+            lower[(j, i)] = avg;
+            lower[(i, j)] = avg;
+        }
+    }
+    let scratch = factor::cholesky_in_place_scratch::<f64>(n, Par::Seq, Default::default());
+    let mut buffer = faer::dyn_stack::MemBuffer::new(scratch);
+    if n > 0
+        && factor::cholesky_in_place(
+            lower.as_mut(),
+            Default::default(),
+            Par::Seq,
+            faer::dyn_stack::MemStack::new(&mut buffer),
+            Default::default(),
+        )
+        .is_err()
+    {
+        return Ok(None);
+    }
+    if (0..n).any(|i| {
+        let d = lower[(i, i)];
+        !(d.is_finite() && d > 0.0)
+    }) {
+        return Ok(None);
+    }
+    Ok(Some(RealCholesky { lower }))
+}
+
+impl RealCholesky {
+    pub fn order(&self) -> usize {
+        self.lower.nrows()
+    }
+    /// Smallest squared pivot `min_i L_ii^2`.
+    pub fn min_pivot(&self) -> f64 {
+        (0..self.order())
+            .map(|i| self.lower[(i, i)].powi(2))
+            .fold(f64::INFINITY, f64::min)
+    }
+    /// Overwrite `b` (rows = order) with the solution `X` of `A X = B`.
+    pub fn solve_in_place(&self, b: &mut crate::RealMatrix) -> Result<(), LinalgError> {
+        use faer::linalg::triangular_solve::{
+            solve_lower_triangular_in_place, solve_upper_triangular_in_place,
+        };
+        let n = self.order();
+        if b.rows() != n {
+            return Err(LinalgError::Dimension);
+        }
+        if b.as_slice().iter().any(|v| !v.is_finite()) {
+            return Err(LinalgError::NonFinite);
+        }
+        if n == 0 || b.cols() == 0 {
+            return Ok(());
+        }
+        let cols = b.cols();
+        let mut view = faer::MatMut::from_column_major_slice_mut(b.as_mut_slice(), n, cols);
+        solve_lower_triangular_in_place(self.lower.as_ref(), view.as_mut(), Par::Seq);
+        solve_upper_triangular_in_place(self.lower.as_ref().transpose(), view, Par::Seq);
+        if b.as_slice().iter().any(|v| !v.is_finite()) {
+            return Err(LinalgError::NonFinite);
+        }
+        Ok(())
+    }
+}
+
 /// Cholesky factor `A = L L^H` of a Hermitian positive definite matrix
 /// (R3 ACFDT log det and Schur complements). Sequential faer calls.
 #[derive(Debug, Clone)]

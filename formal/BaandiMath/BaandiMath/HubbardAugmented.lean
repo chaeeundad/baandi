@@ -29,10 +29,9 @@ Level-1 statements behind `docs/roadmap/uspp-paw-dftu-assessment.md` sections
   (`BaandiMath.UsppPaw.generalized_hellmann_feynman`). With `q = 0` the
   projection is the norm-conserving `Φᴴ ψ` (`sweighted_projection_q_zero`).
 
-Status: written 2026-12-14 (USPP-PAW-DFTU stage U0/U1, physics part). NOT YET
-BUILT: no Lean toolchain was available to the author; to be verified with
-`bash scripts/check_lean.sh` on dev08 (Lean v4.36.0, Mathlib v4.36.0), with
-the real exit code recorded before any claim.
+Status: stage U0/U1 physics-kernel proofs only. The full project and axiom audit
+are checked by `bash scripts/check_lean.sh`; this does not qualify an engine or
+CLI implementation of augmented DFT+U.
 -/
 
 namespace BaandiMath.HubbardAugmented
@@ -321,7 +320,7 @@ theorem hubbard_operator_form (S : Matrix n n ℂ) (hS : Sᴴ = S) (Φ : Matrix 
 omit [Fintype o] in
 /-- H8 (e): `q = 0` gives the norm-conserving projection `Φᴴ ψ`. -/
 theorem sweighted_projection_q_zero [DecidableEq n] (B : Matrix n m ℂ) (Φ : Matrix n o ℂ)
-    (ψ : n → ℂ) : Φᴴ *ᵥ (((1 : Matrix n n ℂ) + B * 0 * Bᴴ) *ᵥ ψ) = Φᴴ *ᵥ ψ := by
+    (ψ : n → ℂ) : Φᴴ *ᵥ (((1 : Matrix n n ℂ) + B * (0 : Matrix m m ℂ) * Bᴴ) *ᵥ ψ) = Φᴴ *ᵥ ψ := by
   rw [Matrix.mul_zero, Matrix.zero_mul, add_zero, one_mulVec]
 
 #print axioms s_bessel

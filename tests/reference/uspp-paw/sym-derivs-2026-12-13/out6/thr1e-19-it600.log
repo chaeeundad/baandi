@@ -1,0 +1,25 @@
+== 2026-12-13T05:50:11Z core 11: BAANDI_SYM_DERIV_MAX_ITER=600 BAANDI_SYM_DERIV_THRESHOLD_RY=1e-19 BAANDI_SYM_DERIV_CASES=paw-mgo-c3 BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/out6/thr1e-19-it600.jsonl /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... [       0.0 s] paw-mgo-c3: probe (|G| 3, k 4/8)
+[     739.3 s] paw-mgo-c3: grid [36, 36, 36]
+[     739.3 s] symmetry SCF (On)
+[    1495.4 s] symmetry SCF done; derivatives
+[    1504.1 s] full-mesh SCF
+[    2404.9 s] full-mesh SCF done; derivatives
+{"case":"paw-mgo-c3","kind":"paw","ecutrho_ry":200,"threshold_ry":1e-19,"grid":[36,36,36],"bands":36,"atoms":8,"mesh_group_order":3,"crystal_group_order":3,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-366.6091020981765,"e_full_ha":-366.6091020981777,"abs_de_ha":1.194e-12,"max_dbecsum":1.067e-10,"becsum_max_entry":3.435198e0,"rel_dbecsum":3.106e-11,"full_becsum_self_asymmetry":1.257e-11,"sym_vs_avg_full_becsum":9.414e-11,"max_df_ha_bohr":6.898e-12,"max_dsigma_ha_bohr3":8.165e-14,"antisym_norm":[2.396e-18,2.166e-17],"stress_error":[null,null],"max_abs_force_full":1.499154e-2,"max_abs_stress_full":1.135836e-4,"max_abs_offdiag_stress_full":1.781847e-6,"forces_full":[[1.288115680142e-2,-1.499153688116e-2,-2.075725757347e-3],[-2.075725759110e-3,1.288115680088e-2,-1.499153688088e-2],[-1.499153688074e-2,-2.075725757916e-3,1.288115680150e-2],[1.341019251712e-2,1.341019251719e-2,1.341019251705e-2],[-7.923143382151e-3,9.453432121678e-3,-3.020002007047e-3],[-3.020002007862e-3,-7.923143383401e-3,9.453432120255e-3],[9.453432121474e-3,-3.020002008539e-3,-7.923143383594e-3],[-7.499013005567e-3,-7.499013007049e-3,-7.499013007874e-3]],"forces_sym":[[1.288115680119e-2,-1.499153688188e-2,-2.075725758393e-3],[-2.075725758393e-3,1.288115680119e-2,-1.499153688188e-2],[-1.499153688188e-2,-2.075725758393e-3,1.288115680119e-2],[1.341019251832e-2,1.341019251832e-2,1.341019251832e-2],[-7.923143387570e-3,9.453432115564e-3,-3.020002003518e-3],[-3.020002003518e-3,-7.923143387570e-3,9.453432115563e-3],[9.453432115564e-3,-3.020002003518e-3,-7.923143387570e-3],[-7.499013000977e-3,-7.499013000977e-3,-7.499013000977e-3]],"stress_full":[[-1.135836489842e-4,-1.781847070623e-6,-1.781847069310e-6],[-1.781847070623e-6,-1.135836489879e-4,-1.781847071204e-6],[-1.781847069310e-6,-1.781847071204e-6,-1.135836489920e-4]],"stress_sym":[[-1.135836490658e-4,-1.781847067175e-6,-1.781847067175e-6],[-1.781847067175e-6,-1.135836490659e-4,-1.781847067175e-6],[-1.781847067175e-6,-1.781847067175e-6,-1.135836490659e-4]],"wall_sym_s":764.9,"wall_full_s":909.8,"pass":false}
+
+thread 'symmetry_derivatives_match_full_mesh' (3905626) panicked at crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:619:5:
+["paw-mgo-c3: converged true/true, |dE| 1.1937117960769683e-12, becsum 1.0671214259461159e-10, dF 6.897571055985985e-12, dsigma 8.164996456727636e-14"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    symmetry_derivatives_match_full_mesh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 2413.90s
+
+rc=101
+== 2026-12-13T06:30:25Z end

@@ -511,6 +511,14 @@ fn frozen_pass(
     for (_, part) in &parts {
         add(&mut raw, part);
     }
+    // Spec section 11: an augmented state with symmetry carries irreducible-k
+    // records with the full-star `D^PAW` and occupancy, so only the group
+    // average of its raw tensor (the full-star tensor) is a rotation-invariant
+    // sum; its antisymmetric part is checked there. Every other state is
+    // checked on the raw tensor, unchanged.
+    if augmented && !state.symmetry.is_empty() {
+        raw = symmetrize(state.cell, &raw, state.symmetry);
+    }
     let antisymmetric =
         std::array::from_fn(|a| std::array::from_fn(|b| 0.5 * (raw[a][b] - raw[b][a])));
     let antisymmetric_norm = norm(&antisymmetric);
@@ -703,6 +711,7 @@ fn augmented_stress(
         .map(|r| d::strain_record_occupancy(&channels, r))
         .collect::<Result<Vec<_>, _>>()
         .map_err(error)?;
+    let occupancy = crate::forces::symmetrized_occupancy(state, &channels, occupancy)?;
     let fields = crate::forces::augmented_fields(
         state,
         species,

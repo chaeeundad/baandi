@@ -1,0 +1,36 @@
+== 2026-12-14T05:53:46Z core 11: /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_real-57d18a7560ede395 --ignored --nocapture --test-threads=1
+
+running 2 tests
+test real_upf_c3_p_channel_negative_control ... uspp-mgo-c3 precheck: p component 0, transposed D: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 0, identity atom map: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 1, transposed D: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 1, identity atom map: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 2, transposed D: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 2, identity atom map: max |production - control| 0.333333333333333
+uspp-mgo-c3: grid [40, 40, 40], |G| 3, k 4 of 8, bands 36, full mesh E -315.7369762963945 Ha (converged true, 25.6 s)
+uspp-mgo-c3 On: E -315.7369762963945 vs full mesh -315.7369762963945, |dE| 0.000e0 Ha (converged true, 9.9 s)
+uspp-mgo-c3 TransposeD: E -315.7369668822211 vs full mesh -315.7369762963945, |dE| 9.414e-6 Ha (converged true, 10.0 s)
+uspp-mgo-c3 IdentityAtomMap: E -315.7369668822212 vs full mesh -315.7369762963945, |dE| 9.414e-6 Ha (converged true, 9.9 s)
+paw-mgo-c3 precheck: p component 0, transposed D: max |production - control| 0.333333333333333
+paw-mgo-c3 precheck: p component 0, identity atom map: max |production - control| 0.333333333333333
+paw-mgo-c3 precheck: p component 1, transposed D: max |production - control| 0.333333333333333
+paw-mgo-c3 precheck: p component 1, identity atom map: max |production - control| 0.333333333333333
+paw-mgo-c3 precheck: p component 2, transposed D: max |production - control| 0.333333333333333
+paw-mgo-c3 precheck: p component 2, identity atom map: max |production - control| 0.333333333333333
+paw-mgo-c3: grid [40, 40, 40], |G| 3, k 4 of 8, bands 36, full mesh E -366.6160381631000 Ha (converged true, 729.4 s)
+paw-mgo-c3 On: E -366.6160381630912 vs full mesh -366.6160381631000, |dE| 8.811e-12 Ha (converged true, 323.5 s)
+paw-mgo-c3 TransposeD: E -366.6160258561237 vs full mesh -366.6160381631000, |dE| 1.231e-5 Ha (converged true, 330.8 s)
+paw-mgo-c3 IdentityAtomMap: E -366.6160258655273 vs full mesh -366.6160381631000, |dE| 1.230e-5 Ha (converged true, 386.4 s)
+ok
+test real_upf_symmetry_matches_full_mesh ... {"case":"uspp-si","ecutwfc_ry":80,"ecutrho_ry":320,"grid":[48,48,48],"bands":8,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-9.5028006059949,"e_full_ha":-9.5028006059949,"abs_de_ha":1.776e-15,"aug_sym":0.024178765717,"aug_full":0.024178765717,"wall_sym_s":7.4,"wall_full_s":4.3}
+{"case":"paw-si","ecutwfc_ry":90,"ecutrho_ry":360,"grid":[48,48,48],"bands":8,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-46.6313664061777,"e_full_ha":-46.6313664061777,"abs_de_ha":7.105e-15,"aug_sym":-0.265463952282,"aug_full":-0.265463952282,"wall_sym_s":60.3,"wall_full_s":32.9}
+{"case":"uspp-mgo","ecutwfc_ry":100,"ecutrho_ry":400,"grid":[36,36,36],"bands":12,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-78.9053466075286,"e_full_ha":-78.9053466075292,"abs_de_ha":5.684e-13,"aug_sym":5.416499636839,"aug_full":5.416499648767,"wall_sym_s":5.8,"wall_full_s":3.3}
+{"case":"paw-mgo","ecutwfc_ry":150,"ecutrho_ry":600,"grid":[45,45,45],"bands":12,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-91.6267855781595,"e_full_ha":-91.6267855781558,"abs_de_ha":3.624e-12,"aug_sym":3.916197802803,"aug_full":3.916197797389,"wall_sym_s":196.8,"wall_full_s":77.5}
+{"case":"uspp-gan","ecutwfc_ry":80,"ecutrho_ry":320,"grid":[36,36,60],"bands":28,"k_sym":4,"k_full":8,"group_order":12,"converged":[true,true],"e_sym_ha":-435.4924317295269,"e_full_ha":-435.4924317295294,"abs_de_ha":2.501e-12,"aug_sym":25.564144364415,"aug_full":25.564144346245,"wall_sym_s":25.9,"wall_full_s":17.7}
+{"case":"paw-gan","ecutwfc_ry":100,"ecutrho_ry":400,"grid":[40,40,64],"bands":22,"k_sym":4,"k_full":8,"group_order":12,"converged":[true,true],"e_sym_ha":-306.1509928881216,"e_full_ha":-306.1509928881212,"abs_de_ha":3.411e-13,"aug_sym":14.770993032844,"aug_full":14.770993059148,"wall_sym_s":409.1,"wall_full_s":246.9}
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2913.77s
+
+rc=0
+== 2026-12-14T06:42:19Z end

@@ -1,0 +1,33 @@
+== 2026-12-13T03:30:24Z core 9: BAANDI_SYM_DERIV_CASES=paw-mgo-c3 BAANDI_SYM_DERIV_CONTROLS=1 BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/out2/paw-mgo-c3.jsonl /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... [       0.0 s] paw-mgo-c3: probe (|G| 3, k 4/8)
+[     454.9 s] paw-mgo-c3: grid [36, 36, 36]
+[     454.9 s] symmetry SCF (On)
+[     911.1 s] symmetry SCF done; derivatives
+[     919.9 s] full-mesh SCF
+[    1305.4 s] full-mesh SCF done; derivatives
+{"case":"paw-mgo-c3","kind":"paw","ecutrho_ry":200,"threshold_ry":1e-13,"grid":[36,36,36],"bands":36,"atoms":8,"mesh_group_order":3,"crystal_group_order":3,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-366.6091020981759,"e_full_ha":-366.6091020981795,"abs_de_ha":3.638e-12,"max_dbecsum":1.227e-7,"becsum_max_entry":3.435198e0,"rel_dbecsum":3.572e-8,"full_becsum_self_asymmetry":3.663e-8,"sym_vs_avg_full_becsum":8.607e-8,"max_df_ha_bohr":5.079e-9,"max_dsigma_ha_bohr3":9.882e-11,"antisym_norm":[1.965e-17,1.555e-17],"stress_error":[null,null],"max_abs_force_full":1.499154e-2,"max_abs_stress_full":1.135837e-4,"max_abs_offdiag_stress_full":1.781848e-6,"forces_full":[[1.288115670760e-2,-1.499153654223e-2,-2.075726208112e-3],[-2.075725117647e-3,1.288115656888e-2,-1.499153689445e-2],[-1.499153708718e-2,-2.075726263808e-3,1.288115650380e-2],[1.341019254265e-2,1.341019212935e-2,1.341019251046e-2],[-7.923142279535e-3,9.453435310782e-3,-3.020002862087e-3],[-3.020004184534e-3,-7.923143425399e-3,9.453433435148e-3],[9.453433754965e-3,-3.020005557451e-3,-7.923143221331e-3],[-7.499014175328e-3,-7.499015438408e-3,-7.499015804735e-3]],"forces_sym":[[1.288115668110e-2,-1.499153698560e-2,-2.075725421574e-3],[-2.075725421574e-3,1.288115668110e-2,-1.499153698560e-2],[-1.499153698560e-2,-2.075725421574e-3,1.288115668110e-2],[1.341019183139e-2,1.341019183139e-2,1.341019183139e-2],[-7.923144036022e-3,9.453430784528e-3,-3.020000478145e-3],[-3.020000478145e-3,-7.923144036022e-3,9.453430784528e-3],[9.453430784528e-3,-3.020000478145e-3,-7.923144036022e-3],[-7.499012537227e-3,-7.499012537227e-3,-7.499012537227e-3]],"stress_full":[[-1.135837433862e-4,-1.781848475406e-6,-1.781846005391e-6],[-1.781848475406e-6,-1.135837408801e-4,-1.781845680234e-6],[-1.781846005391e-6,-1.781845680234e-6,-1.135837422875e-4]],"stress_sym":[[-1.135836445626e-4,-1.781846088828e-6,-1.781846088828e-6],[-1.781846088828e-6,-1.135836445626e-4,-1.781846088828e-6],[-1.781846088828e-6,-1.781846088828e-6,-1.135836445626e-4]],"wall_sym_s":464.9,"wall_full_s":394.6,"pass":false}
+[    1314.4 s] symmetry SCF (On)
+[    1766.5 s] symmetry SCF done; derivatives
+[    1783.9 s] symmetry SCF (TransposeD)
+[    2349.2 s] symmetry SCF done; derivatives
+{"case":"paw-mgo-c3","control":"TransposeD","derivative_only":{"max_df_ha_bohr":8.207e-3,"max_dsigma_ha_bohr3":inf,"max_dbecsum":1.380e-1,"stress_error":"Numerical(\"stress: antisymmetric norm 3.8055503423585535e-9 Ha/Bohr^3 exceeds 1e-10\")"},"end_to_end":{"converged":true,"abs_de_ha":1.340e-5,"max_df_ha_bohr":2.648e-5,"max_dsigma_ha_bohr3":inf,"max_dbecsum":1.380e-1,"stress_error":"Numerical(\"stress: antisymmetric norm 3.5363555582276494e-9 Ha/Bohr^3 exceeds 1e-10\")"},"force_gate_ratio":2.648e1,"stress_gate_ratio":inf,"detected":true}
+[    2357.9 s] symmetry SCF (On)
+[    2808.7 s] symmetry SCF done; derivatives
+[    2826.0 s] symmetry SCF (IdentityAtomMap)
+
+thread 'symmetry_derivatives_match_full_mesh' (3837029) panicked at crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:274:33:
+symmetry run: Numerical("XC library: map/verification: XC channel total minimum -6.46415854067128141e-3 Bohr^-3 at grid point 23948; screened charge 1.44514823997436582e-2 e exceeds fraction 0.0001 of 6.40000000000000000e1 e, or nonfinite input; hint: NLCC core_density Fourier truncation contributes 1.876e-1 e of negative ringing (valence negative charge: 1.200e-2 e); raise [basis] ecutrho_ry (or ecutwfc_ry) to reduce vacuum NLCC ringing")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    symmetry_derivatives_match_full_mesh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 2866.46s
+
+rc=101
+== 2026-12-13T04:18:10Z end

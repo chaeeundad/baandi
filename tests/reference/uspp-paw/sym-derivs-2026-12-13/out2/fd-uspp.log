@@ -1,0 +1,18 @@
+== 2026-12-13T03:41:03Z core 10: BAANDI_SYM_DERIV_KINDS=uspp BAANDI_SYM_DERIV_FD_OUT=/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/out2/fd-uspp.jsonl /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_on_energy_finite_differences
+
+running 1 test
+test symmetry_on_energy_finite_differences ... [       0.0 s] symmetry SCF (On)
+[       1.2 s] symmetry SCF done; derivatives
+[       3.4 s] FD arm (|G| 2, k 6)
+[       4.7 s] FD arm (|G| 2, k 6)
+[       6.1 s] FD arm (|G| 4, k 6)
+[       8.9 s] FD arm (|G| 4, k 6)
+[      12.1 s] FD arm (|G| 4, k 6)
+[      15.0 s] FD arm (|G| 4, k 6)
+{"case":"uspp-si-distorted","base_group_order":12,"base_k":4,"force":{"atom":1,"axis":0,"h_bohr":0.001,"analytic_ha_bohr":-1.9391164647e-2,"fd_ha_bohr":-1.9391155572e-2,"abs_diff":9.075e-9,"displaced_groups_k":[(2, 6), (2, 6)]},"stress":{"component":[0,1],"analytic_ha_bohr3":8.8263113379e-5,"fd_h5e-4":8.8263297783e-5,"fd_h1e-3":8.8263873867e-5,"abs_diff_h5e-4":1.844e-10,"abs_diff_richardson":7.625e-12,"strained_groups_k":[(4, 6), (4, 6), (4, 6), (4, 6)]},"pass":true}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 19.30s
+
+rc=0
+== 2026-12-13T03:41:23Z end

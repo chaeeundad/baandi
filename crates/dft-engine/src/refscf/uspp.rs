@@ -42,7 +42,9 @@
 //! [`augment`] replaces the irreducible-k becsum sum by its Wigner-D group
 //! average before `n_aug`, `D^eff` and the PAW one-centre terms use it. The
 //! soft density is projected by the existing density symmetrizer. Collinear
-//! spin, the dual grid, seeded starts, forces and stress stay rejected.
+//! spin, the dual grid and seeded starts stay rejected. Forces and stress of
+//! an unpolarized fixed-occupation single-grid state use the same average on
+//! the input atom order ([`derivative_symmetrizer`], spec section 11).
 //!
 //! Ionic warm start (USPP-RELAX-WARM, opt-in): [`warm_start`] maps the seed's
 //! plane-wave coefficients onto a start built at the new geometry and
@@ -460,7 +462,6 @@ pub(crate) fn install_symmetry(
     potentials: &[crate::SpeciesPotential<'_>],
     operations: &[dft_geometry::symmetry::SymmetryOperation],
 ) -> Result<(), ScfError> {
-    use becsum_symmetry_control::{Control, current};
     if uspp.becsum.len() != 1 {
         return Err(ScfError::InvalidInput(
             "USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"",
@@ -468,13 +469,10 @@ pub(crate) fn install_symmetry(
     }
     // Projector-table order: species of `potentials`, then input order.
     let mut order = Vec::with_capacity(atoms.len());
-    let mut atom_ls = Vec::with_capacity(atoms.len());
     for p in potentials {
-        let ls: Vec<usize> = p.potential.projectors().iter().map(|q| q.l()).collect();
         for (a, atom) in atoms.iter().enumerate() {
             if atom.species == p.label {
                 order.push(a);
-                atom_ls.push(ls.clone());
             }
         }
     }
@@ -483,8 +481,71 @@ pub(crate) fn install_symmetry(
             "USPP/PAW symmetry: atoms and projector table disagree",
         ));
     }
-    let mut table_of = vec![0; atoms.len()];
+    let symmetrizer = build_symmetrizer(cell, atoms, potentials, &order, operations)?;
+    if let Some(s) = &symmetrizer
+        && s.packed_len() != uspp.becsum_len()
+    {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW symmetry: becsum layout disagrees with the projector table",
+        ));
+    }
+    uspp.symmetrizer = symmetrizer;
+    Ok(())
+}
+
+/// Spec section 11: the becsum symmetrizer of the derivative pass, on the
+/// input atom order of `forces` / `stress` (one `Species` per input atom),
+/// built exactly as the SCF's ([`install_symmetry`]) and under the same test
+/// control. `None` for the `Skip` control.
+pub(crate) fn derivative_symmetrizer(
+    cell: &Cell,
+    atoms: &[dft_geometry::Atom],
+    potentials: &[crate::SpeciesPotential<'_>],
+    operations: &[dft_geometry::symmetry::SymmetryOperation],
+) -> Result<Option<BecsumSymmetrizer>, ScfError> {
+    let order: Vec<usize> = (0..atoms.len()).collect();
+    build_symmetrizer(cell, atoms, potentials, &order, operations)
+}
+
+/// The Wigner-D group average on the packed atom order `order` (`order[t]`:
+/// the input atom of packed slot `t`), with the test control applied to the
+/// operations. `None` for the `Skip` control.
+fn build_symmetrizer(
+    cell: &Cell,
+    atoms: &[dft_geometry::Atom],
+    potentials: &[crate::SpeciesPotential<'_>],
+    order: &[usize],
+    operations: &[dft_geometry::symmetry::SymmetryOperation],
+) -> Result<Option<BecsumSymmetrizer>, ScfError> {
+    use becsum_symmetry_control::{Control, current};
+    if order.len() != atoms.len() {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW symmetry: atoms and projector table disagree",
+        ));
+    }
+    let mut atom_ls = Vec::with_capacity(atoms.len());
+    for &a in order {
+        let p = potentials
+            .iter()
+            .find(|p| p.label == atoms[a].species)
+            .ok_or(ScfError::InvalidInput(
+                "USPP/PAW symmetry: missing potential",
+            ))?;
+        atom_ls.push(
+            p.potential
+                .projectors()
+                .iter()
+                .map(|q| q.l())
+                .collect::<Vec<usize>>(),
+        );
+    }
+    let mut table_of = vec![usize::MAX; atoms.len()];
     for (t, &a) in order.iter().enumerate() {
+        if a >= atoms.len() || table_of[a] != usize::MAX {
+            return Err(ScfError::InvalidInput(
+                "USPP/PAW symmetry: atoms and projector table disagree",
+            ));
+        }
         table_of[a] = t;
     }
     let control = current();
@@ -529,13 +590,7 @@ pub(crate) fn install_symmetry(
         .collect();
     let symmetrizer = BecsumSymmetrizer::new(&cell.lattice_columns_bohr(), &atom_ls, &ops)
         .map_err(|e| ScfError::Numerical(format!("USPP/PAW symmetry: {e}")))?;
-    if symmetrizer.packed_len() != uspp.becsum_len() {
-        return Err(ScfError::InvalidInput(
-            "USPP/PAW symmetry: becsum layout disagrees with the projector table",
-        ));
-    }
-    uspp.symmetrizer = (control != Control::Skip).then_some(symmetrizer);
-    Ok(())
+    Ok((control != Control::Skip).then_some(symmetrizer))
 }
 
 /// Step 1: `D^eff,s = D^0 + int V_eff^s Q (+ D^PAW,s[rho_in])` from the dense

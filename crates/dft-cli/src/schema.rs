@@ -1052,8 +1052,8 @@ pub fn annotations() -> Vec<Key> {
             .excl(&["mixed_basis"]),
         k("hubbard.form", "-", "DFT+U functional.").allowed(&["dudarev"]).d("dudarev"),
         k("hubbard.projector", "-", "Projector representation.").allowed(&["ortho-atomic", "atomic"]).d("ortho-atomic"),
-        k("hubbard.mixing", "-", "Mix occupations jointly with density or use lagged mixing for A/B comparison.")
-            .allowed(&["joint", "lagged"]).d("joint"),
+        k("hubbard.mixing", "-", "Joint density and occupation mixing. Opt-in joint-delayed skips prior secants for iterations 1–3 with active U on collinear pure PW. Lagged is for A/B tests.")
+            .allowed(&["joint", "joint-delayed", "lagged"]).d("joint"),
         k("hubbard.site", "-", "One or more Hubbard shell declarations per input.")
             .rule("required with [hubbard]"),
         k("hubbard.site[].species", "-", "Pseudopotential species label of the correlated sites."),

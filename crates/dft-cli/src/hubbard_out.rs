@@ -26,7 +26,7 @@ pub struct HubbardInput {
     pub form: Option<String>,
     /// `ortho-atomic` (default) or `atomic`.
     pub projector: Option<String>,
-    /// `joint` (default) or `lagged` (A/B only).
+    /// `joint` (default), `joint-delayed` (opt-in) or `lagged` (A/B only).
     pub mixing: Option<String>,
     #[serde(default)]
     pub site: Vec<HubbardSiteInput>,
@@ -60,9 +60,10 @@ impl HubbardInput {
     pub fn mixing(&self) -> Result<HubbardMixing, String> {
         match self.mixing.as_deref() {
             None | Some("joint") => Ok(HubbardMixing::Joint),
+            Some("joint-delayed") => Ok(HubbardMixing::JointDelayed),
             Some("lagged") => Ok(HubbardMixing::Lagged),
             Some(other) => Err(format!(
-                "hubbard.mixing = \"{other}\": expected \"joint\" or \"lagged\""
+                "hubbard.mixing = \"{other}\": expected \"joint\", \"joint-delayed\" or \"lagged\""
             )),
         }
     }

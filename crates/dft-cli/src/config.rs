@@ -2970,6 +2970,11 @@ impl Config {
             return Ok(());
         };
         h.validate(&labels).map_err(ConfigError::Invalid)?;
+        if h.mixing.as_deref() == Some("joint-delayed")
+            && (!self.collinear() || self.mixed_basis.is_some())
+        {
+            return invalid("joint-delayed requires collinear spin and pure plane waves".into());
+        }
         let fd = self.finite_temperature()?.is_some();
         if !(self.collinear() || fd) {
             return invalid(crate::hubbard_out::ROUTE.into());

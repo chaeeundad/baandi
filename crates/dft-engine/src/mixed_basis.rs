@@ -314,6 +314,11 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
 
     if let Some(hub) = input.options.hubbard.as_deref() {
         hub.validate(input.potentials)?;
+        if hub.mixing == HubbardMixing::JointDelayed {
+            return Err(ScfError::InvalidInput(
+                "joint-delayed requires pure plane waves",
+            ));
+        }
         if hub.active() && (request.derivatives.forces || request.derivatives.stress) {
             let ledger = crate::forces::derivative_ledger_with_hubbard(true);
             let message =

@@ -45,6 +45,11 @@
 //! spin, the dual grid and seeded starts stay rejected. Forces and stress of
 //! an unpolarized fixed-occupation single-grid state use the same average on
 //! the input atom order ([`derivative_symmetrizer`], spec section 11).
+//!
+//! Ionic warm start (USPP-RELAX-WARM, opt-in): [`warm_start`] maps the seed's
+//! plane-wave coefficients onto a start built at the new geometry and
+//! rebuilds the S-orthonormal orbitals, density, becsum and PAW occupancies
+//! there; seeded starts with symmetry or k pools are refused by name.
 use super::numerical;
 use crate::{
     model::{ScfError, ScfOptions},
@@ -809,4 +814,231 @@ pub(super) fn finish_map<K: Collective>(
         Some(paw) => Ok(Some(paw.output(comm, &uspp.becsum)?)),
         None => Ok(None),
     }
+}
+
+/// Prefix of every named USPP/PAW warm-start refusal ([`warm_start`]). A
+/// caller that requested the warm start may catch these errors and run the
+/// same geometry from the cold (atomic) start, recording the reason.
+pub const WARM_START_PREFIX: &str = "USPP/PAW warm start:";
+const WARM_POOLS: &str = "USPP/PAW warm start: k-point pools are not supported";
+const WARM_SYMMETRY: &str = "USPP/PAW warm start: crystal symmetry is not supported";
+const WARM_INCOMPATIBLE: &str = "USPP/PAW warm start: incompatible seed (cell, strain reference, cutoff, grid, k mesh or charge)";
+const WARM_ORBITALS: &str =
+    "USPP/PAW warm start: seed orbital shape (band count or basis) or non-finite values";
+const WARM_DENSITY: &str =
+    "USPP/PAW warm start: rebuilt density is not finite or does not hold the electron count";
+/// Smallest accepted eigenvalue of the seed's overlap Gram matrix `X^H S X`
+/// at the new geometry, relative to its largest one.
+const WARM_GRAM_CONDITION: f64 = 1e-8;
+
+/// Whether `e` is a named USPP/PAW warm-start refusal (see [`WARM_START_PREFIX`]).
+pub fn is_warm_start_error(e: &ScfError) -> bool {
+    match e {
+        ScfError::InvalidInput(m) => m.starts_with(WARM_START_PREFIX),
+        ScfError::Numerical(m) => m.starts_with(WARM_START_PREFIX),
+        _ => false,
+    }
+}
+
+/// The k driver refuses a seeded USPP/PAW start with crystal symmetry.
+pub(super) fn warm_start_symmetry_error() -> ScfError {
+    ScfError::InvalidInput(WARM_SYMMETRY)
+}
+
+/// USPP-RELAX-WARM: an ionic warm start of an ultrasoft / PAW run on a
+/// freshly built k start at the NEW geometry (opt-in; the CLI passes a seed
+/// only with `relax.augmented_warm_start = true`).
+///
+/// `state` was built by `refstart::start_kpoints` at the new positions and
+/// cell, so the projectors beta(k), q_ij / S, the dense-sphere Q_ij(G)
+/// tables, `D^0` and the PAW one-centre data are already the new geometry's;
+/// nothing geometry-dependent is taken from the seed except its plane-wave
+/// coefficients (same frozen Miller rows, the NC mapping of
+/// [`super::delivered::KSeed`]). From those coefficients this builds a
+/// consistent start:
+/// 1. `X' = X (X^H S X)^(-1/2)` per k (Loewdin, with the new S): the seed is
+///    S-orthonormal for the previous projector positions only;
+/// 2. the soft band density of `X'` (fixed occupations, k weights), its
+///    `becsum` with the new projectors, `n_aug` with the new Q_ij(G), and
+///    `n = ~n + n_aug` (exactly the electron count: `sum f w <x|S|x> = N`);
+/// 3. PAW: `rho_in = rho_out = becsum` of `X'` (the occupancies the
+///    first map's `D^PAW` is evaluated at, consistent with `n`).
+///
+/// The seed's density is not used: it carries the previous geometry's
+/// augmentation charge at the old atomic positions. `D^eff = D^0 + int
+/// V_eff[n] Q + D^PAW[rho_in]` is rebuilt by the first map from this `n`
+/// and `rho_in` (`update_couplings`). The state is changed only after every
+/// check passed; every refusal is named ([`WARM_START_PREFIX`]).
+pub(super) fn warm_start<K: Collective>(
+    seed: super::delivered::KSeed,
+    input: &crate::refstart::StartInput<'_>,
+    state: &mut KStartState,
+    comm: &K,
+) -> Result<(), ScfError> {
+    use super::delivered::SeedMismatch;
+    use dft_numerics::linalg::hermitian_eigh;
+    if state.pool.is_some() {
+        return Err(ScfError::InvalidInput(WARM_POOLS));
+    }
+    let seeded = seed.owned_orbitals(input, state).map_err(|e| match e {
+        SeedMismatch::Incompatible => ScfError::InvalidInput(WARM_INCOMPATIBLE),
+        SeedMismatch::Orbitals => ScfError::InvalidInput(WARM_ORBITALS),
+        SeedMismatch::Numerical(e) => e,
+    })?;
+    if seeded.len() != state.blocks.len() {
+        return Err(ScfError::InvalidInput(WARM_ORBITALS));
+    }
+    let failed = |k: usize, what: String| {
+        ScfError::Numerical(format!(
+            "{WARM_START_PREFIX} S-orthonormalization failed at k block {k}: {what}"
+        ))
+    };
+    let volume = input.cell.volume_bohr3();
+    let bands = state.orbitals.cols();
+    // The fixed occupations of the k driver (unpolarized, f = 2).
+    let occupied = state.electrons as usize / 2;
+    let occupations: Vec<f64> = (0..bands)
+        .map(|b| if b < occupied { 2. } else { 0. })
+        .collect();
+    let layout = super::k_pool::KPool::comm_of(None);
+    let kc = super::k_pool::KComm::new(comm, &layout);
+    let (op_dims, op_axis) = state.operator_field_layout();
+    let mut density = vec![0.; state.operator_plane_len()];
+    let mut orthonormal = Vec::with_capacity(seeded.len());
+    let mut contributions = Vec::with_capacity(seeded.len());
+    for (k, x) in seeded.into_iter().enumerate() {
+        let uspp = state.uspp.as_deref_mut().expect("USPP state");
+        let mut sx = ComplexMatrix::zeros(x.rows(), x.cols()).map_err(numerical)?;
+        uspp.ops[k]
+            .apply_s_block(&kc, &x, &mut sx)
+            .map_err(|e| failed(k, e.to_string()))?;
+        // Gram M = X^H S X on the k communicator (owned-row partials).
+        let mut local = vec![0.; 2 * bands * bands];
+        for j in 0..bands {
+            for i in 0..bands {
+                let z: C = x
+                    .column(i)
+                    .iter()
+                    .zip(sx.column(j))
+                    .map(|(a, b)| a.conj() * b)
+                    .sum();
+                local[2 * (j * bands + i)] = z.re;
+                local[2 * (j * bands + i) + 1] = z.im;
+            }
+        }
+        let mut all = vec![0.; local.len()];
+        kc.tree_sum_f64(&local, &mut all).map_err(numerical)?;
+        let mut gram = ComplexMatrix::zeros(bands, bands).map_err(numerical)?;
+        for j in 0..bands {
+            for i in 0..bands {
+                gram[(i, j)] = C::new(all[2 * (j * bands + i)], all[2 * (j * bands + i) + 1]);
+            }
+        }
+        for j in 0..bands {
+            gram[(j, j)].im = 0.;
+            for i in 0..j {
+                let z = (gram[(i, j)] + gram[(j, i)].conj()) * 0.5;
+                gram[(i, j)] = z;
+                gram[(j, i)] = z.conj();
+            }
+        }
+        let (values, vectors) = hermitian_eigh(&gram).map_err(|e| failed(k, e.to_string()))?;
+        let (lo, hi) = (values[0], values[bands - 1]);
+        if !(lo.is_finite() && hi.is_finite() && hi > 0. && lo > WARM_GRAM_CONDITION * hi) {
+            return Err(failed(
+                k,
+                format!("overlap Gram eigenvalues [{lo:e}, {hi:e}]"),
+            ));
+        }
+        // C = U diag(lambda^-1/2) U^H; X' = X C.
+        let mut c = ComplexMatrix::zeros(bands, bands).map_err(numerical)?;
+        for j in 0..bands {
+            for i in 0..bands {
+                c[(i, j)] = (0..bands)
+                    .map(|m| vectors[(i, m)] * vectors[(j, m)].conj() / values[m].sqrt())
+                    .sum();
+            }
+        }
+        // Defect of C^H M C against I (exact arithmetic: zero).
+        let mut defect = 0_f64;
+        for j in 0..bands {
+            for i in 0..bands {
+                let z: C = (0..bands)
+                    .flat_map(|a| (0..bands).map(move |b| (a, b)))
+                    .map(|(a, b)| c[(a, i)].conj() * gram[(a, b)] * c[(b, j)])
+                    .sum();
+                let target = if i == j { 1. } else { 0. };
+                defect = defect.max((z - target).norm());
+            }
+        }
+        if defect.is_nan() || defect > S_DEFECT_FAIL {
+            return Err(failed(k, format!("S-orthonormality defect {defect:e}")));
+        }
+        let mut y = ComplexMatrix::zeros(x.rows(), bands).map_err(numerical)?;
+        for j in 0..bands {
+            for m in 0..bands {
+                let w = c[(m, j)];
+                for (out, v) in y.column_mut(j).iter_mut().zip(x.column(m)) {
+                    *out += *v * w;
+                }
+            }
+        }
+        let weight = state.blocks[k].point.weight;
+        let weights: Vec<f64> = occupations.iter().map(|f| f * weight).collect();
+        let uspp = state.uspp.as_deref_mut().expect("USPP state");
+        contributions.push(becsum(&kc, uspp, k, &y, &weights)?);
+        let op = &mut state.blocks[k].operator;
+        let mut op_density = vec![0.; op.plane_points()];
+        op.band_density_sum(&kc, &y, &weights, volume, &mut op_density)
+            .map_err(numerical)?;
+        let mut planes = crate::grid_dist::PlaneMap::new(
+            op_dims,
+            comm.rank(),
+            comm.size(),
+            op_axis,
+            op.first_axis(),
+        );
+        let mut local_density = Vec::new();
+        planes.b_to_a(comm, &op_density, &mut local_density)?;
+        for (a, b) in density.iter_mut().zip(local_density) {
+            *a += b;
+        }
+        orthonormal.push(y);
+    }
+    let mut density = state.field_density(comm, density)?;
+    augment(
+        state,
+        comm,
+        0,
+        contributions.iter().map(Vec::as_slice),
+        &mut density,
+    )?;
+    let dims = state.grid.dims();
+    let dv = volume / dims.iter().product::<usize>() as f64;
+    let mut charge = [0.];
+    comm.tree_sum_f64(&[density.iter().sum::<f64>() * dv], &mut charge)
+        .map_err(numerical)?;
+    let finite = density.iter().all(|v| v.is_finite());
+    let mut bad = [0.];
+    comm.tree_sum_f64(&[f64::from(u8::from(!finite))], &mut bad)
+        .map_err(numerical)?;
+    if bad[0] > 0.
+        || !charge[0].is_finite()
+        || (charge[0] - state.electrons).abs() > 1e-8 * state.electrons.max(1.)
+    {
+        return Err(ScfError::InvalidInput(WARM_DENSITY));
+    }
+    let uspp = state.uspp.as_deref_mut().expect("USPP state");
+    if let Some(paw) = uspp.paw.as_mut() {
+        if paw.rho_in.len() != uspp.becsum.len() {
+            return Err(ScfError::InvalidInput(WARM_DENSITY));
+        }
+        paw.rho_in = uspp.becsum.clone();
+        paw.rho_out = uspp.becsum.clone();
+    }
+    for (owned, y) in state.orbitals.0.iter_mut().zip(orthonormal) {
+        *owned = Arc::new(y);
+    }
+    state.density = density;
+    Ok(())
 }

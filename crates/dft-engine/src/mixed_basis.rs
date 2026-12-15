@@ -4843,6 +4843,17 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
 /// XC, NLCC core, Ewald) plus exact analytic mixed-basis Pulay stress
 /// (including exact Daleckii-Krein truncation correction when enabled).
 pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResult, ScfError> {
+    if state
+        .options
+        .hubbard
+        .as_deref()
+        .is_some_and(HubbardModel::active)
+    {
+        let ledger = crate::forces::derivative_ledger_with_hubbard(true);
+        let message =
+            crate::forces::require_complete(&ledger).expect_err("hubbard stress is gated");
+        return Err(ScfError::Numerical(message));
+    }
     let start = Instant::now();
     let validated = crate::forces::validate(state)?;
     let mut timings = vec![("validate", start.elapsed().as_secs_f64())];

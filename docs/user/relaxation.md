@@ -185,6 +185,21 @@ charge and symmetry compatibility are checked. Cell transfer uses
 `IonicSeed::in_cell` with the frozen reference support. `warm_start=false` uses
 fresh atomic starts. StrictOracle retains its legacy density-transfer API.
 
+Ultrasoft and PAW runs start every step fresh by default (`warm_start` is
+ignored for them). `augmented_warm_start = true` (USPP-RELAX-WARM, opt-in,
+requires `warm_start = true`, not with `start_extrapolation`) seeds each step
+with the previous step's plane-wave coefficients, mapped as for NC (frozen
+Miller rows; `IonicSeed::in_cell` for cells). Everything geometry dependent is
+rebuilt at the new geometry: projectors, q_ij / S and Q_ij(G); the orbitals
+are S-orthonormalized with the new S (Loewdin), and the start density, becsum
+and PAW rho_ij are rebuilt from those orbitals (the previous density, whose
+augmentation charge sits at the old positions, is not used); D^eff follows in
+the first map. A seed that does not fit (other cell segment, band count, grid,
+non-finite values, failed S-orthonormalization, k pools, symmetry) falls back
+to the fresh start of the same geometry and names the reason in the frame's
+`start_fallback`. Spin-polarized and Fermi-Dirac relaxation stay rejected for
+every pseudopotential class. Gates and evidence: `tickets/USPP-PAW-RELAX-WARM.md`.
+
 The optimizer restart currently does **not** persist the reference orbital seed.
 After process restart the reference route records
 `reference restart has no orbital seed; fresh atomic start`. Historical bytewise

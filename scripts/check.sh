@@ -23,6 +23,11 @@
 #   CHECK_NICE=1       run the test phase under `nice -n 10` (default 1; 0 = no nice), so a
 #                      gate does not starve other sessions on a shared machine
 #   CHECK_TEST_JOBS=4  concurrent test binaries
+#   CHECK_PRUNE_EPHEMERAL_TARGETS=1  place check-clippy and check-nested in a
+#                      freshly created job-owned subdirectory under $tmp and remove
+#                      it after clippy finishes (before production-check) to reclaim
+#                      runner disk space on CI without touching caller target dirs
+#                      (default 0)
 #   TMPDIR_990=<dir>   scratch for logs (default /Volumes/990-2TB/Develop/rust-dft-scratch/tmp
 #                      when that volume exists; user rule 2026-11-19: no scratch on the
 #                      internal disk)
@@ -103,9 +108,16 @@ target_dir="$(cargo metadata --format-version 1 --no-deps 2>/dev/null \
 # test: compile once, then run the binaries; clippy runs concurrently with them in
 # its own target subdirectory, so it never holds the build lock that tests spawning
 # `cargo run` (dft-upf parser) need.
-test_rc=0; clippy_pid=""
+test_rc=0; clippy_pid=""; ephemeral_root=""
 if cargo test "${pkg[@]}" --no-run --message-format=json >"$tmp/test.json" 2>"$tmp/test.log"; then
-  clippy_dir="${target_dir:+$target_dir/check-clippy}"
+  if [[ "${CHECK_PRUNE_EPHEMERAL_TARGETS:-0}" == "1" ]]; then
+    ephemeral_root="$(mktemp -d "$tmp/ephemeral-targets.XXXXXX")" || exit 1
+    clippy_dir="$ephemeral_root/check-clippy"
+    nested_dir="$ephemeral_root/check-nested"
+  else
+    clippy_dir="${target_dir:+$target_dir/check-clippy}"
+    nested_dir="${target_dir:+$target_dir/check-nested}"
+  fi
   CARGO_TARGET_DIR="${clippy_dir:-${CARGO_TARGET_DIR:-target}}" \
     cargo clippy "${pkg[@]}" --all-targets -- -D warnings >"$tmp/clippy.log" 2>&1 &
   clippy_pid=$!
@@ -120,7 +132,6 @@ if cargo test "${pkg[@]}" --no-run --message-format=json >"$tmp/test.json" 2>"$t
   # binary (DFT_CLI_BIN) and no nested build happens; otherwise it falls back to
   # `cargo run -p dft-cli` in check-nested.
   toolchain="${RUSTUP_TOOLCHAIN:-$(rustup show active-toolchain 2>/dev/null | awk 'NR==1{print $1}')}"
-  nested_dir="${target_dir:+$target_dir/check-nested}"
   cli_bin=""
   if [[ -n "$target_dir" && -x "$target_dir/debug/dft-cli" ]] && [[ " ${pkg[*]} " == *" --workspace "* || " ${pkg[*]} " == *" dft-cli "* ]]; then
     cli_bin="$target_dir/debug/dft-cli"
@@ -144,6 +155,9 @@ report fmt $? "$tmp/fmt.log"
 if [[ -n "$clippy_pid" ]]; then wait "$clippy_pid"; clippy_rc=$?
 else cargo clippy "${pkg[@]}" --all-targets -- -D warnings >"$tmp/clippy.log" 2>&1; clippy_rc=$?; fi
 report clippy $clippy_rc "$tmp/clippy.log"
+if [[ -n "$ephemeral_root" && "$ephemeral_root" == "$tmp"/ephemeral-targets.* ]]; then
+  rm -rf "$ephemeral_root"
+fi
 # Separate package invocation prevents workspace feature unification from
 # re-enabling the legacy oracle through the CLI/Python/MCP adapters.
 oracle_gate_start=$(date +%s)

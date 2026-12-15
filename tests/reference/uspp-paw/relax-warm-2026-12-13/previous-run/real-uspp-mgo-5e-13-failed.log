@@ -1,0 +1,24 @@
+
+running 1 test
+test real_dataset_cold_equals_warm_and_finite_differences ... WARM uspp-mgo ions geometry 1: E_cold -78.904466038893 Ha |dE| 2.56e-13 Ha, max|dF| 1.88e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 9 warm 9
+WARM uspp-mgo ions geometry 2: E_cold -78.904330671544 Ha |dE| 1.42e-13 Ha, max|dF| 2.50e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 9 warm 9
+WARM uspp-mgo ions: worst |dE| 2.56e-13 Ha, max|dF| 2.50e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3 over 2 warm geometries
+WARM uspp-mgo cell geometry 1: E_cold -78.904669602161 Ha |dE| 1.08e-12 Ha, max|dF| 1.02e-6 Ha/Bohr, max|dsigma| 1.60e-8 Ha/Bohr^3; SCF iterations cold 9 warm 8
+WARM uspp-mgo cell geometry 2: E_cold -78.904220617654 Ha |dE| 6.11e-13 Ha, max|dF| 2.33e-7 Ha/Bohr, max|dsigma| 1.68e-8 Ha/Bohr^3; SCF iterations cold 9 warm 9
+WARM uspp-mgo cell: worst |dE| 1.08e-12 Ha, max|dF| 1.02e-6 Ha/Bohr, max|dsigma| 1.68e-8 Ha/Bohr^3 over 2 warm geometries
+
+thread 'real_dataset_cold_equals_warm_and_finite_differences' (3877037) panicked at crates/dft-engine/tests/uspp_paw_relax_warm.rs:589:5:
+uspp-mgo cell: Worst { energy: 1.0800249583553523e-12, force: 1.017398779847977e-6, stress: 1.6777890805841356e-8 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    real_dataset_cold_equals_warm_and_finite_differences
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 186.42s
+
+Command exited with non-zero status 101
+wall 186.42 s
+rc=101

@@ -1,0 +1,38 @@
+//! Local integration-only check: #208 against main's MD/phonon entry points.
+//! Written by Codex; no SCF or external UPFs required.
+use std::path::PathBuf;
+
+#[test]
+fn active_u_serial_force_input_stays_rejected_by_ionic_entry_points() {
+    let root = std::env::temp_dir().join(format!("dftu208-main-guards-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let center =
+        include_str!("../../../tests/reference/hubbard/serial-readiness/atomic/baandi.toml");
+    for projector in ["atomic", "ortho-atomic"] {
+        let input: PathBuf = root.join(format!("{projector}.toml"));
+        std::fs::write(
+            &input,
+            center.replace(
+                "projector = \"atomic\"",
+                &format!("projector = \"{projector}\""),
+            ),
+        )
+        .unwrap();
+        for route in ["md", "phonon"] {
+            let output = root.join(format!("{projector}-{route}"));
+            let result = match route {
+                "md" => dft_cli::md::execute(&input, &output, false),
+                _ => dft_cli::phonon::execute_with(&input, &output, &Default::default()),
+            };
+            let error = result.expect_err("active-U forces must not admit ionic routes");
+            assert_eq!(error.code, 1);
+            assert!(
+                error.cause.contains("unpolarized fixed occupations"),
+                "{projector}/{route}: {}",
+                error.cause
+            );
+            assert!(!output.exists(), "rejection must precede output/SCF");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

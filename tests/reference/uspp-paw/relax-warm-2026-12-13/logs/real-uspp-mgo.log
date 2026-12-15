@@ -1,0 +1,28 @@
+
+running 1 test
+test real_dataset_cold_equals_warm_and_finite_differences ... WARM real: SCF threshold 5e-15 Ha (both arms), parts ["ions", "cell", "fd"]
+WARM uspp-mgo ions geometry 1: E_cold -78.904466038893 Ha |dE| 4.26e-13 Ha, max|dF| 3.29e-8 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo ions geometry 1 residuals cold: 3.2e-1 3.2e-1 3.1e-2 3.8e-3 8.8e-4 1.1e-4 1.7e-5 3.8e-6 5.3e-7 1.1e-7 4.7e-8
+WARM uspp-mgo ions geometry 1 residuals warm: 5.7e-2 1.3e-2 4.1e-3 1.8e-3 1.2e-4 2.7e-5 4.5e-6 1.6e-6 1.8e-7 3.0e-8
+WARM uspp-mgo ions geometry 2: E_cold -78.904330671545 Ha |dE| 1.14e-12 Ha, max|dF| 1.52e-8 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo ions geometry 2 residuals cold: 3.2e-1 3.2e-1 3.1e-2 3.8e-3 8.8e-4 1.1e-4 1.8e-5 3.4e-6 5.6e-7 1.0e-7 3.5e-8
+WARM uspp-mgo ions geometry 2 residuals warm: 7.1e-2 1.6e-2 5.6e-3 2.2e-3 1.5e-4 3.3e-5 7.3e-6 2.0e-6 2.1e-7 2.4e-8
+WARM uspp-mgo ions: worst |dE| 1.14e-12 Ha, max|dF| 3.29e-8 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3 over 2 warm geometries
+WARM uspp-mgo cell geometry 1: E_cold -78.904669602161 Ha |dE| 8.81e-13 Ha, max|dF| 5.30e-8 Ha/Bohr, max|dsigma| 1.41e-9 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo cell geometry 1 residuals cold: 3.2e-1 3.2e-1 3.1e-2 3.9e-3 9.0e-4 1.0e-4 1.4e-5 3.7e-6 2.4e-7 1.1e-7 4.8e-8
+WARM uspp-mgo cell geometry 1 residuals warm: 5.4e-2 1.9e-2 9.5e-3 1.3e-3 1.4e-4 3.6e-5 6.4e-6 8.3e-7 1.1e-7 3.2e-8
+WARM uspp-mgo cell geometry 2: E_cold -78.904220617653 Ha |dE| 7.96e-13 Ha, max|dF| 7.91e-8 Ha/Bohr, max|dsigma| 2.00e-9 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo cell geometry 2 residuals cold: 3.2e-1 3.2e-1 3.1e-2 3.9e-3 9.0e-4 9.6e-5 2.0e-5 4.5e-6 5.3e-7 1.3e-7 4.8e-8
+WARM uspp-mgo cell geometry 2 residuals warm: 7.5e-2 2.0e-2 1.0e-2 2.0e-3 1.7e-4 4.6e-5 8.8e-6 1.1e-6 2.2e-7 3.1e-8
+WARM uspp-mgo cell: worst |dE| 8.81e-13 Ha, max|dF| 7.91e-8 Ha/Bohr, max|dsigma| 2.00e-9 Ha/Bohr^3 over 2 warm geometries
+WARM FD uspp-mgo atom 1 axis 0: analytic -1.4254731438e-3 fd -1.4255099927e-3 |diff| 3.68e-8 Ha/Bohr
+WARM FD uspp-mgo atom 1 axis 1: analytic -1.8908456170e-3 fd -1.8908307595e-3 |diff| 1.49e-8 Ha/Bohr
+WARM FD uspp-mgo atom 1 axis 2: analytic -1.6601589791e-3 fd -1.6601783130e-3 |diff| 1.93e-8 Ha/Bohr
+WARM FD uspp-mgo: max |F - F_fd| 3.68e-8 Ha/Bohr (gate 1e-4)
+WARM uspp-mgo: wall 213 s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 213.33s
+
+wall 213.33 s
+rc=0

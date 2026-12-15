@@ -89,7 +89,7 @@ class ReadmeEvidence(unittest.TestCase):
         m = load()
         text = "\n".join(m.structural_results())
         for phrase in ("32 time-reversal representatives to 10", "inconclusive",
-                       "DFT+U forces are unsupported",
+                       "These fixtures do not test active-U forces",
                        "CLI spin-polarized or finite-temperature relaxation is unsupported",
                        "not an error bound", "Second scalar energy reimplementation",
                        "byte-identical", "Cutoff convergence is not claimed",
@@ -156,7 +156,20 @@ class ReadmeEvidence(unittest.TestCase):
             self.assertIn(phrase, text)
         status = m.load(os.path.join(ROOT, "docs/feature-status.json"))['items']
         self.assertEqual(next(r['status'] for r in status if r['feature'] == 'Cell relaxation'), 'done')
-        self.assertEqual(next(r['status'] for r in status if r['feature'] == 'Molecular dynamics and phonons'), 'planned')
+
+    def test_merged_slices_keep_their_scope(self):
+        rows = load().load(os.path.join(ROOT, "docs/feature-status.json"))['items']
+        by_feature = {row['feature']: row for row in rows}
+        for feature, limits in {
+            'Fixed-cell NVE BOMD and harmonic phonons': ('NC pure PW', 'single-rank DFPT', 'without NLCC'),
+            '`baandi negf-bulk`': ('zero-bias', 'orthonormal', 'does not provide self-consistent transport'),
+            'Shared TOML': ('Single-rank', 'fixed-occupation', 'bands and DOS'),
+            'Dudarev DFT+U': ('SCF', 'serial NC pure PW with fixed occupations', 'atomic and ortho-atomic', 'No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives'),
+        }.items():
+            with self.subTest(feature=feature):
+                self.assertEqual(by_feature[feature]['status'], 'done')
+                for limit in limits:
+                    self.assertIn(limit, by_feature[feature]['note'])
 
     def test_new_evidence_changes_make_the_readme_stale(self):
         m = load()

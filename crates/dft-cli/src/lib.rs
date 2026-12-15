@@ -57,6 +57,7 @@ pub fn grid_report(config: &Config, input: &PreparedInput) -> String {
 
 pub mod ces;
 pub mod hubbard_out;
+pub mod kkr;
 pub mod parallel;
 pub mod run;
 pub mod run_config;
@@ -74,6 +75,10 @@ pub mod hi;
 
 mod checkpoint_inspect;
 pub mod checkpoint_io;
+pub mod kkr_checkpoint;
+pub mod kkr_deck_adapter;
+pub mod kkr_jukkr_potential;
+pub mod kkr_must_potential;
 /// R1 `nscf_bands_v1` per-k checkpoint units (docs/checkpoint-format.md).
 pub mod nscf_store;
 
@@ -86,6 +91,7 @@ pub mod bands;
 pub mod dos;
 pub mod md;
 pub mod negf;
+pub mod negf_poisson_3d;
 pub mod phonon;
 pub mod relax;
 pub mod workflow;

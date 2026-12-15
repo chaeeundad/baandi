@@ -108,7 +108,7 @@ Audited against `crates/dft-cli/src/{task.rs,config.rs,bands.rs,dos.rs,nscf.rs,d
 | Born–Oppenheimer MD | `md` / `baandi md` | Iterative fixed-cell NVE velocity-Verlet SCF + forces + nuclear-only `restart.json` | Phase 1A NC pure-PW, symmetry off, NVE only | **Planned** (outer-loop family) |
 | Harmonic phonons | `phonon` / `baandi phonon` | Central FD supercell forces (default) or opt-in primitive-cell DFPT (`method = "dfpt"`) | NC pure-PW, fixed occupations, symmetry off | **Planned** (outer-loop family) |
 | DFT-CES / DFT-CES2 | `baandi ces` (not a `[task] type`) | Coupled QM↔LAMMPS grid exchange (`[ces]` + `[md.lammps]`) | Experimental serial `liblammps` coupling | **Out of scope** (separate coupled driver) |
-| NEGF quantum transport | `dft-negf` library (Phase 1 `#223`; CLI/adapter owned by `%4`) | Planned upstream `SCF -> Subspace/Wannier -> NEGF` or fixed-Hamiltonian transmission | Currently Rust library only; no released CLI/MCP end-to-end transport yet | **Planned — External Adapter Contract (§4)** |
+| NEGF quantum transport | `dft-negf` library (Phases 1 and 2a) | Planned upstream `SCF -> Subspace/Wannier -> NEGF` or fixed-Hamiltonian transmission | Separate [negf-bulk](../cli.md#zero-bias-bulk-transmission) command (#235), outside workflow v1 | **Planned — External Adapter Contract (§4)** |
 
 ---
 

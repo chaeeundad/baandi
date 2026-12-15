@@ -2725,6 +2725,16 @@ impl ReferenceContext {
             return Ok(None);
         }
         let mut options = crate::run::options_for(&config, selection)?;
+        // Match `baandi run` startup semantics for supported pure-PW collinear
+        // site starts at fresh checkpoint entry; `stepper.restore` overwrites
+        // the initialized state with the validated checkpoint payload on resume.
+        if config.mixed_basis.is_none()
+            && config.hubbard.is_none()
+            && config.collinear()
+            && let Some(m) = config.starting_magnetization()
+        {
+            options.starting_magnetization = Some(Box::new(m));
+        }
         let cell = config.cell()?;
         let mut input_identity_bytes = bytes.clone();
         if let Some(emb) = &config.embedding {

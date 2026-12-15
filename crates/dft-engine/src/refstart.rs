@@ -43,6 +43,24 @@ pub(crate) fn validate_strain_grid(options: &ScfOptions) -> Result<(), ScfError>
     Ok(())
 }
 
+/// splitmix64 finalizer (START-COMPLETENESS-227 start perturbation).
+fn start_noise_mix(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// Deterministic start perturbation entry: a pure function of the k seed,
+/// the global basis index and the column index (independent of ranks,
+/// threads and pools); real and imaginary parts uniform on [-1, 1).
+fn start_noise(k_seed: u64, global_row: usize, column: usize) -> C {
+    let a = start_noise_mix(k_seed ^ start_noise_mix(global_row as u64 ^ ((column as u64) << 40)));
+    let b = start_noise_mix(a);
+    let unit = |u: u64| (u >> 11) as f64 * (2.0 / (1u64 << 53) as f64) - 1.0;
+    C::new(unit(a), unit(b))
+}
+
 // Atomic data are optional initial guesses, independent of the NC operator.
 fn atomic_orbitals(
     p: &dft_upf::Pseudopotential,
@@ -3097,12 +3115,69 @@ fn finish_kpoints<K: Collective>(
             let mut x = Matrix::zeros(rows.len(), bands).map_err(err)?;
             gemm.multiply_into(&q, MatrixOp::Identity, &c, MatrixOp::Identity, &mut x)
                 .map_err(err)?;
+            // START-COMPLETENESS-227 (switch, default off): the highest kept
+            // Ritz column gets a deterministic pseudo-random component (a
+            // pure function of the k point and the global basis index) and is
+            // re-orthonormalized against the other columns, so the block is not
+            // exactly orthogonal to a symmetry sector. The lower columns, and so
+            // the start density, are unchanged.
+            // Only when the top band cannot hold an electron in the lowest
+            // filling (more bands than the electrons need: N/2 unpolarized,
+            // N per spin channel), so the start density is not perturbed.
+            let capacity = if channels > 1 { 1. } else { 2. };
+            let perturbed =
+                dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_START_RANDOM)
+                    && (bands as f64 - 1.) * capacity >= common.electrons - 1e-9;
+            if perturbed {
+                let amplitude = dft_numerics::switches::number(
+                    dft_numerics::switches::Id::REFSCF_START_RANDOM_AMPLITUDE,
+                )
+                .unwrap_or(0.05);
+                // Smooth spectrum: entry weight 1 / (1 + |k+G|^2) (Bohr^-2), so the
+                // component has no more high-|k+G| content than a low-lying state.
+                // Uniform entries on [-1, 1)^2 have E|z|^2 = 2/3; the weights are
+                // normalized over the whole k basis (unit expected norm).
+                let weight = |g: usize| 1. / (1. + basis.momenta()[g].norm_squared);
+                let total: f64 = (0..basis.momenta().len()).map(|g| weight(g).powi(2)).sum();
+                let scale = amplitude * (1.5 / total).sqrt();
+                let k_seed = point
+                    .fractional
+                    .iter()
+                    .fold(0x5157_4152_5453_3237_u64, |h, f| {
+                        start_noise_mix(h ^ f.to_bits())
+                    });
+                let top = bands - 1;
+                let mut v: Vec<C> = x.column(top).to_vec();
+                for (a, &r) in v.iter_mut().zip(&rows) {
+                    *a += start_noise(k_seed, r, top) * (scale * weight(r));
+                }
+                for _ in 0..2 {
+                    for j in 0..top {
+                        let z: C = x.column(j).iter().zip(&v).map(|(a, b)| a.conj() * b).sum();
+                        let z = sum(kc, &[z.re, z.im])?;
+                        let z = C::new(z[0], z[1]);
+                        for (a, b) in v.iter_mut().zip(x.column(j)) {
+                            *a -= z * b;
+                        }
+                    }
+                }
+                let norm = sum(kc, &[v.iter().map(|z| z.norm_sqr()).sum()])?[0].sqrt();
+                for (a, b) in x.column_mut(top).iter_mut().zip(&v) {
+                    *a = b / norm;
+                }
+            }
             let x = Arc::new(x);
             if keep_start_hx {
-                // H X = (H Q) C: one GEMM instead of an H application in map 1.
                 let mut hx = Matrix::zeros(rows.len(), bands).map_err(err)?;
-                gemm.multiply_into(&hq, MatrixOp::Identity, &c, MatrixOp::Identity, &mut hx)
-                    .map_err(err)?;
+                if perturbed {
+                    // The top column changed: apply H to the block.
+                    ops[0].apply_block(kc, &x, &mut hx).map_err(err)?;
+                    initial_h_columns += bands;
+                } else {
+                    // H X = (H Q) C: one GEMM instead of an H application in map 1.
+                    gemm.multiply_into(&hq, MatrixOp::Identity, &c, MatrixOp::Identity, &mut hx)
+                        .map_err(err)?;
+                }
                 start_hx.push(StartHx {
                     identity: ops[0].identity(),
                     epoch: ops[0].owned_epoch().expect("channel 0 start epoch"),

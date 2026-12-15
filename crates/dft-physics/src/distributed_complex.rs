@@ -180,6 +180,44 @@ impl Drop for FftWorkGuard<'_> {
     }
 }
 
+/// Read-only snapshot of an immutable norm-conserving complex Bloch operator
+/// for resident device staging (P1.c). Materializes compact projectors using
+/// the exact existing CPU rules without mutating operator state or CPU behavior.
+#[derive(Debug, Clone)]
+pub struct NcComplexSnapshot {
+    pub global_len: usize,
+    pub local_rows: Vec<usize>,
+    /// Global `g -> [ix, iy, iz]` FFT grid coordinates.
+    pub g_to_fft: Vec<[usize; 3]>,
+    /// Owned-row linear C-order FFT offsets `((ix * ny) + iy) * nz + iz`,
+    /// indexed 1:1 with `local_rows`. Verified injective and within `u32::MAX`.
+    pub local_g_to_fft_linear: Vec<u32>,
+    /// Kinetic diagonal `|k+G|^2 / 2` in Ha for owned rows.
+    pub kinetic: Vec<f64>,
+    /// Static Hamiltonian diagonal (kinetic + nonlocal) in Ha for owned rows.
+    pub diagonal_static: Vec<f64>,
+    /// Dense `g x p` projector matrix (`rows = local_rows.len()`, `cols = p`).
+    pub beta: ComplexMatrix,
+    /// Per-atom projector channel counts (`sum == beta.cols()`).
+    pub channels: Vec<usize>,
+    /// Per-atom row-major `c_a x c_a` nonlocal coupling blocks `D_ij` (Ha).
+    pub couplings: Vec<Vec<f64>>,
+    /// 3D FFT grid dimensions `[nx, ny, nz]`.
+    pub fft_shape: [usize; 3],
+    /// Operator slab first axis (`0` = x-first, `1` = y-first).
+    pub first_axis: usize,
+    /// Owned real-space plane point count (`nx * ny * nz` on single rank).
+    pub plane_points: usize,
+    /// Permutation from operator plane-local index to dense C-order box index.
+    pub plane_offsets: Vec<usize>,
+    /// Unit cell volume in Bohr^3 (validated finite and positive).
+    pub cell_volume: f64,
+    /// Operator identity token (matches [`DistributedComplexHamiltonian::identity`]).
+    pub identity: Arc<()>,
+    pub rank: usize,
+    pub ranks: usize,
+}
+
 /// The layout, k point, kinetic energy and projectors are immutable. Construct
 /// a distinct operator for each k point; a potential update changes only V(r).
 /// Scratch is bounded by `capacity` bands and may be shared across all k points
@@ -362,6 +400,9 @@ impl DistributedComplexHamiltonian {
     pub fn first_axis(&self) -> usize {
         self.fft.first_axis()
     }
+    pub fn fft_shape(&self) -> [usize; 3] {
+        self.fft.shape()
+    }
     pub fn plane_points(&self) -> usize {
         self.fft.plane_points()
     }
@@ -375,6 +416,87 @@ impl DistributedComplexHamiltonian {
                 })
             })
             .collect()
+    }
+
+    /// Build a read-only snapshot of this norm-conserving complex operator
+    /// (dense projectors, linear FFT scatter/gather indices, plane layout,
+    /// kinetic/static diagonals, and atom coupling blocks) without altering
+    /// any CPU operator state.
+    pub fn nc_snapshot(&self, cell_volume: f64) -> Result<NcComplexSnapshot, SolverError> {
+        if !cell_volume.is_finite() || cell_volume <= 0.0 {
+            return Err(SolverError::InvalidParameter(
+                "nc_snapshot: cell volume must be finite and positive",
+            ));
+        }
+        let fft_shape = self.fft.shape();
+        let grid_points = fft_shape[0]
+            .checked_mul(fft_shape[1])
+            .and_then(|v| v.checked_mul(fft_shape[2]))
+            .ok_or(SolverError::InvalidParameter(
+                "nc_snapshot: FFT grid size overflow",
+            ))?;
+        if grid_points == 0 || grid_points > u32::MAX as usize {
+            return Err(SolverError::InvalidParameter(
+                "nc_snapshot: FFT grid points out of u32 range",
+            ));
+        }
+        let local_rows = self.local_rows().to_vec();
+        let mut local_g_to_fft_linear = Vec::with_capacity(local_rows.len());
+        let mut seen = vec![false; grid_points];
+        for &g in &local_rows {
+            let &[ix, iy, iz] = self.g_to_fft.get(g).ok_or(SolverError::InvalidParameter(
+                "nc_snapshot: local row exceeds g_to_fft",
+            ))?;
+            if ix >= fft_shape[0] || iy >= fft_shape[1] || iz >= fft_shape[2] {
+                return Err(SolverError::InvalidParameter(
+                    "nc_snapshot: g_to_fft coordinate out of bounds",
+                ));
+            }
+            let linear = (ix * fft_shape[1] + iy) * fft_shape[2] + iz;
+            if seen[linear] {
+                return Err(SolverError::InvalidParameter(
+                    "nc_snapshot: non-injective g_to_fft mapping",
+                ));
+            }
+            seen[linear] = true;
+            local_g_to_fft_linear.push(linear as u32);
+        }
+        let beta = match &self.projectors {
+            Projectors::Dense(m) => m.clone(),
+            Projectors::Compact(compact) => {
+                let mut dense = ComplexMatrix::zeros(compact.rows(), compact.cols())?;
+                let mut phases = Vec::new();
+                compact.materialize_into(dense.as_mut_slice(), &mut phases);
+                dense
+            }
+        };
+        if beta.rows() != local_rows.len()
+            || beta.cols() != self.channels.iter().sum::<usize>()
+            || beta.validate_finite().is_err()
+        {
+            return Err(SolverError::InvalidParameter(
+                "nc_snapshot: invalid projector dimensions or nonfinite values",
+            ));
+        }
+        Ok(NcComplexSnapshot {
+            global_len: self.global_len,
+            local_rows,
+            g_to_fft: self.g_to_fft.clone(),
+            local_g_to_fft_linear,
+            kinetic: self.kinetic.clone(),
+            diagonal_static: self.diagonal.clone(),
+            beta,
+            channels: self.channels.clone(),
+            couplings: self.couplings.clone(),
+            fft_shape,
+            first_axis: self.fft.first_axis(),
+            plane_points: self.fft.plane_points(),
+            plane_offsets: self.plane_offsets(),
+            cell_volume,
+            identity: self.identity(),
+            rank: self.rank,
+            ranks: self.ranks,
+        })
     }
 
     /// Callers agree errors before any subsequent collective. Only the owned
@@ -1908,5 +2030,41 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn nc_snapshot_preserves_operator_layout_and_projectors() {
+        let cell =
+            Cell::from_user_rows_bohr([[7.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 9.0]]).unwrap();
+        let (basis, grid, h) = fixture(&cell, [0.15, -0.25, 0.3], true);
+        let pool = WorkerPool::new(1).unwrap();
+        let op =
+            DistributedComplexHamiltonian::new_owned(&basis, &grid, h.nonlocal(), 4, 0, 1, pool)
+                .unwrap();
+        let snap = op.nc_snapshot(cell.volume_bohr3()).unwrap();
+        assert_eq!(snap.global_len, op.global_len());
+        assert_eq!(snap.local_rows, op.local_rows());
+        assert_eq!(snap.kinetic, op.kinetic_diagonal());
+        assert_eq!(snap.diagonal_static, op.diagonal_static());
+        assert_eq!(snap.fft_shape, op.fft_shape());
+        assert_eq!(snap.first_axis, op.first_axis());
+        assert_eq!(snap.plane_points, op.plane_points());
+        assert_eq!(snap.plane_offsets, op.plane_offsets());
+        assert_eq!(snap.local_g_to_fft_linear.len(), snap.local_rows.len());
+        assert_eq!(snap.beta.rows(), snap.local_rows.len());
+        assert_eq!(snap.beta.cols(), snap.channels.iter().sum::<usize>());
+        assert!(Arc::ptr_eq(&snap.identity, &op.identity()));
+        let n_grid: usize = snap.fft_shape.iter().product();
+        assert_eq!(snap.plane_offsets.len(), n_grid);
+        let mut seen_plane = vec![false; n_grid];
+        for &off in &snap.plane_offsets {
+            assert!(
+                !seen_plane[off],
+                "plane_offsets must be bijective on 1 rank"
+            );
+            seen_plane[off] = true;
+        }
+        assert!(op.nc_snapshot(0.0).is_err());
+        assert!(op.nc_snapshot(f64::NAN).is_err());
     }
 }

@@ -247,29 +247,7 @@ impl Products {
         let m = total - k;
         debug_assert_eq!((out.rows(), out.cols()), (m, m));
         self.gram(comm, ag, (a, true), (b, b_finite), scratch, r)?;
-        out.reshape_within_capacity(total, total)?;
-        let d = out.as_mut_slice();
-        // Re-lay the kept m x m block with leading dimension `total`; moving
-        // the last column first never overwrites an unmoved column.
-        for j in (1..m).rev() {
-            d.copy_within(j * m..(j + 1) * m, j * total);
-        }
-        for jj in 0..k {
-            let j = m + jj;
-            out.column_mut(j).copy_from_slice(scratch.column(jj));
-            for i in 0..m {
-                out[(j, i)] = out[(i, j)].conj();
-            }
-        }
-        for j in m..total {
-            out[(j, j)].im = 0.;
-            for i in m..j {
-                let z = (out[(i, j)] + out[(j, i)].conj()) * 0.5;
-                out[(i, j)] = z;
-                out[(j, i)] = z.conj();
-            }
-        }
-        Ok(())
+        merge_hermitian_border(out, scratch, m, k)
     }
     /// Local rotation; its failure flag is agreed by `ag` (at once when
     /// unmerged, else with the next collective).
@@ -301,6 +279,303 @@ impl Products {
         Ok(())
     }
 }
+/// Pure CPU decision/matrix helpers shared identically between host
+/// [`solve_with_initial_hx`] and resident GPU [`solve_resident`].
+fn merge_hermitian_border(
+    out: &mut Matrix,
+    scratch: &Matrix,
+    m: usize,
+    k: usize,
+) -> Result<(), SolverError> {
+    let total = m + k;
+    out.reshape_within_capacity(total, total)?;
+    let d = out.as_mut_slice();
+    // Re-lay the kept m x m block with leading dimension `total`; moving
+    // the last column first never overwrites an unmoved column.
+    for j in (1..m).rev() {
+        d.copy_within(j * m..(j + 1) * m, j * total);
+    }
+    for jj in 0..k {
+        let j = m + jj;
+        out.column_mut(j).copy_from_slice(scratch.column(jj));
+        for i in 0..m {
+            out[(j, i)] = out[(i, j)].conj();
+        }
+    }
+    for j in m..total {
+        out[(j, j)].im = 0.;
+        for i in m..j {
+            let z = (out[(i, j)] + out[(j, i)].conj()) * 0.5;
+            out[(i, j)] = z;
+            out[(j, i)] = z.conj();
+        }
+    }
+    Ok(())
+}
+
+fn select_active_coefficients(
+    c: &Matrix,
+    m: usize,
+    active: &[usize],
+    selected: &mut Matrix,
+) -> Result<(), SolverError> {
+    selected.reshape_within_capacity(m, active.len())?;
+    for (j, &b) in active.iter().enumerate() {
+        selected.column_mut(j).copy_from_slice(c.column(b));
+    }
+    Ok(())
+}
+
+fn compute_diagonal_bounds(diagonal: &[f64]) -> (f64, f64) {
+    diagonal
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
+            (lo.min(v), hi.max(v))
+        })
+}
+
+#[allow(dead_code)]
+fn preconditioner_safe_flags(bounds: (f64, f64), values: &[f64], active: &[usize]) -> Vec<u32> {
+    active
+        .iter()
+        .map(|&b| u32::from(ref_davidson::stream::sqrt_safe(bounds, values[b])))
+        .collect()
+}
+
+fn correction_drop_tolerance(o: Options) -> f64 {
+    o.residual_tolerance.map_or(DEPENDENCE_TOLERANCE, |tol| {
+        DEPENDENCE_TOLERANCE
+            .min(tol * 1.0e-3)
+            .max(32.0 * f64::EPSILON)
+    })
+}
+
+fn select_surviving_corrections(
+    norm_sq: &[f64],
+    drop_tol: f64,
+    r: &mut Iteration,
+) -> Result<Vec<(usize, f64)>, SolverError> {
+    let mut kept = Vec::with_capacity(norm_sq.len());
+    for (j, &norm2) in norm_sq.iter().enumerate() {
+        let norm = norm2.sqrt();
+        if !norm.is_finite() {
+            return Err(error("nonfinite complex correction"));
+        }
+        if norm <= drop_tol {
+            r.dropped_corrections += 1;
+            continue;
+        }
+        kept.push((j, norm));
+    }
+    Ok(kept)
+}
+
+fn record_ritz_profile(
+    values: &[f64],
+    old: &[f64],
+    o: Options,
+    step: usize,
+    changes: &mut [Vec<f64>],
+    history: &mut [Vec<[f64; 2]>],
+) {
+    if o.profile {
+        for i in 0..values.len() {
+            let delta = (values[i] - old[i]).abs();
+            changes[step][i] = delta;
+            history[step][i] = [old[i], values[i]];
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_ritz_convergence_and_guard_checks(
+    values: &[f64],
+    old: &[f64],
+    o: Options,
+    step: usize,
+    converged: &mut [bool],
+    active: &mut Vec<usize>,
+    check_bands: &mut Vec<usize>,
+    changes: &mut [Vec<f64>],
+    history: &mut [Vec<[f64; 2]>],
+) {
+    active.clear();
+    check_bands.clear();
+    for i in 0..values.len() {
+        let delta = (values[i] - old[i]).abs();
+        converged[i] = delta < o.band_threshold(i);
+        if converged[i] && o.occupied_residual_threshold(i).is_some() {
+            check_bands.push(i);
+        }
+        if !converged[i] {
+            active.push(i);
+        }
+        if o.profile {
+            changes[step][i] = delta;
+            history[step][i] = [old[i], values[i]];
+        }
+    }
+}
+
+fn apply_occupied_residual_guard(
+    check_bands: &[usize],
+    residual_norms_sq: &[f64],
+    o: Options,
+    converged: &mut [bool],
+    active: &mut Vec<usize>,
+) {
+    let mut demoted = false;
+    for (j, &b) in check_bands.iter().enumerate() {
+        let r_tol = o
+            .occupied_residual_threshold(b)
+            .expect("checked band is occupied");
+        let res2 = residual_norms_sq[j];
+        if !res2.is_finite() || res2.sqrt() >= r_tol {
+            converged[b] = false;
+            demoted = true;
+        }
+    }
+    if demoted {
+        active.clear();
+        for (i, &flag) in converged.iter().enumerate() {
+            if !flag {
+                active.push(i);
+            }
+        }
+    }
+}
+
+fn apply_residual_tolerance_convergence(
+    residual_norms_sq: &[f64],
+    res_tol: f64,
+    occupied: usize,
+    converged: &mut [bool],
+    active: &mut Vec<usize>,
+) {
+    active.clear();
+    for (i, flag) in converged.iter_mut().enumerate() {
+        let res2 = residual_norms_sq[i];
+        *flag = res2.is_finite() && res2 >= 0.0 && res2.sqrt() <= res_tol;
+        if !*flag {
+            active.push(i);
+        }
+    }
+    if occupied > 0 && converged[..occupied].iter().all(|&v| v) {
+        active.clear();
+    }
+}
+
+fn should_restart(
+    active_len: usize,
+    kept: usize,
+    iterations: usize,
+    max_iterations: usize,
+    basis_cols: usize,
+    cap: usize,
+) -> bool {
+    active_len > 0 && kept > 0 && iterations < max_iterations && basis_cols + active_len > cap
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdealResetAction {
+    Disabled,
+    PeriodicRefresh,
+    CheckNorms,
+}
+
+fn decide_ideal_reset(
+    contractions: usize,
+    reset_disabled: bool,
+    r: &mut Iteration,
+) -> IdealResetAction {
+    r.resets.attempts += 1;
+    if reset_disabled {
+        r.resets.disabled_refreshes += 1;
+        IdealResetAction::Disabled
+    } else if contractions.is_multiple_of(ref_davidson::ideal_reset::REFRESH_INTERVAL) {
+        r.resets.periodic_refreshes += 1;
+        IdealResetAction::PeriodicRefresh
+    } else {
+        IdealResetAction::CheckNorms
+    }
+}
+
+fn assess_ideal_reset_norms(
+    norms_sq: &[f64],
+    reset_disabled: &mut bool,
+    r: &mut Iteration,
+) -> bool {
+    let ideal = norms_sq
+        .iter()
+        .all(|v| v.is_finite() && (v - 1.).abs() <= ref_davidson::ideal_reset::ORTHOGONALITY_LIMIT);
+    if ideal {
+        r.resets.ideal += 1;
+    } else {
+        *reset_disabled = true;
+        r.resets.guard_fallbacks += 1;
+    }
+    ideal
+}
+
+fn fill_ideal_restart_matrices(
+    s: &mut Matrix,
+    h: &mut Matrix,
+    values: &[f64],
+    n: usize,
+) -> Result<(), SolverError> {
+    identity(s, n)?;
+    identity(h, n)?;
+    for j in 0..n {
+        h[(j, j)] = C::new(values[j], 0.);
+    }
+    Ok(())
+}
+
+fn assess_measured_restart_orthogonality(
+    s: &Matrix,
+    n: usize,
+    reset_disabled: &mut bool,
+    r: &mut Iteration,
+) {
+    if *reset_disabled {
+        return;
+    }
+    let mut defect = 0_f64;
+    for j in 0..n {
+        for i in 0..n {
+            defect = defect.max((s[(i, j)] - C::new(f64::from(i == j), 0.)).norm());
+        }
+    }
+    r.resets.max_measured_defect = defect;
+    if !defect.is_finite() || defect > ref_davidson::ideal_reset::ORTHOGONALITY_LIMIT {
+        *reset_disabled = true;
+        r.resets.guard_fallbacks += 1;
+    }
+}
+
+#[allow(dead_code)]
+fn solve_single_rank_reduced_eigen(
+    f: &mut ComplexOverlapFactor,
+    h: &Matrix,
+    o: Options,
+    r: &mut Iteration,
+    values: &mut [f64],
+    c: &mut Matrix,
+    canonical: &mut [C],
+) -> Result<(), SolverError> {
+    let t = clock(o.profile);
+    c.reshape_within_capacity(h.rows(), o.bands)?;
+    r.backend_solves += 1;
+    f.solve_lowest_into(h, values, c)?;
+    if !canonical.is_empty() {
+        canonicalize_clusters(values, c, canonical);
+    }
+    r.reduced_solves += 1;
+    r.reduced_order = h.rows();
+    r.seconds[3] += elapsed(t);
+    Ok(())
+}
+
 fn hermitize(a: &mut Matrix) {
     for j in 0..a.cols() {
         a[(j, j)].im = 0.;
@@ -786,11 +1061,7 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
     } else {
         Vec::new()
     };
-    let bounds = diagonal
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-            (lo.min(v), hi.max(v))
-        });
+    let bounds = compute_diagonal_bounds(diagonal);
     let mut contracted = false;
     let mut contractions = 0usize;
     let mut reset_disabled = false;
@@ -804,10 +1075,7 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         r.basis_before = m;
         r.active_bands.extend_from_slice(&active);
         let t = clock(o.profile);
-        selected.reshape_within_capacity(m, active.len())?;
-        for (j, &b) in active.iter().enumerate() {
-            selected.column_mut(j).copy_from_slice(c.column(b));
-        }
+        select_active_coefficients(c, m, &active, selected)?;
         if contracted {
             x.resize_columns(active.len())?;
             hx.resize_columns(active.len())?;
@@ -844,21 +1112,10 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             norms[j] = acc;
         }
         ag.sum(comm, &mut norms, &mut sums, active.len())?;
-        let drop_tol = o.residual_tolerance.map_or(DEPENDENCE_TOLERANCE, |tol| {
-            DEPENDENCE_TOLERANCE
-                .min(tol * 1.0e-3)
-                .max(32.0 * f64::EPSILON)
-        });
+        let surviving =
+            select_surviving_corrections(&sums[..active.len()], correction_drop_tolerance(o), r)?;
         let mut kept = 0;
-        for (j, &norm2) in sums[..active.len()].iter().enumerate() {
-            let norm = norm2.sqrt();
-            if !norm.is_finite() {
-                return Err(error("nonfinite complex correction"));
-            }
-            if norm <= drop_tol {
-                r.dropped_corrections += 1;
-                continue;
-            }
+        for (j, norm) in surviving {
             for i in 0..rows {
                 e[(i, kept)] = e[(i, j)] / norm;
             }
@@ -998,16 +1255,9 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         } else {
             r.reduced_order = m;
         }
-        active.clear();
-        check_bands.clear();
         if let Some(res_tol) = o.residual_tolerance {
-            if o.profile {
-                for i in 0..n {
-                    let delta = (values[i] - old[i]).abs();
-                    changes[step][i] = delta;
-                    history[step][i] = [old[i], values[i]];
-                }
-            }
+            check_bands.clear();
+            record_ritz_profile(&values, &old, o, step, &mut changes, &mut history);
             products.rotate(comm, &mut ag, (v, true), c, x, r)?;
             products.rotate(comm, &mut ag, (hv, true), c, hx, r)?;
             for (j, &value) in values.iter().enumerate() {
@@ -1019,38 +1269,28 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
                     .sum();
             }
             ag.sum(comm, &mut norms, &mut sums, n)?;
-            for (i, flag) in converged.iter_mut().enumerate() {
-                let res2 = sums[i];
-                *flag = res2.is_finite() && res2 >= 0.0 && res2.sqrt() <= res_tol;
-                if !*flag {
-                    active.push(i);
-                }
-            }
-            let req = o.occupied;
-            if req > 0 && converged[..req].iter().all(|&v| v) {
-                active.clear();
-            }
+            apply_residual_tolerance_convergence(
+                &sums[..n],
+                res_tol,
+                o.occupied,
+                &mut converged,
+                &mut active,
+            );
         } else {
-            for i in 0..n {
-                let delta = (values[i] - old[i]).abs();
-                converged[i] = delta < o.band_threshold(i);
-                if converged[i] && o.occupied_residual_threshold(i).is_some() {
-                    check_bands.push(i);
-                }
-                if !converged[i] {
-                    active.push(i);
-                }
-                if o.profile {
-                    changes[step][i] = delta;
-                    history[step][i] = [old[i], values[i]];
-                }
-            }
+            update_ritz_convergence_and_guard_checks(
+                &values,
+                &old,
+                o,
+                step,
+                &mut converged,
+                &mut active,
+                &mut check_bands,
+                &mut changes,
+                &mut history,
+            );
             if !check_bands.is_empty() {
                 let width = v.cols();
-                selected.reshape_within_capacity(width, check_bands.len())?;
-                for (j, &b) in check_bands.iter().enumerate() {
-                    selected.column_mut(j).copy_from_slice(c.column(b));
-                }
+                select_active_coefficients(c, width, &check_bands, selected)?;
                 products.rotate(comm, &mut ag, (v, true), selected, x, r)?;
                 products.rotate(comm, &mut ag, (hv, true), selected, hx, r)?;
                 for (j, &b) in check_bands.iter().enumerate() {
@@ -1063,34 +1303,25 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
                         .sum();
                 }
                 ag.sum(comm, &mut norms, &mut sums, check_bands.len())?;
-                let mut demoted = false;
-                for (j, &b) in check_bands.iter().enumerate() {
-                    let r_tol = o
-                        .occupied_residual_threshold(b)
-                        .expect("checked band is occupied");
-                    let res2 = sums[j];
-                    if !res2.is_finite() || res2.sqrt() >= r_tol {
-                        converged[b] = false;
-                        demoted = true;
-                    }
-                }
-                if demoted {
-                    active.clear();
-                    for (i, &flag) in converged.iter().enumerate() {
-                        if !flag {
-                            active.push(i);
-                        }
-                    }
-                }
+                apply_occupied_residual_guard(
+                    &check_bands,
+                    &sums[..check_bands.len()],
+                    o,
+                    &mut converged,
+                    &mut active,
+                );
             }
         }
         r.unconverged = active.len();
         iterations = step + 1;
-        if !active.is_empty()
-            && kept > 0
-            && iterations < o.max_iterations
-            && v.cols() + active.len() > cap
-        {
+        if should_restart(
+            active.len(),
+            kept,
+            iterations,
+            o.max_iterations,
+            v.cols(),
+            cap,
+        ) {
             let t = clock(o.profile);
             let child_seconds = r.seconds[1] + r.seconds[2];
             products.rotate(comm, &mut ag, (v, true), c, x, r)?;
@@ -1102,56 +1333,24 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             contractions += 1;
             contracted = true;
             identity(c, n)?;
-            let mut ideal = false;
-            {
-                r.resets.attempts += 1;
-                if reset_disabled {
-                    r.resets.disabled_refreshes += 1;
-                } else if contractions.is_multiple_of(ref_davidson::ideal_reset::REFRESH_INTERVAL) {
-                    r.resets.periodic_refreshes += 1;
-                } else {
+            let ideal = match decide_ideal_reset(contractions, reset_disabled, r) {
+                IdealResetAction::Disabled | IdealResetAction::PeriodicRefresh => false,
+                IdealResetAction::CheckNorms => {
                     for (j, norm) in norms[..n].iter_mut().enumerate() {
                         *norm = v.column(j).iter().map(|z| z.norm_sqr()).sum();
                     }
                     ag.sum(comm, &mut norms, &mut sums, n)?;
-                    ideal = sums[..n].iter().all(|v| {
-                        v.is_finite()
-                            && (v - 1.).abs() <= ref_davidson::ideal_reset::ORTHOGONALITY_LIMIT
-                    });
-                    if ideal {
-                        r.resets.ideal += 1;
-                    } else {
-                        reset_disabled = true;
-                        r.resets.guard_fallbacks += 1;
-                    }
+                    assess_ideal_reset_norms(&sums[..n], &mut reset_disabled, r)
                 }
-            }
+            };
             if ideal {
-                identity(s, n)?;
-                identity(h, n)?;
-                for j in 0..n {
-                    h[(j, j)] = C::new(values[j], 0.);
-                }
+                fill_ideal_restart_matrices(s, h, &values, n)?;
             } else {
                 products.gram(comm, &mut ag, (v, true), (v, true), s, r)?;
                 hermitize(s);
                 products.gram(comm, &mut ag, (v, true), (hv, true), h, r)?;
                 hermitize(h);
-                if !reset_disabled {
-                    let mut defect = 0_f64;
-                    for j in 0..n {
-                        for i in 0..n {
-                            defect = defect.max((s[(i, j)] - C::new(f64::from(i == j), 0.)).norm());
-                        }
-                    }
-                    r.resets.max_measured_defect = defect;
-                    if !defect.is_finite()
-                        || defect > ref_davidson::ideal_reset::ORTHOGONALITY_LIMIT
-                    {
-                        reset_disabled = true;
-                        r.resets.guard_fallbacks += 1;
-                    }
-                }
+                assess_measured_restart_orthogonality(s, n, &mut reset_disabled, r);
             }
             s_valid = n;
             h_valid = n;
@@ -1190,6 +1389,944 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         eigenvalues: values,
         eigenvectors,
         hx: returned_hx,
+        converged,
+        ritz_changes_ha: changes,
+        ritz_values_ha: history,
+        band_thresholds_ha: (0..n).map(|i| o.band_threshold(i)).collect(),
+        record,
+    })
+}
+
+/// Exact Davidson subspace capacity matching `ref_davidson::workspace::capacity`.
+#[cfg(feature = "cuda")]
+pub fn resident_capacity(dim: usize, bands: usize, requested: usize) -> usize {
+    ref_davidson::workspace::capacity(dim, bands, requested)
+}
+
+/// Neutral resident-GPU complex Bloch operator trait (P1.c).
+///
+/// Uses only `dft_numerics::cuda_backend` neutral handles (zero raw CUDA
+/// pointers). Keeps `V, HV, C, HC` resident on GPU and transfers only `O(m^2)`
+/// projected matrices to CPU for the existing `ComplexOverlapFactor` Ritz solve.
+#[cfg(feature = "cuda")]
+pub trait ResidentComplexOperator {
+    fn global_len(&self) -> usize;
+    fn local_rows_len(&self) -> usize;
+    fn session_mut(&mut self) -> &mut dft_numerics::cuda_backend::Session;
+    /// Apply H to `x[:, x_col_offset..x_col_offset+cols]`, completely
+    /// overwriting `out[:, out_col_offset..out_col_offset+cols]`.
+    fn apply_block_resident(
+        &mut self,
+        x: &dft_numerics::cuda_backend::DeviceComplexMatrix,
+        x_col_offset: usize,
+        cols: usize,
+        out: &mut dft_numerics::cuda_backend::DeviceComplexMatrix,
+        out_col_offset: usize,
+    ) -> Result<(), SolverError>;
+}
+
+/// Metadata and Ritz values returned by [`solve_resident`]; the converged
+/// eigenvectors and optional `H X` remain resident on the device.
+#[cfg(feature = "cuda")]
+#[derive(Debug)]
+pub struct ResidentSolution {
+    pub eigenvalues: Vec<f64>,
+    pub converged: Vec<bool>,
+    pub ritz_changes_ha: Vec<Vec<f64>>,
+    pub ritz_values_ha: Vec<Vec<[f64; 2]>>,
+    pub band_thresholds_ha: Vec<f64>,
+    pub record: Record,
+}
+
+/// Preallocated device + host workspace for [`solve_resident`] at a fixed
+/// `(rows, bands, cap)` shape. Reused across SCF maps and k-points with the
+/// same `rows` so inner iterations allocate zero device memory.
+#[cfg(feature = "cuda")]
+pub struct ResidentWorkspace {
+    rows: usize,
+    n: usize,
+    cap: usize,
+    v: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    hv: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    x: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    hx: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    q: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    hq: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    e: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    he: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    e_tmp: dft_numerics::cuda_backend::DeviceComplexMatrix,
+    d_diag: dft_numerics::cuda_backend::DeviceBuffer<f64>,
+    /// Small `r x cap` device matrices indexed by `r - n` for `r in n..=cap`,
+    /// guaranteeing exact `rows == m` for every `zgemm` / `write_matrix` /
+    /// `download_matrix_view` with zero runtime allocations.
+    d_coeff_by_rows: Vec<dft_numerics::cuda_backend::DeviceComplexMatrix>,
+    d_gram_by_rows: Vec<dft_numerics::cuda_backend::DeviceComplexMatrix>,
+    f: ComplexOverlapFactor,
+    trial: ComplexOverlapFactor,
+    s: Matrix,
+    h: Matrix,
+    c: Matrix,
+    selected: Matrix,
+    transform: Matrix,
+    border: Matrix,
+    canonical: Vec<C>,
+}
+
+#[cfg(feature = "cuda")]
+impl ResidentWorkspace {
+    pub fn new(
+        session: &mut dft_numerics::cuda_backend::Session,
+        rows: usize,
+        n: usize,
+        cap: usize,
+        canonical_on: bool,
+    ) -> Result<Self, SolverError> {
+        let be = |e: dft_numerics::cuda_backend::BackendError| error(e);
+        if rows == 0 || n == 0 || cap < n {
+            return Err(SolverError::InvalidParameter(
+                "resident Davidson workspace shape",
+            ));
+        }
+        let mut d_coeff_by_rows = Vec::with_capacity(cap - n + 1);
+        let mut d_gram_by_rows = Vec::with_capacity(cap - n + 1);
+        for r in n..=cap {
+            d_coeff_by_rows.push(session.alloc_matrix(r, cap, cap).map_err(be)?);
+            d_gram_by_rows.push(session.alloc_matrix(r, cap, cap).map_err(be)?);
+        }
+        let s = Matrix::zeros(cap, cap)?;
+        Ok(Self {
+            rows,
+            n,
+            cap,
+            v: session.alloc_matrix(rows, 0, cap).map_err(be)?,
+            hv: session.alloc_matrix(rows, 0, cap).map_err(be)?,
+            x: session.alloc_matrix(rows, 0, cap).map_err(be)?,
+            hx: session.alloc_matrix(rows, 0, cap).map_err(be)?,
+            q: session.alloc_matrix(rows, 0, cap).map_err(be)?,
+            hq: session.alloc_matrix(rows, 0, cap).map_err(be)?,
+            e: session.alloc_matrix(rows, 0, n).map_err(be)?,
+            he: session.alloc_matrix(rows, 0, n).map_err(be)?,
+            e_tmp: session.alloc_matrix(rows, 0, n).map_err(be)?,
+            d_diag: session.alloc_f64(rows).map_err(be)?,
+            d_coeff_by_rows,
+            d_gram_by_rows,
+            f: ComplexOverlapFactor::with_capacity(cap)?,
+            trial: ComplexOverlapFactor::with_capacity(cap)?,
+            h: s.clone(),
+            c: s.clone(),
+            selected: s.clone(),
+            transform: s.clone(),
+            border: Matrix::zeros(cap, n)?,
+            s,
+            canonical: if canonical_on {
+                vec![C::default(); cap * n + n * n + n]
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn bands(&self) -> usize {
+        self.n
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.cap
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_gram_to_host(
+    session: &mut dft_numerics::cuda_backend::Session,
+    a: &dft_numerics::cuda_backend::DeviceComplexMatrix,
+    a_cols: usize,
+    b: &dft_numerics::cuda_backend::DeviceComplexMatrix,
+    b_cols: usize,
+    d_gram: &mut dft_numerics::cuda_backend::DeviceComplexMatrix,
+    out: &mut Matrix,
+    r: &mut Iteration,
+) -> Result<(), SolverError> {
+    let t = clock(r.profile);
+    let be = |e: dft_numerics::cuda_backend::BackendError| error(e);
+    let a_view = a.view_cols(0, a_cols).map_err(be)?;
+    let b_view = b.view_cols(0, b_cols).map_err(be)?;
+    let g_view = d_gram.view_cols_mut(0, b_cols).map_err(be)?;
+    session
+        .zgemm(
+            MatrixOp::Adjoint,
+            MatrixOp::Identity,
+            C::new(1.0, 0.0),
+            a_view,
+            b_view,
+            C::new(0.0, 0.0),
+            g_view,
+        )
+        .map_err(be)?;
+    let g_ro = d_gram.view_cols(0, b_cols).map_err(be)?;
+    let host = session.download_matrix_view(g_ro).map_err(be)?;
+    out.reshape_within_capacity(a_cols, b_cols)?;
+    out.as_mut_slice().copy_from_slice(host.as_slice());
+    r.gemm("complex_gram", a_cols, b_cols, a.rows());
+    if let Some(g) = r.gemms.last_mut() {
+        g.flops *= 4;
+    }
+    r.seconds[1] += elapsed(t);
+    Ok(())
+}
+
+#[cfg(feature = "cuda")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_rotate_with_host_coeff(
+    session: &mut dft_numerics::cuda_backend::Session,
+    a: &dft_numerics::cuda_backend::DeviceComplexMatrix,
+    a_cols: usize,
+    coeff_host: &Matrix,
+    d_coeff: &mut dft_numerics::cuda_backend::DeviceComplexMatrix,
+    out: &mut dft_numerics::cuda_backend::DeviceComplexMatrix,
+    r: &mut Iteration,
+) -> Result<(), SolverError> {
+    let be = |e: dft_numerics::cuda_backend::BackendError| error(e);
+    let out_cols = coeff_host.cols();
+    session.write_matrix(d_coeff, 0, coeff_host).map_err(be)?;
+    out.reshape_cols(out_cols).map_err(be)?;
+    let a_view = a.view_cols(0, a_cols).map_err(be)?;
+    let c_view = d_coeff.view_cols(0, out_cols).map_err(be)?;
+    let out_view = out.view_cols_mut(0, out_cols).map_err(be)?;
+    session
+        .zgemm(
+            MatrixOp::Identity,
+            MatrixOp::Identity,
+            C::new(1.0, 0.0),
+            a_view,
+            c_view,
+            C::new(0.0, 0.0),
+            out_view,
+        )
+        .map_err(be)?;
+    r.gemm("complex_rotate", a.rows(), out_cols, a_cols);
+    if let Some(g) = r.gemms.last_mut() {
+        g.flops *= 4;
+    }
+    Ok(())
+}
+
+/// Additive resident-GPU complex reference block Davidson (P1.c).
+///
+/// Shares the exact pure CPU decision helpers with [`solve_with_initial_hx`]
+/// (thresholds, border merges, Cholesky extension, repair, restarts,
+/// `ComplexOverlapFactor`, `canonicalize_clusters`) while keeping `V, HV, C, HC`
+/// resident on the device. Writes converged eigenvectors to `out_x` and
+/// (when `o.return_hx`) `H X` to `out_hx` on the device.
+#[cfg(feature = "cuda")]
+#[allow(clippy::too_many_arguments)]
+pub fn solve_resident<O: ResidentComplexOperator>(
+    operator: &mut O,
+    start: &dft_numerics::cuda_backend::DeviceComplexMatrix,
+    initial_hx: Option<&dft_numerics::cuda_backend::DeviceComplexMatrix>,
+    diagonal: &[f64],
+    o: Options,
+    w: &mut ResidentWorkspace,
+    out_x: &mut dft_numerics::cuda_backend::DeviceComplexMatrix,
+    out_hx: Option<&mut dft_numerics::cuda_backend::DeviceComplexMatrix>,
+) -> Result<ResidentSolution, SolverError> {
+    let be = |e: dft_numerics::cuda_backend::BackendError| error(e);
+    let total = clock(o.profile);
+    let n = o.bands;
+    let dim = operator.global_len();
+    let rows = operator.local_rows_len();
+    let cap = ref_davidson::workspace::capacity(dim, n, o.capacity);
+    if n == 0
+        || n > dim
+        || cap < n.saturating_mul(2).min(dim)
+        || o.occupied > n
+        || o.max_iterations == 0
+        || !o.threshold.is_finite()
+        || o.threshold <= 0.
+        || !o.band_threshold(n.saturating_sub(1)).is_finite()
+        || o.residual_tolerance
+            .is_some_and(|t| !t.is_finite() || t <= 0.0)
+        || rows != w.rows
+        || n != w.n
+        || cap != w.cap
+        || start.rows() != rows
+        || start.cols() != n
+        || out_x.rows() != rows
+        || out_x.capacity_cols() < n
+        || diagonal.len() != rows
+        || diagonal.iter().any(|x| !x.is_finite())
+        || initial_hx.is_some_and(|h| h.rows() != rows || h.cols() != n)
+        || (o.return_hx
+            && out_hx
+                .as_ref()
+                .is_none_or(|h| h.rows() != rows || h.capacity_cols() < n))
+    {
+        return Err(error(DISAGREED));
+    }
+
+    {
+        let sess = operator.session_mut();
+        if !sess.check_all_finite_c64(start.view()).map_err(be)? {
+            return Err(error(DISAGREED));
+        }
+        if let Some(h0) = initial_hx
+            && !sess.check_all_finite_c64(h0.view()).map_err(be)?
+        {
+            return Err(error(DISAGREED));
+        }
+        sess.write_f64(&mut w.d_diag, diagonal).map_err(be)?;
+        w.v.reshape_cols(n).map_err(be)?;
+        sess.copy_columns(start.view(), w.v.view_cols_mut(0, n).map_err(be)?)
+            .map_err(be)?;
+    }
+
+    let mut values = vec![0.; n];
+    let mut old = vec![0.; n];
+    let mut record = Record::new(o.max_iterations, cap, o.profile, o.placement);
+
+    let t = clock(o.profile);
+    w.hv.reshape_cols(n).map_err(be)?;
+    if let Some(h0) = initial_hx {
+        let sess = operator.session_mut();
+        sess.copy_columns(h0.view(), w.hv.view_cols_mut(0, n).map_err(be)?)
+            .map_err(be)?;
+    } else {
+        operator.apply_block_resident(&w.v, 0, n, &mut w.hv, 0)?;
+        record.setup.h_calls += 1;
+        record.setup.h_columns += n;
+    }
+    record.setup.seconds[0] += elapsed(t);
+
+    {
+        let sess = operator.session_mut();
+        gpu_gram_to_host(
+            sess,
+            &w.v,
+            n,
+            &w.v,
+            n,
+            &mut w.d_gram_by_rows[0],
+            &mut w.s,
+            &mut record.setup,
+        )?;
+        hermitize(&mut w.s);
+        if !factor(&mut w.f, &w.s, &mut record.setup)? {
+            return Err(error(
+                "complex reference Davidson start is numerically dependent",
+            ));
+        }
+        gpu_gram_to_host(
+            sess,
+            &w.v,
+            n,
+            &w.hv,
+            n,
+            &mut w.d_gram_by_rows[0],
+            &mut w.h,
+            &mut record.setup,
+        )?;
+        hermitize(&mut w.h);
+        solve_single_rank_reduced_eigen(
+            &mut w.f,
+            &w.h,
+            o,
+            &mut record.setup,
+            &mut values,
+            &mut w.c,
+            &mut w.canonical,
+        )?;
+    }
+
+    let mut s_valid = n;
+    let mut h_valid = n;
+    let mut active: Vec<usize> = (0..n).collect();
+    let mut check_bands = Vec::with_capacity(o.residual_guard_count());
+    let mut converged = vec![false; n];
+    let mut changes = if o.profile {
+        vec![vec![0.; n]; o.max_iterations]
+    } else {
+        Vec::new()
+    };
+    let mut history = if o.profile {
+        vec![vec![[0.; 2]; n]; o.max_iterations]
+    } else {
+        Vec::new()
+    };
+    let bounds = compute_diagonal_bounds(diagonal);
+    let mut contracted = false;
+    let mut contractions = 0usize;
+    let mut reset_disabled = false;
+    let mut iterations = 0usize;
+
+    for (step, r) in record.iterations.iter_mut().enumerate() {
+        let m = w.v.cols();
+        let idx_m = m - n;
+        r.basis_before = m;
+        r.active_bands.extend_from_slice(&active);
+
+        let t = clock(o.profile);
+        select_active_coefficients(&w.c, m, &active, &mut w.selected)?;
+        let k_act = active.len();
+        let mut kept: usize;
+        {
+            let sess = operator.session_mut();
+            if contracted {
+                w.x.reshape_cols(k_act).map_err(be)?;
+                w.hx.reshape_cols(k_act).map_err(be)?;
+                sess.gather_columns(
+                    w.v.view_cols(0, m).map_err(be)?,
+                    &active,
+                    w.x.view_cols_mut(0, k_act).map_err(be)?,
+                )
+                .map_err(be)?;
+                sess.gather_columns(
+                    w.hv.view_cols(0, m).map_err(be)?,
+                    &active,
+                    w.hx.view_cols_mut(0, k_act).map_err(be)?,
+                )
+                .map_err(be)?;
+            } else {
+                gpu_rotate_with_host_coeff(
+                    sess,
+                    &w.v,
+                    m,
+                    &w.selected,
+                    &mut w.d_coeff_by_rows[idx_m],
+                    &mut w.x,
+                    r,
+                )?;
+                gpu_rotate_with_host_coeff(
+                    sess,
+                    &w.hv,
+                    m,
+                    &w.selected,
+                    &mut w.d_coeff_by_rows[idx_m],
+                    &mut w.hx,
+                    r,
+                )?;
+            }
+            contracted = false;
+
+            let active_evals: Vec<f64> = active.iter().map(|&b| values[b]).collect();
+            let safe_flags = preconditioner_safe_flags(bounds, &values, &active);
+            w.e.reshape_cols(k_act).map_err(be)?;
+            let norms_sq = sess
+                .davidson_precondition_and_norm(
+                    w.x.view_cols(0, k_act).map_err(be)?,
+                    w.hx.view_cols(0, k_act).map_err(be)?,
+                    &w.d_diag,
+                    &active_evals,
+                    &safe_flags,
+                    w.e.view_cols_mut(0, k_act).map_err(be)?,
+                )
+                .map_err(be)?;
+
+            let surviving =
+                select_surviving_corrections(&norms_sq, correction_drop_tolerance(o), r)?;
+            kept = surviving.len();
+            if kept > 0 {
+                let src_cols: Vec<u32> = surviving.iter().map(|&(j, _)| j as u32).collect();
+                let norm_vals: Vec<f64> = surviving.iter().map(|&(_, nm)| nm).collect();
+                w.e_tmp.reshape_cols(kept).map_err(be)?;
+                sess.compact_scale_columns(
+                    w.e.view_cols(0, k_act).map_err(be)?,
+                    w.e_tmp.view_cols_mut(0, kept).map_err(be)?,
+                    &src_cols,
+                    &norm_vals,
+                )
+                .map_err(be)?;
+                std::mem::swap(&mut w.e, &mut w.e_tmp);
+            } else {
+                w.e.reshape_cols(0).map_err(be)?;
+            }
+        }
+        r.seconds[4] += elapsed(t);
+
+        let mut accepted = false;
+        let mut extended = false;
+        if m + kept <= cap && kept > 0 {
+            let sess = operator.session_mut();
+            let total_m = m + kept;
+            let idx_tot = total_m - n;
+            w.v.reshape_cols(total_m).map_err(be)?;
+            sess.copy_columns(
+                w.e.view_cols(0, kept).map_err(be)?,
+                w.v.view_cols_mut(m, kept).map_err(be)?,
+            )
+            .map_err(be)?;
+            let bordered = s_valid == m;
+            if bordered {
+                gpu_gram_to_host(
+                    sess,
+                    &w.v,
+                    total_m,
+                    &w.e,
+                    kept,
+                    &mut w.d_gram_by_rows[idx_tot],
+                    &mut w.border,
+                    r,
+                )?;
+                merge_hermitian_border(&mut w.s, &w.border, m, kept)?;
+            } else {
+                gpu_gram_to_host(
+                    sess,
+                    &w.v,
+                    total_m,
+                    &w.v,
+                    total_m,
+                    &mut w.d_gram_by_rows[idx_tot],
+                    &mut w.s,
+                    r,
+                )?;
+                hermitize(&mut w.s);
+            }
+            s_valid = total_m;
+            if bordered && w.f.order() == m {
+                let t = clock(r.profile);
+                accepted = w.f.extend(&w.s, crate::real_davidson::PIVOT_RATIO_MIN)?;
+                r.seconds[2] += elapsed(t);
+                extended = accepted;
+            } else {
+                accepted = factor(&mut w.trial, &w.s, r)?;
+            }
+        }
+
+        if !accepted {
+            let t = clock(o.profile);
+            let child_seconds = r.seconds[1] + r.seconds[2];
+            r.repairs += 1;
+            h_valid = 0;
+            w.v.reshape_cols(m).map_err(be)?;
+            let sess = operator.session_mut();
+            // Whiten old basis and HV on GPU without reapplying H.
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.v,
+                m,
+                &w.c,
+                &mut w.d_coeff_by_rows[idx_m],
+                &mut w.x,
+                r,
+            )?;
+            w.f.basis_transform_into(&mut w.transform)?;
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.v,
+                m,
+                &w.transform,
+                &mut w.d_coeff_by_rows[idx_m],
+                &mut w.q,
+                r,
+            )?;
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.hv,
+                m,
+                &w.transform,
+                &mut w.d_coeff_by_rows[idx_m],
+                &mut w.hq,
+                r,
+            )?;
+            gpu_gram_to_host(
+                sess,
+                &w.q,
+                m,
+                &w.x,
+                n,
+                &mut w.d_gram_by_rows[idx_m],
+                &mut w.c,
+                r,
+            )?;
+            std::mem::swap(&mut w.v, &mut w.q);
+            std::mem::swap(&mut w.hv, &mut w.hq);
+
+            let input_e = w.e.cols();
+            if input_e > 0 {
+                // Two-pass block projection E -= V * (V^H * E) on GPU.
+                for _ in 0..2 {
+                    let v_view = w.v.view_cols(0, m).map_err(be)?;
+                    let e_view = w.e.view_cols(0, input_e).map_err(be)?;
+                    let p_mut = w.d_gram_by_rows[idx_m]
+                        .view_cols_mut(0, input_e)
+                        .map_err(be)?;
+                    sess.zgemm(
+                        MatrixOp::Adjoint,
+                        MatrixOp::Identity,
+                        C::new(1.0, 0.0),
+                        v_view,
+                        e_view,
+                        C::new(0.0, 0.0),
+                        p_mut,
+                    )
+                    .map_err(be)?;
+                    let p_ro = w.d_gram_by_rows[idx_m].view_cols(0, input_e).map_err(be)?;
+                    let e_mut = w.e.view_cols_mut(0, input_e).map_err(be)?;
+                    sess.zgemm(
+                        MatrixOp::Identity,
+                        MatrixOp::Identity,
+                        C::new(-1.0, 0.0),
+                        v_view,
+                        p_ro,
+                        C::new(1.0, 0.0),
+                        e_mut,
+                    )
+                    .map_err(be)?;
+                }
+            }
+            // Column-by-column 2-pass MGS on GPU into non-aliasing `w.e_tmp`.
+            kept = 0;
+            for j in 0..input_e {
+                for _ in 0..2 {
+                    for a in 0..kept {
+                        let z = sess
+                            .col_dot_c64(
+                                w.e_tmp.view_cols(0, kept).map_err(be)?,
+                                a,
+                                w.e.view_cols(0, input_e).map_err(be)?,
+                                j,
+                            )
+                            .map_err(be)?;
+                        sess.col_axpy_c64(
+                            w.e.view_cols_mut(0, input_e).map_err(be)?,
+                            j,
+                            w.e_tmp.view_cols(0, kept).map_err(be)?,
+                            a,
+                            -z,
+                        )
+                        .map_err(be)?;
+                    }
+                }
+                let norm = sess
+                    .col_norm_sqr(w.e.view_cols(j, 1).map_err(be)?)
+                    .map_err(be)?[0]
+                    .sqrt();
+                if !norm.is_finite() {
+                    return Err(error("nonfinite complex correction during repair"));
+                }
+                if norm <= DEPENDENCE_TOLERANCE || m + kept == cap {
+                    r.dropped_corrections += 1;
+                    continue;
+                }
+                sess.compact_scale_columns(
+                    w.e.view_cols(j, 1).map_err(be)?,
+                    w.e_tmp.view_cols_mut(kept, 1).map_err(be)?,
+                    &[0],
+                    &[norm],
+                )
+                .map_err(be)?;
+                kept += 1;
+            }
+            std::mem::swap(&mut w.e, &mut w.e_tmp);
+            w.e.reshape_cols(kept).map_err(be)?;
+            let total_m = m + kept;
+            let idx_tot = total_m - n;
+            w.v.reshape_cols(total_m).map_err(be)?;
+            if kept > 0 {
+                sess.copy_columns(
+                    w.e.view_cols(0, kept).map_err(be)?,
+                    w.v.view_cols_mut(m, kept).map_err(be)?,
+                )
+                .map_err(be)?;
+            }
+            gpu_gram_to_host(
+                sess,
+                &w.v,
+                total_m,
+                &w.v,
+                total_m,
+                &mut w.d_gram_by_rows[idx_tot],
+                &mut w.s,
+                r,
+            )?;
+            hermitize(&mut w.s);
+            s_valid = total_m;
+            accepted = factor(&mut w.trial, &w.s, r)?;
+            if !accepted {
+                return Err(error("complex overlap remains dependent after repair"));
+            }
+            r.seconds[5] += (elapsed(t) - (r.seconds[1] + r.seconds[2] - child_seconds)).max(0.);
+        }
+
+        if !extended {
+            std::mem::swap(&mut w.f, &mut w.trial);
+        }
+        old.copy_from_slice(&values);
+
+        if kept > 0 {
+            let t = clock(o.profile);
+            w.he.reshape_cols(kept).map_err(be)?;
+            operator.apply_block_resident(&w.e, 0, kept, &mut w.he, 0)?;
+            r.h_calls += 1;
+            r.h_columns += kept;
+            r.seconds[0] += elapsed(t);
+
+            let total_m = w.v.cols();
+            let idx_tot = total_m - n;
+            let prev_m = total_m - kept;
+            let sess = operator.session_mut();
+            w.hv.reshape_cols(total_m).map_err(be)?;
+            sess.copy_columns(
+                w.he.view_cols(0, kept).map_err(be)?,
+                w.hv.view_cols_mut(prev_m, kept).map_err(be)?,
+            )
+            .map_err(be)?;
+            if h_valid == prev_m {
+                gpu_gram_to_host(
+                    sess,
+                    &w.v,
+                    total_m,
+                    &w.he,
+                    kept,
+                    &mut w.d_gram_by_rows[idx_tot],
+                    &mut w.border,
+                    r,
+                )?;
+                merge_hermitian_border(&mut w.h, &w.border, prev_m, kept)?;
+            } else {
+                gpu_gram_to_host(
+                    sess,
+                    &w.v,
+                    total_m,
+                    &w.hv,
+                    total_m,
+                    &mut w.d_gram_by_rows[idx_tot],
+                    &mut w.h,
+                    r,
+                )?;
+                hermitize(&mut w.h);
+            }
+            h_valid = total_m;
+            solve_single_rank_reduced_eigen(
+                &mut w.f,
+                &w.h,
+                o,
+                r,
+                &mut values,
+                &mut w.c,
+                &mut w.canonical,
+            )?;
+        } else {
+            r.reduced_order = m;
+        }
+
+        if let Some(res_tol) = o.residual_tolerance {
+            check_bands.clear();
+            record_ritz_profile(&values, &old, o, step, &mut changes, &mut history);
+            let cur_m = w.v.cols();
+            let idx_cur = cur_m - n;
+            let sess = operator.session_mut();
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.v,
+                cur_m,
+                &w.c,
+                &mut w.d_coeff_by_rows[idx_cur],
+                &mut w.x,
+                r,
+            )?;
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.hv,
+                cur_m,
+                &w.c,
+                &mut w.d_coeff_by_rows[idx_cur],
+                &mut w.hx,
+                r,
+            )?;
+            let res2 = sess
+                .residual_norm_sqr(
+                    w.x.view_cols(0, n).map_err(be)?,
+                    w.hx.view_cols(0, n).map_err(be)?,
+                    &values,
+                )
+                .map_err(be)?;
+            apply_residual_tolerance_convergence(
+                &res2,
+                res_tol,
+                o.occupied,
+                &mut converged,
+                &mut active,
+            );
+        } else {
+            update_ritz_convergence_and_guard_checks(
+                &values,
+                &old,
+                o,
+                step,
+                &mut converged,
+                &mut active,
+                &mut check_bands,
+                &mut changes,
+                &mut history,
+            );
+            if !check_bands.is_empty() {
+                let cur_m = w.v.cols();
+                let idx_cur = cur_m - n;
+                let k_chk = check_bands.len();
+                select_active_coefficients(&w.c, cur_m, &check_bands, &mut w.selected)?;
+                let sess = operator.session_mut();
+                gpu_rotate_with_host_coeff(
+                    sess,
+                    &w.v,
+                    cur_m,
+                    &w.selected,
+                    &mut w.d_coeff_by_rows[idx_cur],
+                    &mut w.x,
+                    r,
+                )?;
+                gpu_rotate_with_host_coeff(
+                    sess,
+                    &w.hv,
+                    cur_m,
+                    &w.selected,
+                    &mut w.d_coeff_by_rows[idx_cur],
+                    &mut w.hx,
+                    r,
+                )?;
+                let chk_evals: Vec<f64> = check_bands.iter().map(|&b| values[b]).collect();
+                let res2 = sess
+                    .residual_norm_sqr(
+                        w.x.view_cols(0, k_chk).map_err(be)?,
+                        w.hx.view_cols(0, k_chk).map_err(be)?,
+                        &chk_evals,
+                    )
+                    .map_err(be)?;
+                apply_occupied_residual_guard(&check_bands, &res2, o, &mut converged, &mut active);
+            }
+        }
+        r.unconverged = active.len();
+        iterations = step + 1;
+
+        if should_restart(
+            active.len(),
+            kept,
+            iterations,
+            o.max_iterations,
+            w.v.cols(),
+            cap,
+        ) {
+            let t = clock(o.profile);
+            let child_seconds = r.seconds[1] + r.seconds[2];
+            let cur_m = w.v.cols();
+            let idx_cur = cur_m - n;
+            let sess = operator.session_mut();
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.v,
+                cur_m,
+                &w.c,
+                &mut w.d_coeff_by_rows[idx_cur],
+                &mut w.x,
+                r,
+            )?;
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.hv,
+                cur_m,
+                &w.c,
+                &mut w.d_coeff_by_rows[idx_cur],
+                &mut w.hx,
+                r,
+            )?;
+            std::mem::swap(&mut w.v, &mut w.x);
+            std::mem::swap(&mut w.hv, &mut w.hx);
+            w.v.reshape_cols(n).map_err(be)?;
+            w.hv.reshape_cols(n).map_err(be)?;
+            contractions += 1;
+            contracted = true;
+            identity(&mut w.c, n)?;
+            let ideal = match decide_ideal_reset(contractions, reset_disabled, r) {
+                IdealResetAction::Disabled | IdealResetAction::PeriodicRefresh => false,
+                IdealResetAction::CheckNorms => {
+                    let norms_sq = sess
+                        .col_norm_sqr(w.v.view_cols(0, n).map_err(be)?)
+                        .map_err(be)?;
+                    assess_ideal_reset_norms(&norms_sq, &mut reset_disabled, r)
+                }
+            };
+            if ideal {
+                fill_ideal_restart_matrices(&mut w.s, &mut w.h, &values, n)?;
+            } else {
+                gpu_gram_to_host(
+                    sess,
+                    &w.v,
+                    n,
+                    &w.v,
+                    n,
+                    &mut w.d_gram_by_rows[0],
+                    &mut w.s,
+                    r,
+                )?;
+                hermitize(&mut w.s);
+                gpu_gram_to_host(
+                    sess,
+                    &w.v,
+                    n,
+                    &w.hv,
+                    n,
+                    &mut w.d_gram_by_rows[0],
+                    &mut w.h,
+                    r,
+                )?;
+                hermitize(&mut w.h);
+                assess_measured_restart_orthogonality(&w.s, n, &mut reset_disabled, r);
+            }
+            s_valid = n;
+            h_valid = n;
+            if !factor(&mut w.f, &w.s, r)? {
+                return Err(error("complex restart metric is dependent"));
+            }
+            r.restarts += 1;
+            r.seconds[6] += (elapsed(t) - (r.seconds[1] + r.seconds[2] - child_seconds)).max(0.);
+        }
+
+        if active.is_empty() || kept == 0 || iterations == o.max_iterations {
+            break;
+        }
+    }
+
+    record.iterations.truncate(iterations);
+    changes.truncate(iterations);
+    history.truncate(iterations);
+
+    let t = clock(o.profile);
+    {
+        let cur_m = w.v.cols();
+        let idx_cur = cur_m - n;
+        let sess = operator.session_mut();
+        gpu_rotate_with_host_coeff(
+            sess,
+            &w.v,
+            cur_m,
+            &w.c,
+            &mut w.d_coeff_by_rows[idx_cur],
+            out_x,
+            &mut record.finish,
+        )?;
+        if o.return_hx
+            && let Some(hx_dst) = out_hx
+        {
+            gpu_rotate_with_host_coeff(
+                sess,
+                &w.hv,
+                cur_m,
+                &w.c,
+                &mut w.d_coeff_by_rows[idx_cur],
+                hx_dst,
+                &mut record.finish,
+            )?;
+        }
+    }
+    record.finish.seconds[7] += elapsed(t);
+    record.total_seconds = elapsed(total);
+    record.summarize();
+
+    Ok(ResidentSolution {
+        eigenvalues: values,
         converged,
         ritz_changes_ha: changes,
         ritz_values_ha: history,
@@ -1867,6 +3004,133 @@ mod tests {
         assert!(!ext.extend(&d, ratio).unwrap());
         assert_eq!(ext.order(), 5);
         assert_eq!(ext.basis_transform().unwrap(), before);
+    }
+
+    #[test]
+    fn shared_pure_davidson_decision_helpers_match_contract() {
+        // 1. Border merge preserves leading m x m bits and hermitizes the new k x k corner.
+        let mut s = Matrix::zeros(5, 5).unwrap();
+        s.reshape_within_capacity(3, 3).unwrap();
+        for j in 0..3 {
+            for i in 0..3 {
+                s[(i, j)] = if i == j {
+                    C::new(2.0 + i as f64, 0.0)
+                } else if i < j {
+                    C::new(0.1 * (i + 1) as f64, -0.05 * (j + 1) as f64)
+                } else {
+                    C::new(0.1 * (j + 1) as f64, 0.05 * (i + 1) as f64)
+                };
+            }
+        }
+        let leading_before: Vec<C> = s.as_slice().to_vec();
+        let mut border = Matrix::zeros(5, 2).unwrap();
+        for jj in 0..2 {
+            for i in 0..5 {
+                border[(i, jj)] = C::new(0.03 * (i + jj + 1) as f64, 0.02 * (i as f64 - jj as f64));
+            }
+        }
+        merge_hermitian_border(&mut s, &border, 3, 2).unwrap();
+        assert_eq!((s.rows(), s.cols()), (5, 5));
+        for j in 0..3 {
+            for i in 0..3 {
+                assert_eq!(s[(i, j)], leading_before[j * 3 + i]);
+            }
+        }
+        for j in 0..5 {
+            assert_eq!(s[(j, j)].im, 0.0);
+            for i in 0..j {
+                assert_eq!(s[(j, i)], s[(i, j)].conj());
+            }
+        }
+
+        // 2. Surviving corrections filter drops dependent norms and rejects NaN.
+        let mut rec = Record::new(1, 5, false, ReducedPlacement::Replicated);
+        let iter = &mut rec.setup;
+        let kept =
+            select_surviving_corrections(&[1e-4, 0.0, 1e-34, 4.0], DEPENDENCE_TOLERANCE, iter)
+                .unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].0, 0);
+        assert_eq!(kept[1].0, 3);
+        assert_eq!(iter.dropped_corrections, 2);
+        assert!(select_surviving_corrections(&[f64::NAN], DEPENDENCE_TOLERANCE, iter).is_err());
+
+        // 3. Convergence, empty-band threshold, and occupied residual guard rules.
+        let mut o = Options::new(3, 1e-8, 2);
+        o.profile = true;
+        let mut converged = vec![false; 3];
+        let mut active = Vec::new();
+        let mut check_bands = Vec::new();
+        let mut changes = vec![vec![0.0; 3]];
+        let mut history = vec![vec![[0.0; 2]; 3]];
+        update_ritz_convergence_and_guard_checks(
+            &[1.0, 2.0 + 1e-7, 3.0 + 1e-6],
+            &[1.0, 2.0, 3.0],
+            o,
+            0,
+            &mut converged,
+            &mut active,
+            &mut check_bands,
+            &mut changes,
+            &mut history,
+        );
+        // Band 0 (occ): 0 < 1e-8 -> converged (guard inactive at 1e-8).
+        // Band 1 (occ): 1e-7 >= 1e-8 -> active.
+        // Band 2 (empty): 1e-6 < max(5e-8, 5e-6) = 5e-6 -> converged.
+        assert_eq!(converged, vec![true, false, true]);
+        assert_eq!(active, vec![1]);
+        assert!(check_bands.is_empty());
+
+        let mut tight = Options::new(3, 5e-14, 2);
+        tight.residual_guard_max_threshold_ha =
+            Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
+        update_ritz_convergence_and_guard_checks(
+            &[1.0, 2.0, 3.0],
+            &[1.0, 2.0, 3.0],
+            tight,
+            0,
+            &mut converged,
+            &mut active,
+            &mut check_bands,
+            &mut changes,
+            &mut history,
+        );
+        assert_eq!(check_bands, vec![0, 1]);
+        // Band 0 passes guard; band 1 fails guard and is demoted back to active.
+        apply_occupied_residual_guard(
+            &check_bands,
+            &[1e-20, 1e-12],
+            tight,
+            &mut converged,
+            &mut active,
+        );
+        assert_eq!(converged, vec![true, false, true]);
+        assert_eq!(active, vec![1]);
+        assert!(!should_restart(1, 0, 1, 20, 6, 6));
+        assert!(should_restart(1, 1, 1, 20, 6, 6));
+
+        // 4. Ideal reset decision and guard fallback.
+        let mut disabled = false;
+        assert_eq!(
+            decide_ideal_reset(1, disabled, iter),
+            IdealResetAction::CheckNorms
+        );
+        assert!(assess_ideal_reset_norms(
+            &[1.0, 1.0 + 1e-14],
+            &mut disabled,
+            iter
+        ));
+        assert!(!disabled);
+        assert!(!assess_ideal_reset_norms(
+            &[1.0, 1.0 + 1e-2],
+            &mut disabled,
+            iter
+        ));
+        assert!(disabled);
+        assert_eq!(
+            decide_ideal_reset(2, disabled, iter),
+            IdealResetAction::Disabled
+        );
     }
 
     #[test]

@@ -382,6 +382,9 @@ pub fn current_producer_identity() -> Result<ProducerIdentity, String> {
     if dft_mpi::MPI_ENABLED {
         features.push("mpi".to_owned());
     }
+    if dft_numerics::CUDA_BACKEND {
+        features.push("cuda".to_owned());
+    }
     features.sort();
     features.dedup();
     Ok(ProducerIdentity {

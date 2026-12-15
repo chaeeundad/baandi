@@ -8,10 +8,13 @@ gates = "scripts/check.sh"
 deps = []
 [crates.dft-geometry]   # cell, atoms, reciprocal lattice
 deps = ["dft-units"]
-[crates.dft-numerics]   # numerical adapters; unsafe/FFI lives here and in dft-mkl
-deps = ["dft-mkl"]   # optional, feature `mkl` only
+[crates.dft-numerics]   # numerical adapters; unsafe/FFI lives here, in dft-mkl, and in dft-cuda
+deps = ["dft-mkl", "dft-cuda"]   # optional, features `mkl` and `cuda` only
 unsafe_allowed = true
 [crates.dft-mkl]       # optional MKL FFI adapter (ADR 0019); linked only through the dft-numerics `mkl` feature
+deps = []
+unsafe_allowed = true
+[crates.dft-cuda]      # optional CUDA Driver/cuBLAS/cuFFT FFI adapter (P1); runtime-loaded only through the dft-numerics `cuda` feature
 deps = []
 unsafe_allowed = true
 [crates.dft-basis]      # G-vectors, cutoff, FFT index mapping

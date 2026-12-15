@@ -3154,6 +3154,24 @@
       "additionalProperties": false,
       "description": "Numerical and path switches by registry name (environment > input > default).",
       "properties": {
+        "backend": {
+          "description": "execution backend (P1): cpu (default) or cuda (opt-in FP64 NVIDIA H200 build; unknown values are rejected and never swallowed to default) (environment BAANDI_BACKEND; allowed: cpu, cuda)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "cpu",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "execution backend (P1): cpu (default) or cuda (opt-in FP64 NVIDIA H200 build; unknown values are rejected and never swallowed to default) (environment BAANDI_BACKEND; allowed: cpu, cuda)",
+            "origin": "switch",
+            "path": "performance.backend",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "binary_hash_cache": {
           "description": "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only (environment BAANDI_BINARY_HASH_CACHE; allowed: on, off)",
           "type": [
@@ -3455,6 +3473,24 @@
             "meaning": "P3-FFT: clear only holes before coefficient/middle/slab scatter using cached contiguous ranges; same FFT order, default off pending dev08 (environment BAANDI_FFT_SPARSE_CLEAR; allowed: on, off)",
             "origin": "switch",
             "path": "performance.fft_sparse_clear",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "gpu_device": {
+          "description": "visible CUDA device ordinal for single-rank P1 GPU runs; rejected when backend is cpu or when non-integer (environment BAANDI_GPU_DEVICE; allowed: non-negative integer visible ordinal (e.g. 0))",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "unset",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "visible CUDA device ordinal for single-rank P1 GPU runs; rejected when backend is cpu or when non-integer (environment BAANDI_GPU_DEVICE; allowed: non-negative integer visible ordinal (e.g. 0))",
+            "origin": "switch",
+            "path": "performance.gpu_device",
             "required": false,
             "type": "string, boolean or number",
             "unit": "-"

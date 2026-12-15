@@ -43,6 +43,40 @@ fn phase<T>(
     *seconds.entry(name).or_default() += clock.elapsed().as_secs_f64();
     out
 }
+fn gpu_report_json(g: &dft_engine::refscf::record::GpuRunReport) -> Value {
+    json!({
+        "requested_backend": g.requested_backend,
+        "actual_backend": g.actual_backend,
+        "device_name": g.device_name,
+        "device_uuid": g.device_uuid,
+        "gpu_device": g.gpu_device,
+        "driver_version": g.driver_version,
+        "toolkit_version": g.toolkit_version,
+        "kernel_manifest_sha256": g.kernel_manifest_sha256,
+        "memory_budget_bytes": g.memory_budget_bytes,
+        "peak_device_bytes": g.peak_device_bytes,
+        "h2d_bytes": g.h2d_bytes,
+        "h2d_calls": g.h2d_calls,
+        "d2h_bytes": g.d2h_bytes,
+        "d2h_calls": g.d2h_calls,
+        "fft_calls": g.fft_calls,
+        "h_apply_calls": g.h_apply_calls,
+        "gemm_calls": g.gemm_calls,
+        "density_calls": g.density_calls,
+        "pbe_spectral_calls": g.pbe_spectral_calls,
+        "primary_solves": g.primary_solves,
+        "redo_solves": g.redo_solves,
+        "verification_solves": g.verification_solves,
+        "tile_width": g.tile_width,
+        "kernel_launches": g.kernel_launches,
+        "gpu_elapsed_ms": g.gpu_elapsed_ms,
+        "cold_init_ms": g.cold_init_ms,
+        "plan_build_ms": g.plan_build_ms,
+        "kept_hx_hits": g.kept_hx_hits,
+        "kept_hx_invalidations": g.kept_hx_invalidations,
+    })
+}
+
 fn start_report_json(report: dft_engine::refstart::StartReport) -> Value {
     use dft_engine::refstart::{DensityStartKind, OrbitalStartKind};
     json!({
@@ -2097,6 +2131,23 @@ fn execute_mode_inner(
     // RUN-CONFIG: this run's switch configuration (the process object in the
     // CLI binary; a thread scope for in-process callers with other values).
     let (run_config, _run_scope) = crate::run_config::for_run(&config).map_err(|e| error(1, e))?;
+    let execution_backend =
+        crate::run_config::resolve_execution_backend(&config.performance, |n| std::env::var_os(n))
+            .map_err(|e| error(1, e))?;
+    if execution_backend.is_cuda() {
+        if crate::parallel::size() != 1 {
+            return Err(error(
+                1,
+                "performance.backend = \"cuda\" (P1) requires a single MPI process (ranks == 1); distributed GPU execution is deferred to X1/X2",
+            ));
+        }
+        if mode.observe || mode.agent {
+            return Err(error(
+                1,
+                "performance.backend = \"cuda\" (P1) does not support observe/agent live steering; use Classic execution",
+            ));
+        }
+    }
     launch::elapsed("run_config", config_clock);
     let routing_mode = if mode.agent {
         crate::driver_select::Mode::Agent
@@ -2236,6 +2287,12 @@ fn execute_mode_inner(
         crate::driver_select::Command::Run,
         &upfs,
     );
+    if execution_backend.is_cuda() && !selection.reference() {
+        return Err(error(
+            1,
+            "performance.backend = \"cuda\" (P1) requires the production reference SCF driver (BAANDI_REFERENCE_STRICT=off)",
+        ));
+    }
     selection.announce();
     crate::progress::emit_driver(
         if selection.reference() {
@@ -2602,6 +2659,7 @@ fn execute_mode_inner(
         None
     };
     let mut reference_derivatives = None;
+    let mut reference_gpu: Option<dft_engine::refscf::record::GpuRunReport> = None;
     let mut reference_symmetry_record = Value::Null;
     let mut reference_return = None;
     let mut reference_start_report = Value::Null;
@@ -2649,6 +2707,7 @@ fn execute_mode_inner(
             };
             let profile = reference_profile(&config)?;
             let mut request = dft_engine::refscf::api::Request::new(profile, points.clone());
+            request.backend = execution_backend;
             request.symmetry = reference_symmetry;
             request.derivatives = dft_engine::refscf::api::Derivatives {
                 forces: config.output.as_ref().is_some_and(|o| o.forces),
@@ -2662,6 +2721,7 @@ fn execute_mode_inner(
                 crate::progress::solve(input, request).map_err(engine_error)?
             };
             reference_derivatives = Some(delivered.derivatives);
+            reference_gpu = delivered.gpu;
             let result = delivered.run.into_scalar();
             result.map(|run| {
                 reference_symmetry_record = run.symmetry.as_ref().map_or(Value::Null, reference_symmetry_json);
@@ -2986,6 +3046,9 @@ fn execute_mode_inner(
             "threshold_ha":reference_profile(&config)?.threshold_ry/2.,
             "density_role":"last map output (also on exhaustion); energies refer to this output",
             "threshold_ry":reference_profile(&config)?.threshold_ry});
+        if let Some(gpu) = &reference_gpu {
+            result["reference_scf"]["gpu"] = gpu_report_json(gpu);
+        }
         print_near_gaps(&reference_map_diagnostics);
         for s in &reference_stalls {
             let r = reference_records
@@ -3152,6 +3215,9 @@ fn execute_mode_inner(
             parallel_model: model,
         },
     );
+    if let Some(gpu) = &reference_gpu {
+        result["execution"]["gpu"] = gpu_report_json(gpu);
+    }
     if reference {
         result["scf"]["mixing"] = json!({
             "method":"broyden", "beta":reference_profile(&config)?.beta,

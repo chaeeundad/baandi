@@ -1,0 +1,32 @@
+[package]
+name = "dft-cuda"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Optional NVIDIA CUDA FP64 adapter (Driver API, cuBLAS, cuFFT, AOT kernels) for dft-numerics; lazily loaded via libloading only when feature `cuda` is enabled and a CUDA session is created."
+
+# Dedicated FFI adapter: unsafe is allowed here only, every unsafe block
+# documents its preconditions and unsafe_op_in_unsafe_fn is denied.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+
+[features]
+default = []
+# Runtime-load libcuda.so.1, libcublas.so.13, libcufft.so.12 via libloading
+# and compile AOT FP64 CUDA kernels via nvcc in build.rs.
+cuda = ["dep:libloading"]
+
+[dependencies]
+libloading = { version = "0.8", optional = true }
+num-complex.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+sha2.workspace = true

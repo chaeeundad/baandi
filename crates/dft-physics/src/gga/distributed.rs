@@ -106,29 +106,112 @@ pub fn audit<K: Collective, F: Fields<K>>(
     Ok(())
 }
 
-/// Cartesian multiplier of the same real, skew-adjoint derivative as serial
-/// GGA: remove each even-axis Nyquist Miller component BEFORE applying B.
-fn multiplier(dims: [usize; 3], index: usize, b: [[f64; 3]; 3], axis: usize) -> C {
+/// Imaginary coefficient `G_a` (Bohr^-1) of the real, skew-adjoint spectral
+/// derivative `i G_a`: remove each even-axis Nyquist Miller component BEFORE
+/// applying `B`. Shared by CPU and GPU PBE paths.
+pub fn gga_derivative_multiplier(
+    dims: [usize; 3],
+    index: usize,
+    b: [[f64; 3]; 3],
+    axis: usize,
+) -> f64 {
     let ijk = [
         index / (dims[1] * dims[2]),
         index / dims[2] % dims[1],
         index % dims[2],
     ];
-    C::new(
-        0.,
-        (0..3)
-            .map(|a| {
-                let m = if dims[a].is_multiple_of(2) && ijk[a] == dims[a] / 2 {
-                    0.
-                } else if ijk[a] <= (dims[a] - 1) / 2 {
-                    ijk[a] as f64
+    (0..3)
+        .map(|a| {
+            let m = if dims[a].is_multiple_of(2) && ijk[a] == dims[a] / 2 {
+                0.
+            } else if ijk[a] <= (dims[a] - 1) / 2 {
+                ijk[a] as f64
+            } else {
+                ijk[a] as f64 - dims[a] as f64
+            };
+            b[axis][a] * m
+        })
+        .sum()
+}
+
+/// Cartesian multiplier of the same real, skew-adjoint derivative as serial
+/// GGA: remove each even-axis Nyquist Miller component BEFORE applying B.
+fn multiplier(dims: [usize; 3], index: usize, b: [[f64; 3]; 3], axis: usize) -> C {
+    C::new(0., gga_derivative_multiplier(dims, index, b, axis))
+}
+
+/// Pointwise host unpolarized PBE XC output for a contiguous batch of `(rho, sigma)`.
+pub struct PointwisePbeOut {
+    pub vrho: Vec<f64>,
+    pub flux_factor: Vec<f64>,
+    pub energy: f64,
+}
+
+/// Exact host pointwise unpolarized PBE XC evaluation (`xcx` exchange +
+/// modified/original PW92 correlation) shared by CPU `evaluate_pw92` and the
+/// GPU hybrid P1 spectral PBE path. No replacement functional.
+pub fn evaluate_pbe_pointwise_unpolarized(
+    prefactor: crate::pbe_pw92::Pw92Prefactor,
+    density: &[f64],
+    rho: &[f64],
+    sigma: &[f64],
+    dv: f64,
+    abs_neg: bool,
+) -> Result<PointwisePbeOut, PhysicsError> {
+    if density.len() != rho.len() || rho.len() != sigma.len() || !dv.is_finite() || dv <= 0.0 {
+        return Err(PhysicsError::Shape);
+    }
+    if rho.is_empty() {
+        return Ok(PointwisePbeOut {
+            vrho: Vec::new(),
+            flux_factor: Vec::new(),
+            energy: 0.,
+        });
+    }
+    let input = XcInput::gga(rho, sigma);
+    let eval = |id| {
+        Functional::new(id, Spin::Unpolarized)
+            .and_then(|f| f.eval(rho.len(), &input))
+            .map_err(|e| PhysicsError::Xc(e.to_string()))
+    };
+    let x = eval(FunctionalId::GgaXPbe)?;
+    let c = match prefactor {
+        crate::pbe_pw92::Pw92Prefactor::Modified => {
+            let c = super::pbe_correlation_unpolarized(rho, sigma)?;
+            super::CorrelationGrid {
+                exc: c.exc,
+                vrho: c.vrho,
+                vsigma: c.vsigma,
+            }
+        }
+        crate::pbe_pw92::Pw92Prefactor::Original => super::correlation_grid(rho, sigma, prefactor),
+    };
+    let energy = dv
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(density).map(
+            |(((n, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -n * (x + c)
                 } else {
-                    ijk[a] as f64 - dims[a] as f64
-                };
-                b[axis][a] * m
-            })
-            .sum(),
-    )
+                    n * (x + c)
+                }
+            },
+        ))
+        .sum();
+    let vrho: Vec<_> = x.vrho.iter().zip(&c.vrho).map(|(x, c)| x + c).collect();
+    let flux_factor: Vec<_> = x
+        .vsigma
+        .iter()
+        .zip(&c.vsigma)
+        .map(|(x, c)| 2. * (x + c))
+        .collect();
+    if !energy.is_finite() || vrho.iter().chain(&flux_factor).any(|v| !v.is_finite()) {
+        return Err(PhysicsError::Unrepresentable);
+    }
+    Ok(PointwisePbeOut {
+        vrho,
+        flux_factor,
+        energy,
+    })
 }
 
 /// Three Cartesian gradients (Bohr^-4), reusing the caller's rho(G).
@@ -282,59 +365,18 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         }
     }
     // Empty slab owners skip only the local library call, never transforms.
-    let local = (|| -> Result<_, PhysicsError> {
-        if rho.is_empty() {
-            return Ok((Vec::new(), Vec::new(), 0.));
-        }
-        let input = XcInput::gga(&rho, &sigma);
-        let eval = |id| {
-            Functional::new(id, Spin::Unpolarized)
-                .and_then(|f| f.eval(rho.len(), &input))
-                .map_err(|e| PhysicsError::Xc(e.to_string()))
-        };
-        let x = eval(FunctionalId::GgaXPbe)?;
-        let c = match prefactor {
-            crate::pbe_pw92::Pw92Prefactor::Modified => {
-                let c = super::pbe_correlation_unpolarized(&rho, &sigma)?;
-                super::CorrelationGrid {
-                    exc: c.exc,
-                    vrho: c.vrho,
-                    vsigma: c.vsigma,
-                }
-            }
-            crate::pbe_pw92::Pw92Prefactor::Original => {
-                super::correlation_grid(&rho, &sigma, prefactor)
-            }
-        };
-        let energy = cell.volume_bohr3() / fields.dims().iter().product::<usize>() as f64
-            * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(density).map(
-                |(((n, x), c), &d)| {
-                    if crate::xc::negative_evaluated(d, abs_neg) {
-                        -n * (x + c)
-                    } else {
-                        n * (x + c)
-                    }
-                },
-            ))
-            .sum();
-        let potential: Vec<_> = x.vrho.iter().zip(&c.vrho).map(|(x, c)| x + c).collect();
-        let flux_factor: Vec<_> = x
-            .vsigma
-            .iter()
-            .zip(&c.vsigma)
-            .map(|(x, c)| 2. * (x + c))
-            .collect();
-        if !energy.is_finite() || potential.iter().chain(&flux_factor).any(|v| !v.is_finite()) {
-            return Err(PhysicsError::Unrepresentable);
-        }
-        Ok((potential, flux_factor, energy))
-    })();
+    let dv = cell.volume_bohr3() / fields.dims().iter().product::<usize>() as f64;
+    let local = evaluate_pbe_pointwise_unpolarized(prefactor, density, &rho, &sigma, dv, abs_neg);
     agree(
         comm,
         local.is_err(),
         "distributed PBE library evaluation failed on a rank",
     )?;
-    let (mut potential, mut factor, energy) = local?;
+    let PointwisePbeOut {
+        vrho: mut potential,
+        flux_factor: mut factor,
+        energy,
+    } = local?;
     // XC_NEGATIVE=abs: v_LDA(|n|) at the |n| points (see gga::evaluate_pw92).
     let lda_part = abs_neg.then(|| potential.clone());
     if let Some(off) = &gc_off {

@@ -648,6 +648,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dft-cuda"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "num-complex",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "dft-dispersion"
 version = "0.1.0"
 dependencies = [
@@ -722,6 +732,7 @@ dependencies = [
 name = "dft-numerics"
 version = "0.1.0"
 dependencies = [
+ "dft-cuda",
  "dft-mkl",
  "faer",
  "ndarray",

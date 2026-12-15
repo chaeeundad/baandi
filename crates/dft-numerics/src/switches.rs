@@ -125,6 +125,48 @@ fn relax_extrapolation_valid(v: &str) -> bool {
     matches!(v, "none" | "first_order" | "second_order")
 }
 
+fn backend_valid(v: &str) -> bool {
+    matches!(v, "cpu" | "cuda")
+}
+
+fn gpu_device_valid(v: &str) -> bool {
+    !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) && v.parse::<u32>().is_ok()
+}
+
+/// Resolved execution backend from `[performance] backend` / `BAANDI_BACKEND`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionBackend {
+    Cpu,
+    Cuda,
+}
+
+impl ExecutionBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Cuda => "cuda",
+        }
+    }
+}
+
+/// Immutable backend + device selection resolved once per run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackendSelection {
+    pub backend: ExecutionBackend,
+    /// Explicitly configured visible ordinal (`None` when unset; callers use `0`
+    /// as the default ordinal for single-rank `ExecutionBackend::Cuda`).
+    pub gpu_device: Option<u32>,
+}
+
+impl BackendSelection {
+    pub fn visible_device_or_default(self) -> Option<u32> {
+        match self.backend {
+            ExecutionBackend::Cpu => None,
+            ExecutionBackend::Cuda => Some(self.gpu_device.unwrap_or(0)),
+        }
+    }
+}
+
 macro_rules! table {
     ($($id:ident: $kind:expr, $default:expr, $allowed:expr, $meaning:expr;)*) => {
         /// Switch identifiers; the variable name is `BAANDI_<id>`.
@@ -403,6 +445,11 @@ table! {
         "GV1: the verification predictor of the reference drivers (after an attempt with Coulomb error e at stop residual r0, a later stop at r < r0 is predicted at e r / r0). one = a stop whose prediction is at or above the threshold is skipped (an ordinary map instead), never twice in a row (I25 V2 gate, GB2); run = consecutive stops may be skipped while the prediction stays at or above the threshold and each skipped stop's residual is below the previous skipped stop's (a stop whose residual did not fall is attempted). The pass criterion is unchanged; runs with at most one failed attempt and no later skip candidate are unchanged";
     VERIFY_RESPONSE_PREDICTOR: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "GV1: before the FIRST fixed-point verification attempt of a reference run (Gamma, k, spin/FD with the reference Broyden mixer) the attempt's Coulomb error E_H[F(y)] is predicted from the mixer's secant pairs: linearly F(y) = K F with K the output response (dy = K dx, known exactly on the span of the stored input differences), F is projected onto that span by metric least squares and the prediction is E_H[sum c_i dy_i]; a stop whose prediction is at or above the threshold is skipped (an ordinary map instead; never two in a row unless VERIFY_SKIPS=run). Later stops keep the measured-ratio predictor. Not the rejected I25 first-attempt gate (maximum secant amplification over the history). The pass criterion and the SCF trajectory are unchanged; a correct skip removes a failed attempt bit-identically, a wrong skip adds one ordinary map; off = no prediction before the first attempt";
+    // GPU backend selection (P1, ADR 0073); strict override — never swallowed to default.
+    BACKEND: Kind::Override { valid: backend_valid }, "cpu", "cpu, cuda",
+        "execution backend (P1): cpu (default) or cuda (opt-in FP64 NVIDIA H200 build; unknown values are rejected and never swallowed to default)";
+    GPU_DEVICE: Kind::Override { valid: gpu_device_valid }, "unset", "non-negative integer visible ordinal (e.g. 0)",
+        "visible CUDA device ordinal for single-rank P1 GPU runs; rejected when backend is cpu or when non-integer";
 }
 
 struct Resolved {
@@ -1394,6 +1441,68 @@ impl RunConfig {
             Value::Choice(v) => v,
             _ => panic!("{} is not a choice switch", switch(id).name),
         }
+    }
+    /// Strictly resolve `BACKEND` and `GPU_DEVICE` for this run.
+    /// Never swallows an unknown backend or invalid device ordinal to default,
+    /// and rejects `gpu_device` when `backend` is `cpu`.
+    pub fn resolve_backend(self) -> Result<BackendSelection, String> {
+        let backend_entry = self.get(Id::BACKEND);
+        if matches!(
+            backend_entry.source,
+            Source::InvalidToError | Source::InvalidToDefault
+        ) {
+            return Err(format!(
+                "invalid backend {:?}: allowed values are cpu, cuda",
+                self.text(Id::BACKEND).unwrap_or("<non-unicode>")
+            ));
+        }
+        let backend = match self.text(Id::BACKEND) {
+            None | Some("cpu") => ExecutionBackend::Cpu,
+            Some("cuda") => ExecutionBackend::Cuda,
+            Some(other) => {
+                return Err(format!(
+                    "invalid backend {other:?}: allowed values are cpu, cuda"
+                ));
+            }
+        };
+
+        let dev_entry = self.get(Id::GPU_DEVICE);
+        if matches!(
+            dev_entry.source,
+            Source::InvalidToError | Source::InvalidToDefault
+        ) {
+            return Err(format!(
+                "invalid gpu_device {:?}: expected non-negative integer visible ordinal",
+                self.text(Id::GPU_DEVICE).unwrap_or("<non-unicode>")
+            ));
+        }
+        let gpu_device = match self.text(Id::GPU_DEVICE) {
+            None => None,
+            Some(s) => {
+                if !gpu_device_valid(s) {
+                    return Err(format!(
+                        "invalid gpu_device {s:?}: expected non-negative integer visible ordinal"
+                    ));
+                }
+                let parsed = s.parse::<u32>().map_err(|_| {
+                    format!(
+                        "invalid gpu_device {s:?}: expected non-negative integer visible ordinal"
+                    )
+                })?;
+                Some(parsed)
+            }
+        };
+
+        if backend == ExecutionBackend::Cpu && gpu_device.is_some() {
+            return Err(
+                "[performance] gpu_device cannot be specified when backend is \"cpu\"".to_string(),
+            );
+        }
+
+        Ok(BackendSelection {
+            backend,
+            gpu_device,
+        })
     }
     /// `true` when the effective value of an on/off switch is `on`.
     pub fn on(self, id: Id) -> bool {

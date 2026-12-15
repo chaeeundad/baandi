@@ -1188,6 +1188,9 @@ pub(super) async fn run_continuation<K: Collective>(
         ));
     }
     let hub_active = hubbard.as_ref().is_some_and(|h| h.active);
+    let delay_history = hubbard
+        .as_ref()
+        .is_some_and(|h| h.active && h.model.mixing == super::hubbard::HubbardMixing::JointDelayed);
     // Density part of the mixed vector; a joint Hubbard block follows it.
     let nd = plan.miller.len() * policy.channels();
     if let Some(h) = &hubbard
@@ -1976,6 +1979,12 @@ pub(super) async fn run_continuation<K: Collective>(
         let mut mixing_fraction = 1.;
         if !passed && iteration < opts.max_iterations {
             let mut next = x.clone();
+            // The first update already has no history. Only forget prior pairs
+            // here, after convergence/verification decisions. Update 3 seeds
+            // the first usable difference at update 4. No SCF clock is reset.
+            if delay_history && (2..=3).contains(&iteration) {
+                mixer.clear_history();
+            }
             let update = mixer.update(comm, &mut metric, &x, &f, &mut next);
             if let Some(trace) = trace.as_deref_mut() {
                 let condition = match &update {

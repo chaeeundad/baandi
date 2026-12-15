@@ -41,6 +41,8 @@ pub enum HubbardMixing {
     /// `n` joins the Broyden vector with metric weight `|U_eff|` (Ry).
     #[default]
     Joint,
+    /// Joint mixing with no prior secants for the first three SCF iterations.
+    JointDelayed,
     /// Density-only mixing, `n_in` = `n_out` of the previous map (A/B only).
     Lagged,
 }
@@ -48,6 +50,7 @@ impl HubbardMixing {
     pub fn name(self) -> &'static str {
         match self {
             Self::Joint => "joint",
+            Self::JointDelayed => "joint-delayed",
             Self::Lagged => "lagged",
         }
     }
@@ -417,6 +420,11 @@ impl Hubbard {
             return Ok(None);
         };
         model.validate(potentials)?;
+        if model.mixing == HubbardMixing::JointDelayed && spins != 2 {
+            return Err(ScfError::InvalidInput(
+                "joint-delayed requires collinear spin",
+            ));
+        }
         if state.pool.is_some() {
             return Err(ScfError::InvalidInput(
                 "hubbard: k-point pools are not supported with [hubbard] in DFTU-1; set BAANDI_REFSCF_K_POOLS=off",
@@ -616,7 +624,12 @@ impl Hubbard {
     }
     /// Joint-mixing block length (zero when inactive or lagged).
     pub fn mixed_parameters(&self) -> usize {
-        if self.active && self.model.mixing == HubbardMixing::Joint {
+        if self.active
+            && matches!(
+                self.model.mixing,
+                HubbardMixing::Joint | HubbardMixing::JointDelayed
+            )
+        {
             self.n_in.parameter_count()
         } else {
             0

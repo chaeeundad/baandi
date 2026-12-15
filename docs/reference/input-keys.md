@@ -160,7 +160,7 @@ Opt-in DFT+U on the reference spin or Fermi-Dirac driver.
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `hubbard.form` | string | - | `"dudarev"` | `dudarev` |  | DFT+U functional. |
-| `hubbard.mixing` | string | - | `"joint"` | `joint`, `lagged` |  | Mix occupations jointly with density or use lagged mixing for A/B comparison. |
+| `hubbard.mixing` | string | - | `"joint"` | `joint`, `joint-delayed`, `lagged` |  | Joint density and occupation mixing. Opt-in joint-delayed skips prior secants for iterations 1–3 with active U on collinear pure PW. Lagged is for A/B tests. |
 | `hubbard.projector` | string | - | `"ortho-atomic"` | `ortho-atomic`, `atomic` |  | Projector representation. |
 | `hubbard.site` | array | - | required |  |  | One or more Hubbard shell declarations per input. |
 | `hubbard.site[].channel` | string | - | absent: resolve the unique channel |  | requires `hubbard.site[].l` | UPF PP_CHI label to disambiguate l when needed. |

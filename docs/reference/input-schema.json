@@ -1692,19 +1692,21 @@
           }
         },
         "mixing": {
-          "description": "Mix occupations jointly with density or use lagged mixing for A/B comparison.",
+          "description": "Joint density and occupation mixing. Opt-in joint-delayed skips prior secants for iterations 1–3 with active U on collinear pure PW. Lagged is for A/B tests.",
           "enum": [
             "joint",
+            "joint-delayed",
             "lagged"
           ],
           "type": "string",
           "x-baandi": {
             "allowed": [
               "joint",
+              "joint-delayed",
               "lagged"
             ],
             "default": "joint",
-            "meaning": "Mix occupations jointly with density or use lagged mixing for A/B comparison.",
+            "meaning": "Joint density and occupation mixing. Opt-in joint-delayed skips prior secants for iterations 1–3 with active U on collinear pure PW. Lagged is for A/B tests.",
             "origin": "serde",
             "path": "hubbard.mixing",
             "required": false,

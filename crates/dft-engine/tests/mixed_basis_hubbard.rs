@@ -891,18 +891,38 @@ fn mixed_basis_direct_stress_rejects_active_u_and_allows_u0() {
         "Reference stress_with(CutoffScan)",
     );
 
-    // 2. Active U > 0 on ElectronicState::Fixed (scalar fixed-occupation) — both direct routes reject.
-    let req_fixed = Request::new(scf_profile(thresh), kpts.clone());
-    let del_fixed = api::solve(
+    // 2. Active U > 0 on ElectronicState::Fixed (scalar fixed-occupation):
+    //    (a) direct unpolarized fixed-occupation active-U api::solve fails closed
+    //        (staged only via frozen_hubbard::solve_fixed_insulator_hubbard_staged), and
+    //    (b) pairing a converged ElectronicState::Fixed with active-U options still
+    //        rejects in both direct frozen_stress and stress.
+    let opts_none = make_opts(None);
+    let err_fixed_active = api::solve(
         StartInput {
             cell: &cell,
             atoms: &atoms,
             potentials: &species,
             options: &opts_active,
         },
-        req_fixed,
+        Request::new(scf_profile(thresh), kpts.clone()),
     )
-    .expect("active-U scalar mixed_basis SCF without derivatives must succeed");
+    .err()
+    .expect("unpolarized fixed-occupation active-U api::solve must fail closed")
+    .to_string();
+    assert!(
+        err_fixed_active.contains("staged only"),
+        "expected staged-only rejection for fixed-occupation active-U, got: {err_fixed_active}"
+    );
+    let del_fixed = api::solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_none,
+        },
+        Request::new(scf_profile(thresh), kpts.clone()),
+    )
+    .expect("no-Hubbard scalar mixed_basis SCF must succeed");
     let mut scalar_run = del_fixed.run.into_scalar().unwrap();
     scalar_run.outcome.result.materialize_orbitals().unwrap();
     let state_fixed = ForceState {
@@ -922,7 +942,6 @@ fn mixed_basis_direct_stress_rejects_active_u_and_allows_u0() {
     let hub_u0 = hubbard_model(0.0, 0.0, ProjectorKind::OrthoAtomic, HubbardMixing::Joint);
     assert!(!hub_u0.active());
     let opts_u0 = make_opts(Some(hub_u0.clone()));
-    let opts_none = make_opts(None);
 
     let conv_u0 = run_fd_electronic(
         &cell,

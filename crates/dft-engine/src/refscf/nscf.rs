@@ -405,29 +405,7 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: too many bands for a k basis",
         ));
     }
-    // Protect the top requested band from cut-multiplet stagnation by adding
-    // buffer columns (`4.max(ceil(bands / 10))`, clamped to the smallest k
-    // basis), matching `electronic_map::buffer_bands`. Buffer bands are
-    // retained across Davidson contractions and stripped before returning.
-    if solver == BandSolver::Davidson {
-        let min_basis = state
-            .blocks
-            .iter()
-            .map(|b| b.operator.global_len())
-            .min()
-            .unwrap_or(bands);
-        let solve_bands = bands
-            .saturating_add(4.max(bands.div_ceil(10)))
-            .min(min_basis);
-        if state
-            .orbitals
-            .0
-            .first()
-            .is_some_and(|x| solve_bands > x.cols())
-        {
-            refstart::extend_k_orbitals(&mut state, solve_bands, comm)?;
-        }
-    }
+    buffer_davidson(&mut state, bands, solver, comm)?;
     let dims = state.grid.dims();
     let mut channels = Vec::with_capacity(potentials.len());
     let mut stats = Vec::with_capacity(potentials.len());
@@ -783,9 +761,43 @@ pub(crate) fn potentials<K: Collective>(
         .collect())
 }
 
-fn solve<K: Collective>(
+// Use the same Ritz width for plain and frozen operators. At U=0 the
+// input block and solve must be bit-identical to the ordinary NSCF path.
+fn buffer_davidson<K: Collective>(
+    state: &mut KStartState,
+    bands: usize,
+    solver: BandSolver,
     comm: &K,
-    op: &mut dft_physics::distributed_complex::DistributedComplexHamiltonian,
+) -> Result<(), ScfError> {
+    // Protect the top requested band from cut-multiplet stagnation by adding
+    // buffer columns (`4.max(ceil(bands / 10))`, clamped to the smallest k
+    // basis), matching `electronic_map::buffer_bands`. Buffer bands are
+    // retained across Davidson contractions and stripped before returning.
+    if solver == BandSolver::Davidson {
+        let min_basis = state
+            .blocks
+            .iter()
+            .map(|b| b.operator.global_len())
+            .min()
+            .unwrap_or(bands);
+        let solve_bands = bands
+            .saturating_add(4.max(bands.div_ceil(10)))
+            .min(min_basis);
+        if state
+            .orbitals
+            .0
+            .first()
+            .is_some_and(|x| solve_bands > x.cols())
+        {
+            refstart::extend_k_orbitals(state, solve_bands, comm)?;
+        }
+    }
+    Ok(())
+}
+
+fn solve<K: Collective, O: DistributedComplexOperator>(
+    comm: &K,
+    op: &mut O,
     start: &ComplexMatrix,
     diagonal: &[f64],
     bands: usize,
@@ -1011,6 +1023,7 @@ fn nscf_bands_frozen_hubbard_pw_core<K: Collective, S: BandStore<K>>(
             "reference NSCF: too many bands for a k basis",
         ));
     }
+    buffer_davidson(&mut state, bands, solver, comm)?;
     let dims = state.grid.dims();
     let mut channels = Vec::with_capacity(potentials.len());
     let mut stats = Vec::with_capacity(potentials.len());
@@ -1081,7 +1094,10 @@ fn nscf_bands_frozen_hubbard_pw_core<K: Collective, S: BandStore<K>>(
             let hub_op = HubbardOperator::new(
                 PlaneWaveProjectors::new(local_proj).map_err(hub_err)?,
                 &dims_sites,
-                op.capacity().max(CHUNK).max(bands),
+                op.capacity()
+                    .max(CHUNK)
+                    .max(bands)
+                    .max(state.orbitals.0[k].cols()),
             )
             .map_err(hub_err)?;
             let mut kterm = KTerm::new(hub_op);
@@ -1183,7 +1199,7 @@ fn nscf_bands_frozen_hubbard_pw_core<K: Collective, S: BandStore<K>>(
                                 op,
                                 term: &mut kterm,
                             });
-                            solve_op(
+                            solve(
                                 comm,
                                 &mut map_op,
                                 &state.orbitals.0[k],
@@ -1321,59 +1337,6 @@ fn certify_op<K: Collective, O: DistributedComplexOperator>(
     comm.tree_sum_f64(&local, &mut residuals)
         .map_err(super::numerical)?;
     Ok(residuals.into_iter().map(f64::sqrt).collect())
-}
-
-fn solve_op<K: Collective, O: DistributedComplexOperator>(
-    comm: &K,
-    op: &mut O,
-    start: &ComplexMatrix,
-    diagonal: &[f64],
-    bands: usize,
-    tolerance: f64,
-) -> Result<(Bands, BandStats), ScfError> {
-    let mut options = ref_davidson::Options::new(bands, f64::MIN_POSITIVE, bands);
-    options.return_hx = false;
-    let mut vectors = start.clone();
-    let mut hx = ComplexMatrix::zeros(start.rows(), bands).map_err(super::numerical)?;
-    let mut local = vec![0.; bands];
-    let mut residuals = vec![0.; bands];
-    for call in 1..=64 {
-        let solution = ref_davidson_complex::solve(comm, op, &vectors, diagonal, options)
-            .map_err(super::numerical)?;
-        vectors = solution.eigenvectors;
-        op.apply_block(comm, &vectors, &mut hx)
-            .map_err(super::numerical)?;
-        for (j, value) in local.iter_mut().enumerate() {
-            *value = (0..vectors.rows())
-                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * vectors[(i, j)]).norm_sqr())
-                .sum();
-        }
-        comm.tree_sum_f64(&local, &mut residuals)
-            .map_err(super::numerical)?;
-        for r in &mut residuals {
-            *r = r.sqrt();
-        }
-        if solution.eigenvalues.iter().all(|e| e.is_finite())
-            && residuals.iter().all(|r| r.is_finite() && *r <= tolerance)
-        {
-            return Ok((
-                Bands {
-                    eigenvalues: solution.eigenvalues,
-                    residuals,
-                    eigenvectors: vectors,
-                    rows: op.local_rows().to_vec(),
-                },
-                BandStats {
-                    iterations: call,
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-    Err(ScfError::Numerical(format!(
-        "unconverged band residual after 64 calls: max {:e} Ha, requested {tolerance:e} Ha",
-        residuals.iter().copied().fold(0., f64::max)
-    )))
 }
 
 fn solve_dense_hubbard<K: Collective>(

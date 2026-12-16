@@ -1,7 +1,7 @@
 {
   "id": "dft-dftu2",
   "category": "dft",
-  "label": "DFT+U derivatives under development, starting with guarded pure-PW forces",
+  "label": "DFT+U forces and frozen-Miller stress merged for serial fixed-occupation NC pure PW; broader qualification in progress",
   "status": "active",
-  "evidence": "https://github.com/chaeeundad/baandi/pull/208"
+  "evidence": "https://github.com/chaeeundad/baandi/pull/261"
 }

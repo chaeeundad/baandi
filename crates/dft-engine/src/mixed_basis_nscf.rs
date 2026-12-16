@@ -783,6 +783,7 @@ fn nscf_bands_inner<K: Collective, S: BandStore<K>>(
             stats: channel_stats,
             bases: bases_aug,
             grid_dims: dims,
+            augmented: None,
         },
         min_overlap_eigenvalue,
         orthonormality_defect,

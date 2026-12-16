@@ -98,7 +98,10 @@ pub fn validate_hubbard_channel(
 }
 /// The radial function scaled to unit norm, with the same arithmetic as the
 /// R4A builder (one reciprocal square root, one product per sample).
-fn normalized_radial(pp: &Pseudopotential, channel: usize) -> Result<Vec<f64>, HubbardError> {
+pub(crate) fn normalized_radial(
+    pp: &Pseudopotential,
+    channel: usize,
+) -> Result<Vec<f64>, HubbardError> {
     let wfc = &pp
         .atomic_wavefunctions()
         .ok_or_else(|| invalid("missing PSWFC"))?[channel];

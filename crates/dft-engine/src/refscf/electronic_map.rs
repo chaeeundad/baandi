@@ -343,6 +343,58 @@ pub(super) fn occupied_threshold_count(
             .map_or(1, |i| i + 1),
     )
 }
+/// Leading band count eligible for the near-floor occupied equation-residual
+/// guard in `electronic_map`.
+///
+/// - Grand-canonical policies (`GrandCanonical`, `SpinGrandCanonical`) return `0`
+///   so variable-N / variable-band solvated SCF stays bit-identical to unguarded
+///   `main` (unqualified for the residual guard).
+/// - Canonical finite-temperature policies (`FermiDirac`, `FermiDiracCharged`,
+///   `SpinFermiDirac`) apply the perturbation-theory occupation cutoff
+///   `cut = sqrt(tau / max(5 tau, 5e-6))` (`1e-4` at the `5e-14 Ha` floor), where
+///   bands with `f / capacity <= cut` already contribute at most `sqrt(tau / gap)`
+///   to the density error even at the empty-band Ritz tolerance. Unlike
+///   `occupied_threshold_count`, returns `0` when `previous` is `None` (including
+///   the first step), non-finite, or when every band has `f / capacity <= cut`
+///   (such as an empty minority spin channel).
+/// - Fixed-spin (`FixedSpin`) guards strictly occupied bands `0..fixed_count(s)`
+///   and excludes the `+1` empty LUMO band included in `strict_bands`.
+pub(super) fn residual_guard_band_count(
+    policy: &Policy,
+    s: usize,
+    occupied: usize,
+    capacity: f64,
+    threshold_ha: f64,
+    previous: Option<&[f64]>,
+) -> usize {
+    if policy.is_grand_canonical() {
+        return 0;
+    }
+    if policy.finite().is_some() {
+        if !(threshold_ha.is_finite() && threshold_ha > 0.)
+            || !(capacity.is_finite() && capacity > 0.)
+        {
+            return 0;
+        }
+        let Some(f) = previous else {
+            return 0;
+        };
+        if f.iter().any(|v| !v.is_finite()) {
+            return 0;
+        }
+        let empty = (5.0 * threshold_ha).max(5e-6);
+        let cut = (threshold_ha / empty).sqrt();
+        if !cut.is_finite() {
+            return 0;
+        }
+        return f
+            .iter()
+            .rposition(|&v| v / capacity > cut)
+            .map_or(0, |i| i + 1)
+            .min(occupied);
+    }
+    policy.fixed_count(s).min(occupied)
+}
 pub(super) fn fd_width(bands: usize, basis: usize) -> usize {
     (bands + buffer_bands(bands)).min(basis).max(bands)
 }
@@ -802,22 +854,24 @@ pub(super) fn evaluate<K: Collective>(
                 // GF2 (`FD_EMPTY_THRESHOLD`): FD retained bands that were
                 // (nearly) empty in the previous map use the empty-band
                 // Ritz threshold; they stay required (`strict` below).
-                let occupied = match (policy.finite(), previous_occupations, first) {
-                    (Some(_), Some(previous), false) => previous
-                        .get(s)
-                        .and_then(|c| c.get(global_first + k))
-                        .and_then(|f| {
-                            occupied_threshold_count(
-                                empty_mode,
-                                &f[..f.len().min(bands)],
-                                capacity,
-                                ethr / 2.,
-                            )
-                        })
-                        .map_or(strict, |n| n.min(strict)),
+                let prev_occ = (!first)
+                    .then_some(previous_occupations)
+                    .flatten()
+                    .and_then(|previous| previous.get(s))
+                    .and_then(|c| c.get(global_first + k))
+                    .map(|f| &f[..f.len().min(bands)]);
+                let occupied = match (policy.finite(), prev_occ) {
+                    (Some(_), Some(f)) => {
+                        occupied_threshold_count(empty_mode, f, capacity, ethr / 2.)
+                            .map_or(strict, |n| n.min(strict))
+                    }
                     _ => strict,
                 };
                 let mut options = ref_davidson::Options::new(width, ethr / 2., occupied);
+                options.residual_guard_bands =
+                    residual_guard_band_count(policy, s, occupied, capacity, ethr / 2., prev_occ);
+                options.residual_guard_max_threshold_ha =
+                    ref_davidson::Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
                 options.first_step = first;
                 options.return_hx = true;
                 options.profile = diagnostics;
@@ -1833,5 +1887,110 @@ mod gf2_empty_threshold_tests {
         let _scope = off.enter();
         assert_eq!(fd_width(14, 1000), 14);
         assert_eq!(fd_width(131, 1000), 131);
+    }
+
+    #[test]
+    fn residual_guard_band_count_scopes_policies_and_excludes_fd_tails() {
+        use crate::model::SpinSector;
+        use dft_physics::occupations::Constraint;
+
+        let tau = 5e-14; // BAANDI SCF floor (1e-13 Ry); cut = sqrt(5e-14 / 5e-6) = 1e-4.
+        let sector = SpinSector {
+            n_up: 4,
+            n_down: 3,
+            axis_cartesian: [0.0, 0.0, 1.0],
+            initial_moment_seed: None,
+        };
+        let gc = Policy::GrandCanonical {
+            mu_ha: 0.0,
+            theta_ha: 0.025,
+            band_cap: 32,
+        };
+        let spin_gc = Policy::SpinGrandCanonical {
+            sector: sector.clone(),
+            mu_ha: 0.0,
+            theta_ha: 0.025,
+            band_cap: 32,
+        };
+        let fd = Policy::FermiDirac {
+            theta_ha: 0.005,
+            band_cap: 24,
+        };
+        let fd_charged = Policy::FermiDiracCharged {
+            target_electrons: 6.5,
+            theta_ha: 0.01,
+            band_cap: 24,
+        };
+        let spin_fd = Policy::SpinFermiDirac {
+            sector: sector.clone(),
+            theta_ha: 0.005,
+            constraint: Constraint::Total,
+            band_cap: 24,
+        };
+        let fixed_spin = Policy::FixedSpin(sector);
+        let polarized_empty_down = Policy::FixedSpin(SpinSector {
+            n_up: 1,
+            n_down: 0,
+            axis_cartesian: [0.0, 0.0, 1.0],
+            initial_moment_seed: None,
+        });
+
+        // Negative: grand-canonical policies are always disabled (0), even with occupied bands.
+        let full_occ = [2.0, 2.0, 2.0, 1.0, 1e-9];
+        assert_eq!(
+            residual_guard_band_count(&gc, 0, 5, 2.0, tau, Some(&full_occ)),
+            0
+        );
+        assert_eq!(
+            residual_guard_band_count(&spin_gc, 0, 5, 1.0, tau, Some(&[1.0, 1.0, 1e-9])),
+            0
+        );
+
+        // Negative: canonical FD without previous occupations (e.g., first step),
+        // non-finite values, or all occupations below cut (1e-4) returns 0.
+        assert_eq!(residual_guard_band_count(&fd, 0, 8, 2.0, tau, None), 0);
+        assert_eq!(
+            residual_guard_band_count(&fd, 0, 3, 2.0, tau, Some(&[2.0, f64::NAN, 0.0])),
+            0
+        );
+        assert_eq!(
+            residual_guard_band_count(&spin_fd, 1, 4, 1.0, tau, Some(&[0.0, 1e-12, 1e-30, 0.0])),
+            0
+        );
+
+        // Positive: FixedSpin guards strictly occupied bands only, excluding the +1 LUMO.
+        assert_eq!(
+            residual_guard_band_count(&fixed_spin, 0, 5, 1.0, tau, None),
+            4
+        );
+        assert_eq!(
+            residual_guard_band_count(&fixed_spin, 1, 4, 1.0, tau, None),
+            3
+        );
+        assert_eq!(
+            residual_guard_band_count(&polarized_empty_down, 1, 1, 1.0, tau, None),
+            0
+        );
+
+        // Positive: SpinFermiDirac Fe-like occupation profile (bands 0..19 occupied/Fermi,
+        // bands 19..24 empty tails 1e-10..1e-59) guards 19 bands and excludes all tails.
+        let mut fe_occ = vec![1.0; 16];
+        fe_occ.extend_from_slice(&[0.44, 0.44, 0.425, 9.4e-10, 1e-32, 1e-43, 1e-52, 5.8e-59]);
+        assert_eq!(
+            residual_guard_band_count(&spin_fd, 0, 24, 1.0, tau, Some(&fe_occ)),
+            19
+        );
+
+        // Boundary at f / capacity = cut = 1e-4 (tau = 5e-14 Ha, capacity = 2.0).
+        let boundary = [2.0, 2.0 * (1e-4 + 1e-6), 2.0 * (1e-4 - 1e-6), 2e-9];
+        assert_eq!(
+            residual_guard_band_count(&fd, 0, 4, 2.0, tau, Some(&boundary)),
+            2
+        );
+        // Clamp to `occupied` when caller narrows `occupied` below the weighted cut.
+        assert_eq!(
+            residual_guard_band_count(&fd_charged, 0, 1, 2.0, tau, Some(&boundary)),
+            1
+        );
     }
 }

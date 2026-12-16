@@ -67,7 +67,7 @@ fn dual_grid_fails_closed_where_unsupported() {
     // checked at preflight (`nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rejected`).
     for (extra, needle) in [
         ("[symmetry]\nmode = \"auto\"\n", "symmetry.mode"),
-        ("[dos]\n", "dos"),
+        ("[rpa]\n", "rpa"),
     ] {
         let text = format!("{}\n{extra}", with_basis("ecutrho_ry = 240.0"));
         let message = match Config::parse(&text) {
@@ -317,9 +317,14 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     let d = dir("scope");
     std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
     for (extra, needle) in [
-        ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
+        // Spec section 11: symmetry is released for unpolarized fixed
+        // occupations on a single grid; Fermi-Dirac stays rejected by name.
+        (
+            "[symmetry]\nmode='auto'\n[occupations]\nmode='fermi_dirac'\nsmearing_ha=0.01\n",
+            "symmetry.mode",
+        ),
         // USPP-S4a/S4b: forces and stress are available.
-        ("[dos]\n", "dos"),
+        ("[rpa]\n", "rpa"),
     ] {
         // Single grid (ecutrho absent): the USPP scope check itself answers
         // (with a dual grid the S2a dual-grid checks answer first).
@@ -689,4 +694,68 @@ fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rej
         "{all}"
     );
     std::fs::remove_dir_all(d_st).unwrap();
+}
+
+/// Spec `docs/roadmap/uspp-paw-symmetry-spec.md` section 11: with an
+/// ultrasoft or PAW species, `symmetry.mode = "auto"` is accepted for an
+/// unpolarized fixed-occupation single-grid input and rejected by name for
+/// collinear spin, Fermi-Dirac occupations, a dual density grid, relaxation
+/// and the Pulay cutoff scan (`Config::validate_uspp_scope`, the check every
+/// command runs after reading an augmented file).
+#[test]
+fn augmented_symmetry_scope_is_named() {
+    let auto = "[symmetry]\nmode = \"auto\"\n";
+    let base = EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", "kgrid = [2, 2, 2]\n");
+    let parse = |extra: &str, basis: &str| {
+        let text = format!(
+            "{}\n{extra}",
+            base.replace("ecutwfc_ry = 30.0", &format!("ecutwfc_ry = 30.0\n{basis}"))
+        );
+        Config::parse_unvalidated(&text).unwrap_or_else(|e| panic!("{extra}: {e}"))
+    };
+    // In scope: accepted (single grid, unpolarized, fixed occupations), also
+    // with forces and stress, and with an explicit 4x density cutoff.
+    for (extra, basis) in [
+        (auto.to_string(), ""),
+        (
+            format!("{auto}[output]\nforces = true\nstress = true\n"),
+            "",
+        ),
+        (auto.to_string(), "ecutrho_ry = 120.0"),
+        (format!("{auto}[spin]\nmode = \"unpolarized\"\n"), ""),
+    ] {
+        parse(&extra, basis)
+            .validate_uspp_scope()
+            .unwrap_or_else(|e| panic!("{extra} {basis}: {e}"));
+    }
+    // Symmetry off: none of the combinations below is refused for symmetry.
+    for (extra, basis, needle) in [
+        ("[spin]\nmode = \"collinear\"\n", "", "collinear spin"),
+        (
+            "[occupations]\nmode = \"fermi_dirac\"\nsmearing_ha = 0.01\n",
+            "",
+            "Fermi-Dirac occupations",
+        ),
+        ("", "ecutrho_ry = 240.0", "a dual density grid"),
+        ("", "smooth_fft_grid = [20, 20, 20]", "a dual density grid"),
+        ("[relax]\nmax_steps = 2\n", "", "relaxation"),
+        (
+            "[output]\nstress = true\nstress_pulay_assessment = true\n",
+            "",
+            "Pulay cutoff scan",
+        ),
+    ] {
+        let message = parse(&format!("{auto}{extra}"), basis)
+            .validate_uspp_scope()
+            .expect_err(needle)
+            .to_string();
+        println!("augmented symmetry scope [{needle}]: {message}");
+        assert!(
+            message.contains("symmetry.mode") && message.contains(needle),
+            "{needle}: {message}"
+        );
+        if let Err(e) = parse(extra, basis).validate_uspp_scope() {
+            assert!(!e.to_string().contains("symmetry.mode"), "{needle}: {e}");
+        }
+    }
 }

@@ -1193,6 +1193,7 @@ fn load_verified_scf_cache_for_producer(
             iterations: meta.iterations,
             path: meta.scf_path,
             hubbard: None,
+            augmented: None,
         },
         cache_path: Some(entry_dir),
     }))
@@ -2719,6 +2720,7 @@ mod tests {
                 iterations: 5,
                 path: json!({"verified": true, "mode": "fixed_point"}),
                 hubbard: None,
+                augmented: None,
             },
             cache_path: None,
         }

@@ -65,8 +65,78 @@ pub struct NscfResult {
     /// R2: the plane-wave basis of every k (global row order of
     /// `Bands::rows`; Bloch vector wrapped to [-1/2, 1/2) as in the solve).
     pub bases: Vec<dft_basis::PlaneWaveBasis>,
-    /// R2: FFT grid of the operators (the supplied density grid).
+    /// R2: FFT grid of the operators (the supplied density grid; the smooth
+    /// grid of a USPP/PAW dual-grid run).
     pub grid_dims: [usize; 3],
+    /// USPP/PAW fixed-density record (`None` for every norm-conserving run).
+    pub augmented: Option<AugmentedNscfReport>,
+}
+
+/// The frozen augmented state of a converged USPP/PAW SCF that a
+/// fixed-density solve rebuilds (ticket USPP-PAW-NSCF-BANDS). The density
+/// passed with it is the SCF's delivered TOTAL density `~n + n_aug`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AugmentedScfState {
+    /// Dense (field) grid of the SCF; must equal the supplied density grid.
+    pub dense_grid: [usize; 3],
+    /// Smooth (operator) grid of the SCF (pinned when a dual grid is active).
+    pub smooth_grid: [usize; 3],
+    /// `sum rho_ij q_ij` of the SCF's delivered map (electrons).
+    pub augmentation_charge: f64,
+    /// PAW: the delivered map's one-centre occupancies `rho_ij[s][atom]`
+    /// (row-major blocks, projector-table atom order); `D^PAW` is frozen at
+    /// them. `None` on ultrasoft-only runs.
+    pub paw_rho: Option<Vec<Vec<Vec<f64>>>>,
+    /// Optional in-run reproduction check: the SCF k points and their
+    /// eigenvalues (Ha). When the NSCF points equal these bit for bit, the
+    /// report carries the largest occupied-band deviation.
+    pub scf_points: Vec<KPoint>,
+    pub scf_eigenvalues: Vec<Vec<f64>>,
+}
+impl AugmentedScfState {
+    /// The state of a delivered USPP/PAW run record (no reproduction data).
+    pub fn from_report(report: &super::uspp::UsppReport) -> Self {
+        Self {
+            dense_grid: report.dense_grid,
+            smooth_grid: report.smooth_grid,
+            augmentation_charge: report.augmentation_charge,
+            paw_rho: report.paw.as_ref().map(|p| p.rho_out.clone()),
+            scf_points: Vec::new(),
+            scf_eigenvalues: Vec::new(),
+        }
+    }
+}
+
+/// Run record of a USPP/PAW fixed-density solve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AugmentedNscfReport {
+    /// `"ultrasoft"` or `"paw"` (a run with any PAW species is `"paw"`).
+    pub class: &'static str,
+    pub ecutrho_ha: f64,
+    pub dense_grid: [usize; 3],
+    /// Operator grid (equals `dense_grid` without a dual grid).
+    pub smooth_grid: [usize; 3],
+    /// Smallest certified `lambda_min(S(k))` over the NSCF k points.
+    pub min_overlap_eigenvalue: f64,
+    /// Fresh `max |X^H S X - I|` of the returned bands over every k.
+    pub max_s_orthonormality_defect: f64,
+    /// PAW: `D^PAW` evaluated at the SCF's delivered `rho_ij` and frozen.
+    pub paw_rho_frozen: bool,
+    /// Channel, k, band: `x^H x` (soft norm) and the band's augmentation
+    /// charge `sum_I sum_ab Re(conj(<b_a|x>) <b_b|x>) q_ab`; their sum is the
+    /// band's S-norm (one electron per spin state).
+    pub band_soft_norm: Vec<Vec<Vec<f64>>>,
+    pub band_augmentation: Vec<Vec<Vec<f64>>>,
+    /// Even electron count: `rho_ij` of the lowest N/2 bands with weight
+    /// `2 w_k` (full blocks per atom); with the SCF k points and weights it
+    /// equals the SCF's delivered `becsum`.
+    pub insulator_becsum: Option<Vec<Vec<f64>>>,
+    pub insulator_augmentation_charge: Option<f64>,
+    /// The SCF's delivered augmentation charge (when the state was given).
+    pub scf_augmentation_charge: Option<f64>,
+    /// Largest occupied-band `|eps_NSCF - eps_SCF|` (Ha) when the NSCF points
+    /// are the SCF points of the given state.
+    pub scf_eigenvalue_max_deviation_ha: Option<f64>,
 }
 
 /// Eigensolver of the fixed-density band problem.
@@ -273,6 +343,11 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: invalid bands/tolerance",
         ));
     }
+    // USPP/PAW (ticket USPP-PAW-NSCF-BANDS): the generalized fixed-density
+    // path; it does not persist bands (`store` is not used).
+    if super::uspp::active(input.potentials)? {
+        return super::nscf_uspp::solve_bands(input, density, None, points, band_options, comm);
+    }
     if input.options.mixed_basis.is_some() {
         return crate::mixed_basis_nscf::nscf_bands_with(
             input,
@@ -329,6 +404,29 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         return Err(ScfError::InvalidInput(
             "reference NSCF: too many bands for a k basis",
         ));
+    }
+    // Protect the top requested band from cut-multiplet stagnation by adding
+    // buffer columns (`4.max(ceil(bands / 10))`, clamped to the smallest k
+    // basis), matching `electronic_map::buffer_bands`. Buffer bands are
+    // retained across Davidson contractions and stripped before returning.
+    if solver == BandSolver::Davidson {
+        let min_basis = state
+            .blocks
+            .iter()
+            .map(|b| b.operator.global_len())
+            .min()
+            .unwrap_or(bands);
+        let solve_bands = bands
+            .saturating_add(4.max(bands.div_ceil(10)))
+            .min(min_basis);
+        if state
+            .orbitals
+            .0
+            .first()
+            .is_some_and(|x| solve_bands > x.cols())
+        {
+            refstart::extend_k_orbitals(&mut state, solve_bands, comm)?;
+        }
     }
     let dims = state.grid.dims();
     let mut channels = Vec::with_capacity(potentials.len());
@@ -456,7 +554,53 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         stats,
         bases: state.blocks.iter().map(|b| b.basis.clone()).collect(),
         grid_dims: dims,
+        augmented: None,
     })
+}
+
+/// USPP/PAW fixed-density bands with the frozen SCF state (PAW requires it)
+/// on the registered communicator (or serially). Davidson only; unpolarized.
+pub fn nscf_bands_augmented(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    augmented: &AugmentedScfState,
+    points: &[KPoint],
+    options: BandOptions,
+) -> Result<NscfResult, ScfError> {
+    if let Some(comm) = crate::parallel::SharedComm::active() {
+        nscf_bands_augmented_with(input, density, augmented, points, options, &comm)
+    } else {
+        nscf_bands_augmented_with(
+            input,
+            density,
+            augmented,
+            points,
+            options,
+            &super::metric::Serial,
+        )
+    }
+}
+
+/// Explicit communicator variant of [`nscf_bands_augmented`].
+pub fn nscf_bands_augmented_with<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    augmented: &AugmentedScfState,
+    points: &[KPoint],
+    options: BandOptions,
+    comm: &K,
+) -> Result<NscfResult, ScfError> {
+    if !super::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: an augmented SCF state was given for a norm-conserving run",
+        ));
+    }
+    if !options.tolerance.is_finite() || options.tolerance <= 0. || options.bands == 0 {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: invalid bands/tolerance",
+        ));
+    }
+    super::nscf_uspp::solve_bands(input, density, Some(augmented), points, options, comm)
 }
 
 /// Operator columns per application in the many-band paths.
@@ -647,29 +791,40 @@ fn solve<K: Collective>(
     bands: usize,
     tolerance: f64,
 ) -> Result<(Bands, BandStats), ScfError> {
-    // Ritz changes are only an inner stopping rule. All bands are marked
-    // occupied to disable the SCF empty-band relaxation. Restarting the solve
-    // reactivates all bands even when a previous Ritz-change test passed.
-    // A minimum positive normal threshold makes Ritz stagnation (zero change),
-    // rather than an SCF energy tolerance, the inner stopping condition. Only
-    // the fresh residual below controls NSCF acceptance.
-    let mut options = ref_davidson::Options::new(bands, f64::MIN_POSITIVE, bands);
+    // Stop inner Davidson directly on the requested equation residual norm for
+    // the leading `bands` columns (`occupied = bands`), keeping any extra
+    // buffer columns (`solve_bands - bands`) in the Ritz basis so cut
+    // near-degenerate multiplets are not discarded across contractions. The
+    // fresh `apply_block` check below independently certifies the `bands`
+    // returned columns.
+    let solve_bands = start.cols();
+    if solve_bands < bands {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: start block narrower than requested bands",
+        ));
+    }
+    let mut options = ref_davidson::Options::new(solve_bands, f64::MIN_POSITIVE, bands);
+    options.residual_tolerance = Some(tolerance);
     options.return_hx = false;
+    let rows = start.rows();
     let mut vectors = start.clone();
-    let mut hx = ComplexMatrix::zeros(start.rows(), bands).map_err(super::numerical)?;
+    let mut lead = ComplexMatrix::zeros(rows, bands).map_err(super::numerical)?;
+    let mut hx = ComplexMatrix::zeros(rows, bands).map_err(super::numerical)?;
     let mut local = vec![0.; bands];
     let mut residuals = vec![0.; bands];
     for call in 1..=64 {
         let solution = ref_davidson_complex::solve(comm, op, &vectors, diagonal, options)
             .map_err(super::numerical)?;
         vectors = solution.eigenvectors;
+        lead.as_mut_slice()
+            .copy_from_slice(&vectors.as_slice()[..rows * bands]);
         // A fresh application certifies the returned vectors, independent of
         // cached/rotated HX and the solver's Ritz-change convergence flags.
-        op.apply_block(comm, &vectors, &mut hx)
+        op.apply_block(comm, &lead, &mut hx)
             .map_err(super::numerical)?;
         for (j, value) in local.iter_mut().enumerate() {
-            *value = (0..vectors.rows())
-                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * vectors[(i, j)]).norm_sqr())
+            *value = (0..rows)
+                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * lead[(i, j)]).norm_sqr())
                 .sum();
         }
         comm.tree_sum_f64(&local, &mut residuals)
@@ -677,14 +832,14 @@ fn solve<K: Collective>(
         for r in &mut residuals {
             *r = r.sqrt();
         }
-        if solution.eigenvalues.iter().all(|e| e.is_finite())
+        if solution.eigenvalues[..bands].iter().all(|e| e.is_finite())
             && residuals.iter().all(|r| r.is_finite() && *r <= tolerance)
         {
             return Ok((
                 Bands {
-                    eigenvalues: solution.eigenvalues,
+                    eigenvalues: solution.eigenvalues[..bands].to_vec(),
                     residuals,
-                    eigenvectors: vectors,
+                    eigenvectors: lead,
                     rows: op.local_rows().to_vec(),
                 },
                 BandStats {
@@ -1121,6 +1276,7 @@ fn nscf_bands_frozen_hubbard_pw_core<K: Collective, S: BandStore<K>>(
         solver,
         stats,
         bases: state.blocks.iter().map(|b| b.basis.clone()).collect(),
+        augmented: None,
         grid_dims: dims,
     };
     Ok((

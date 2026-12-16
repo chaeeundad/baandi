@@ -42,6 +42,30 @@ pub struct Options {
     pub threshold: f64,
     /// Leading occupied bands; all bands use `threshold` if `first_step`.
     pub occupied: usize,
+    /// Leading bands (`< residual_guard_bands.min(occupied)`) protected by the
+    /// near-floor equation-residual guard. Defaults to `occupied` in
+    /// `Options::new` for fixed-occupation drivers; callers with fractional or
+    /// grand-canonical occupations set it explicitly (including `0` to disable
+    /// the guard on unqualified variable-band paths).
+    pub residual_guard_bands: usize,
+    /// Upper `ethr` threshold (Ha) below which the occupied equation-residual
+    /// guard activates. Defaults to `OCCUPIED_RESIDUAL_GUARD_MAX_THRESHOLD_HA`
+    /// (`6.0e-14 Ha`, near-floor regime); complex k-point drivers raise this to
+    /// `OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA` (`1.0e-12 Ha`) so
+    /// low-`nelec` tight-SCF cells reaching `O(1e-13 Ha)` before the floor
+    /// stay invariant across MPI k-pool layouts.
+    pub residual_guard_max_threshold_ha: f64,
+    /// Optional explicit equation-residual norm stopping tolerance (Ha)
+    /// (`||H x_i - eps_i (S) x_i||_2 <= tol`), used by fixed-density NSCF
+    /// where Ritz-value changes underflow FP64 ULP well above `tol`.
+    /// When `0 < occupied <= bands`, solving stops as soon as the leading
+    /// `0..occupied` requested bands satisfy `<= tol` (leaving buffer bands
+    /// `occupied..bands` to protect cut multiplets without forcing extra
+    /// iterations; `Solution::converged[occupied..bands]` may remain `false`).
+    /// When `occupied == 0`, all `bands` must satisfy `<= tol`.
+    /// `None` (default) keeps the existing SCF Ritz-change (+ near-floor guard)
+    /// stopping rules bit-for-bit unchanged.
+    pub residual_tolerance: Option<f64>,
     pub first_step: bool,
     /// Zero selects min(global dimension, 2 * bands).
     pub capacity: usize,
@@ -59,6 +83,9 @@ impl Options {
             bands,
             threshold,
             occupied,
+            residual_guard_bands: occupied,
+            residual_guard_max_threshold_ha: Self::OCCUPIED_RESIDUAL_GUARD_MAX_THRESHOLD_HA,
+            residual_tolerance: None,
             first_step: false,
             capacity: 0,
             max_iterations: 20,
@@ -67,12 +94,69 @@ impl Options {
             profile: false,
         }
     }
+    /// Reference spectral gap scale (Ha) converting the occupied Ritz-value
+    /// change tolerance `tau_i` into a conservative equation-residual norm
+    /// guard `||H x_i - eps_i (S) x_i||_2 < sqrt(G_REF * tau_i)`.
+    ///
+    /// Because Ritz-value change is quadratic in residual (`|dE_i| ~ ||r_i||^2 / gap`),
+    /// stopping on `|dE_i| < tau_i` alone near the SCF floor (`5e-14 Ha`) can retire
+    /// an occupied band under `O(1e-15 Ha)` eigenvalue-difference roundoff while
+    /// `||r_i||_2` is still `O(1e-7 Ha)`, injecting `O(1e-9 e/Bohr^3)` linear density
+    /// jumps across MPI rank/pool layouts. `G_REF = 1e-2 Ha` (matching BAANDI's
+    /// `0.01 Ha` reference spectral gap scale in `model/verify.rs`) yields
+    /// `r_tol = 2.236e-8 Ha` at the `5e-14 Ha` floor (`~10^6x` lower cross-topology
+    /// decision noise, safely above preconditioned `DEPENDENCE_TOLERANCE = 1e-12`,
+    /// avoiding over-solving cut clusters, and keeping empty/buffer bands on their
+    /// existing relaxed Ritz-change rule).
+    pub const OCCUPIED_RESIDUAL_GAP_SCALE_HA: f64 = 1.0e-2;
+    /// Lower threshold bound (Ha) for the occupied equation-residual guard.
+    /// Explicitly excludes fixed-density NSCF / sentinel `f64::MIN_POSITIVE`
+    /// (`refscf/nscf.rs`), where zero Ritz change is only an inner stop and
+    /// `sqrt(G_REF * f64::MIN_POSITIVE) ~ 1.49e-155 Ha` lies below FP64/dependence
+    /// precision and would otherwise demote converged bands every iteration.
+    pub const OCCUPIED_RESIDUAL_GUARD_MIN_THRESHOLD_HA: f64 = 1.0e-15;
+    /// Upper threshold bound (Ha) for the occupied equation-residual guard
+    /// (`1e-12 Ha`), covering tight-SCF convergence (`standard_threshold_ha <= 1e-12`)
+    /// where `next_ethr_ry = 0.1 * dr2_ry / nelec` reaches `O(5e-14..1e-12 Ha)`
+    /// before hitting the `5e-14 Ha` (`1e-13 Ry`) floor (e.g., low-`nelec` cells
+    /// such as `C-Diamond` at `1.001e-13 Ha`). Prevents premature occupied-band
+    /// retirement under quadratic Ritz-change noise while leaving standard-profile
+    /// (`5e-9 Ha`) and early/mid-SCF trajectories bit-identical.
+    pub const OCCUPIED_RESIDUAL_GUARD_MAX_THRESHOLD_HA: f64 = 6.0e-14;
+    /// Upper threshold bound (Ha) for complex k-point tight-SCF convergence
+    /// (`standard_threshold_ha <= 1e-12 Ha`), where `next_ethr_ry = 0.1 * dr2_ry / nelec`
+    /// reaches `O(5e-14..1e-12 Ha)` on low-`nelec` cells before clamping to `5e-14 Ha`.
+    pub const OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA: f64 = 1.0e-12;
+
     pub fn band_threshold(&self, band: usize) -> f64 {
         if self.first_step || band < self.occupied {
             self.threshold
         } else {
             (5.0 * self.threshold).max(5e-6)
         }
+    }
+
+    /// Leading band count eligible for the near-floor equation-residual guard,
+    /// clamped to `self.occupied` so empty/buffer bands are never guarded.
+    pub fn residual_guard_count(&self) -> usize {
+        self.residual_guard_bands.min(self.occupied)
+    }
+
+    /// Equation-residual norm guard (Ha) for leading guarded bands
+    /// (`band < residual_guard_count()`) strictly inside the near-floor SCF
+    /// regime `[1e-15, 1e-12] Ha`, or `None` for empty/buffer bands, explicitly
+    /// unguarded bands (`band >= residual_guard_bands`), non-floor SCF
+    /// thresholds, and NSCF sentinels (`f64::MIN_POSITIVE`).
+    pub fn occupied_residual_threshold(&self, band: usize) -> Option<f64> {
+        if band < self.residual_guard_count() {
+            let tau = self.band_threshold(band);
+            let lo = Self::OCCUPIED_RESIDUAL_GUARD_MIN_THRESHOLD_HA;
+            let hi = self.residual_guard_max_threshold_ha;
+            if tau.is_finite() && hi.is_finite() && hi >= lo && (lo..=hi).contains(&tau) {
+                return Some(Self::OCCUPIED_RESIDUAL_GAP_SCALE_HA.sqrt() * tau.sqrt());
+            }
+        }
+        None
     }
 }
 
@@ -139,6 +223,9 @@ pub fn solve_with_initial_hx<C: Collective, O: DistributedRealOperator>(
         || !options.threshold.is_finite()
         || options.threshold <= 0.0
         || !options.band_threshold(n.saturating_sub(1)).is_finite()
+        || options
+            .residual_tolerance
+            .is_some_and(|t| !t.is_finite() || t <= 0.0)
         || start.rows() != operator.local_rows().len()
         || start.cols() != n
         || hamiltonian_diagonal.len() != start.rows();
@@ -232,6 +319,12 @@ pub fn solve_with_initial_hx<C: Collective, O: DistributedRealOperator>(
     let mut m = n;
     let mut active = Vec::with_capacity(n);
     active.extend(0..n);
+    let check_cap = if options.residual_tolerance.is_some() {
+        n
+    } else {
+        options.residual_guard_count()
+    };
+    let mut check_bands = Vec::with_capacity(check_cap);
     let mut converged = vec![false; n];
     let mut iterations = 0;
     let mut ritz_changes_ha = if options.profile {
@@ -306,15 +399,66 @@ pub fn solve_with_initial_hx<C: Collective, O: DistributedRealOperator>(
         }
         let decision_span = span(options.profile, Stage::Decisions);
         active.clear();
-        for (i, flag) in converged.iter_mut().enumerate() {
-            let change = (w.values[i] - w.old_values[i]).abs();
+        check_bands.clear();
+        if let Some(res_tol) = options.residual_tolerance {
             if options.profile {
-                ritz_changes_ha[step][i] = change;
-                ritz_values_ha[step][i] = [w.old_values[i], w.values[i]];
+                for i in 0..n {
+                    let change = (w.values[i] - w.old_values[i]).abs();
+                    ritz_changes_ha[step][i] = change;
+                    ritz_values_ha[step][i] = [w.old_values[i], w.values[i]];
+                }
             }
-            *flag = change < options.band_threshold(i);
-            if !*flag {
-                active.push(i);
+            check_bands.extend(0..n);
+            let (_, sums) = &mut restart_scratch;
+            w.residual_norms_sq(&c, &check_bands, m, r, sums, options.profile)?;
+            for (i, flag) in converged.iter_mut().enumerate() {
+                let res2 = sums[i];
+                *flag = res2.is_finite() && res2 >= 0.0 && res2.sqrt() <= res_tol;
+                if !*flag {
+                    active.push(i);
+                }
+            }
+            let req = options.occupied;
+            if req > 0 && converged[..req].iter().all(|&v| v) {
+                active.clear();
+            }
+        } else {
+            for (i, flag) in converged.iter_mut().enumerate() {
+                let change = (w.values[i] - w.old_values[i]).abs();
+                if options.profile {
+                    ritz_changes_ha[step][i] = change;
+                    ritz_values_ha[step][i] = [w.old_values[i], w.values[i]];
+                }
+                *flag = change < options.band_threshold(i);
+                if *flag && options.occupied_residual_threshold(i).is_some() {
+                    check_bands.push(i);
+                }
+                if !*flag {
+                    active.push(i);
+                }
+            }
+            if !check_bands.is_empty() {
+                let (_, sums) = &mut restart_scratch;
+                w.residual_norms_sq(&c, &check_bands, m, r, sums, options.profile)?;
+                let mut demoted = false;
+                for (j, &band) in check_bands.iter().enumerate() {
+                    let r_tol = options
+                        .occupied_residual_threshold(band)
+                        .expect("checked band is occupied");
+                    let res2 = sums[j];
+                    if !res2.is_finite() || res2.sqrt() >= r_tol {
+                        converged[band] = false;
+                        demoted = true;
+                    }
+                }
+                if demoted {
+                    active.clear();
+                    for (i, &flag) in converged.iter().enumerate() {
+                        if !flag {
+                            active.push(i);
+                        }
+                    }
+                }
             }
         }
         r.unconverged = active.len();
@@ -322,7 +466,7 @@ pub fn solve_with_initial_hx<C: Collective, O: DistributedRealOperator>(
         drop(decision_span);
         r.communication = c.snapshot().difference(before);
         iterations = step + 1;
-        if active.is_empty() || iterations == options.max_iterations {
+        if active.is_empty() || k == 0 || iterations == options.max_iterations {
             break;
         }
         if m + active.len() > cap {

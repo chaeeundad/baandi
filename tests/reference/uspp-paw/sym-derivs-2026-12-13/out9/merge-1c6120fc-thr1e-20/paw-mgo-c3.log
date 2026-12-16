@@ -1,0 +1,16 @@
+== 2026-12-14T05:53:46Z core 10: BAANDI_SYM_DERIV_CASES=paw-mgo-c3 BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/real2/paw-mgo-c3.jsonl /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... [       0.0 s] paw-mgo-c3: probe (|G| 3, k 4/8)
+[     654.0 s] paw-mgo-c3: grid [36, 36, 36]
+[     654.0 s] symmetry SCF (On)
+[    1322.2 s] symmetry SCF done; derivatives
+[    1331.2 s] full-mesh SCF
+[    2083.0 s] full-mesh SCF done; derivatives
+{"case":"paw-mgo-c3","kind":"paw","ecutrho_ry":200,"threshold_ry":1e-20,"grid":[36,36,36],"bands":36,"atoms":8,"mesh_group_order":3,"crystal_group_order":3,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-366.6091020981754,"e_full_ha":-366.6091020981763,"abs_de_ha":9.095e-13,"max_dbecsum":5.400e-11,"becsum_max_entry":3.435198e0,"rel_dbecsum":1.572e-11,"full_becsum_self_asymmetry":1.406e-11,"sym_vs_avg_full_becsum":4.894e-11,"max_df_ha_bohr":8.794e-12,"max_dsigma_ha_bohr3":4.369e-14,"antisym_norm":[1.200e-17,8.880e-18],"stress_error":[null,null],"max_abs_force_full":1.499154e-2,"max_abs_stress_full":1.135836e-4,"max_abs_offdiag_stress_full":1.781847e-6,"forces_full":[[1.288115680107e-2,-1.499153688108e-2,-2.075725758100e-3],[-2.075725758148e-3,1.288115680117e-2,-1.499153688096e-2],[-1.499153688084e-2,-2.075725757850e-3,1.288115680108e-2],[1.341019251768e-2,1.341019251763e-2,1.341019251777e-2],[-7.923143382740e-3,9.453432120131e-3,-3.020002007199e-3],[-3.020002007016e-3,-7.923143382466e-3,9.453432120268e-3],[9.453432120441e-3,-3.020002007161e-3,-7.923143382686e-3],[-7.499013005088e-3,-7.499013005048e-3,-7.499013005233e-3]],"forces_sym":[[1.288115680053e-2,-1.499153688032e-2,-2.075725757703e-3],[-2.075725757703e-3,1.288115680053e-2,-1.499153688032e-2],[-1.499153688032e-2,-2.075725757703e-3,1.288115680053e-2],[1.341019251686e-2,1.341019251686e-2,1.341019251686e-2],[-7.923143384442e-3,9.453432128925e-3,-3.020002000528e-3],[-3.020002000528e-3,-7.923143384442e-3,9.453432128925e-3],[9.453432128925e-3,-3.020002000528e-3,-7.923143384442e-3],[-7.499013004486e-3,-7.499013004486e-3,-7.499013004486e-3]],"stress_full":[[-1.135836490514e-4,-1.781847069498e-6,-1.781847069362e-6],[-1.781847069498e-6,-1.135836490480e-4,-1.781847070315e-6],[-1.781847069362e-6,-1.781847070315e-6,-1.135836490473e-4]],"stress_sym":[[-1.135836490077e-4,-1.781847068633e-6,-1.781847068633e-6],[-1.781847068633e-6,-1.135836490077e-4,-1.781847068633e-6],[-1.781847068633e-6,-1.781847068633e-6,-1.135836490077e-4]],"wall_sym_s":677.2,"wall_full_s":761.0,"pass":true}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 2092.25s
+
+rc=0
+== 2026-12-14T06:28:38Z end

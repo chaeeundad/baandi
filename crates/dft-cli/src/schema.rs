@@ -567,6 +567,11 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     ("crpa", "docs/decisions/0063-crpa-conventions.md", None),
+    (
+        "transport",
+        "docs/decisions/0073-transport-crta-t1.md",
+        None,
+    ),
     ("relax", "docs/user/relaxation.md", None),
     ("phonon", "docs/roadmap/md-phonons-plan.md", None),
     (
@@ -787,10 +792,10 @@ pub fn annotations() -> Vec<Key> {
             .allowed(&["none", "reference"]).d("none"),
         k("pseudo", "-", "Research options of the pseudopotential integration conventions (ADR 0037)."),
         k("pseudo.local_mesh", "-", "Radial mesh treatment of the local potential.").allowed(&["baandi", "qe_like", "qe_like_g0"]).d("baandi")
-            .note("compat.mode = \"reference\" sets qe_like"),
+            .note("compat.mode = \"reference\" sets qe_like; transport T1 requires baandi"),
         k("pseudo.radial_even_rule", "-", "Radial quadrature rule for an even number of mesh points.")
             .allowed(&["simpson_3_8", "simpson_quadratic_end"]).d("simpson_3_8")
-            .note("compat.mode = \"reference\" sets simpson_quadratic_end"),
+            .note("compat.mode = \"reference\" sets simpson_quadratic_end; transport T1 requires simpson_3_8"),
         // [symmetry]
         k("symmetry", "-", "Crystal symmetry: k-point reduction and symmetrization (opt-in)."),
         k("symmetry.mode", "-", "off: no symmetry; auto: detect the group, project the input onto it and reduce the k mesh.").d("off"),
@@ -987,6 +992,21 @@ pub fn annotations() -> Vec<Key> {
         k("crpa.band_block", "count", "Right bands per transition unit.").d(32),
         k("crpa.occupation_floor", "dimensionless", "Occupation floor of the left band list, as a fraction of the channel maximum (0 = every f > 0).")
             .d(1e-12),
+        // [transport]
+        k("transport", "-", "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed)."),
+        k("transport.temperatures_k", "K", "Evaluation temperatures (positive finite values).").d(json!([300.0])),
+        k("transport.mu_ev", "eV", "Chemical potentials relative to mu_reference.").d(json!([0.0])),
+        k("transport.mu_reference", "-", "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
+        k("transport.k_mesh", "count", "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).").rule("[nscf].k_mesh or [basis].kgrid when absent"),
+        k("transport.k_shift", "dimensionless", "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).").d(json!([0.0, 0.0, 0.0])),
+        k("transport.bands", "count", "NSCF bands per k point.").rule("ceil(electrons / 2) + 8, clamped to smallest k basis"),
+        k("transport.band_solver", "-", "NSCF eigensolver.").allowed(&["dense", "davidson", "chebyshev"]).d("dense"),
+        k("transport.eigen_tolerance_ha", "Ha", "Fresh NSCF residual certificate per band.").d(1e-10),
+        k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).").d(1e-5),
+        k("transport.thermal_window_kt", "dimensionless", "Required headroom (e_top - mu) / (k_B T) above mu.").d(20.0),
+        k("transport.singular_rcond", "dimensionless", "Minimum reciprocal condition number lambda_min / lambda_max of L_0.").d(1e-12),
+        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).").allowed(&["tricubic_hermite", "direct"]).d("tricubic_hermite"),
+        k("transport.subgrid", "count", "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.").rule("default 12 for tricubic_hermite; disallowed with direct"),
         // [relax]
         k("relax", "-", "Ionic and variable-cell relaxation (tasks relax, cell-relax)."),
         k("relax.method", "-", "Optimizer (precon_lbfgs: ions mode only).").d(r("method")),
@@ -1005,6 +1025,9 @@ pub fn annotations() -> Vec<Key> {
         k("relax.max_displacement_bohr", "Bohr", "Largest atomic displacement per step.").d(r("max_displacement_bohr")),
         k("relax.trust_radius_bohr", "Bohr", "Trust radius of the quasi-Newton step.").d(r("trust_radius_bohr")),
         k("relax.warm_start", "-", "Start each SCF from the previous step's state.").d(r("warm_start")),
+        k("relax.augmented_warm_start", "-", "USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold.")
+            .d(json!(false))
+            .note("requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation)"),
         k("relax.fire_dt", "Angstrom/sqrt(eV)", "FIRE initial time step (ASE FIRE units).").d(r("fire_dt")),
         k("relax.fire_dt_max", "Angstrom/sqrt(eV)", "FIRE maximum time step (ASE FIRE units).").d(r("fire_dt_max")),
         k("relax.start_extrapolation", "-", "Start-density predictor between ionic steps (ions mode, with warm_start).").d(r("start_extrapolation")),
@@ -1029,8 +1052,8 @@ pub fn annotations() -> Vec<Key> {
             .excl(&["mixed_basis"]),
         k("hubbard.form", "-", "DFT+U functional.").allowed(&["dudarev"]).d("dudarev"),
         k("hubbard.projector", "-", "Projector representation.").allowed(&["ortho-atomic", "atomic"]).d("ortho-atomic"),
-        k("hubbard.mixing", "-", "Mix occupations jointly with density or use lagged mixing for A/B comparison.")
-            .allowed(&["joint", "lagged"]).d("joint"),
+        k("hubbard.mixing", "-", "Joint density and occupation mixing. Opt-in joint-delayed skips prior secants for iterations 1–3 with active U on collinear pure PW. Lagged is for A/B tests.")
+            .allowed(&["joint", "joint-delayed", "lagged"]).d("joint"),
         k("hubbard.site", "-", "One or more Hubbard shell declarations per input.")
             .rule("required with [hubbard]"),
         k("hubbard.site[].species", "-", "Pseudopotential species label of the correlated sites."),
@@ -1212,7 +1235,7 @@ pub fn annotations() -> Vec<Key> {
             .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         // [task]
         k("task", "-", "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type"),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type"),
         k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
             .d(false)
             .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),

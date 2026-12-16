@@ -1,0 +1,26 @@
+# USPP-RELAX-WARM CLI case uspp-si-ions-on (real dataset; UPF not committed)
+[system]
+name = "uspp-si-ions-on"
+lattice_unit = "bohr"
+lattice_vectors = [[0.0, 5.13060642835, 5.13060642835], [5.33, 0.05, 5.10], [5.10, 5.20, 0.08]]
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = "Si"
+fractional = [0.26, 0.245, 0.255]
+[pseudopotentials]
+Si = "<REAL_UPF_DIR>/si_pbe_v1.uspp.F.UPF"
+[basis]
+ecutwfc_ry = 25.0
+ecutrho_ry = 200.0
+kpoints = [[0.0, 0.0, 0.0, 0.25], [0.25, -0.125, 0.0, 0.75]]
+[xc]
+functional = "pbe"
+[scf]
+nbands = 8
+[relax]
+mode = "ions"
+max_steps = 3
+force_tol_ha_bohr = 1e-6
+augmented_warm_start = true

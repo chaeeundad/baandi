@@ -648,6 +648,16 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     embedding_check(config)?;
     mixed_basis_check(config)?;
     grand_canonical_check(config)?;
+    if config.hubbard.is_some()
+        && crate::driver_select::requested(config).driver
+            == crate::driver_select::Driver::StrictOracle
+    {
+        return Err(fail(
+            "hubbard",
+            "[hubbard] is only supported on the production reference SCF path and cannot run with the strict_oracle driver (ADR 0066)",
+            "unset BAANDI_REFERENCE_STRICT or remove [hubbard]",
+        ));
+    }
     config.validate()?;
     if config.system.atoms.is_empty() {
         return Err(fail(

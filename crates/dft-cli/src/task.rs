@@ -42,8 +42,14 @@ pub enum TaskType {
     WannierExport,
     /// SCF followed by the constrained RPA tensors (`baandi crpa`, R4B-CRPA).
     Crpa,
+    /// SCF followed by 3D bulk CRTA Boltzmann electronic transport (`baandi transport`, Transport T1).
+    Transport,
     /// Shared typed multi-stage TOML workflow (`baandi workflow`, `[workflow]`).
     Workflow,
+    /// Strictly model-only 3D self-consistent open-boundary Poisson-NEGF
+    /// (`baandi negf-poisson-3d-model`, `[negf_poisson_3d_model]`).
+    #[serde(rename = "negf-poisson-3d-model")]
+    NegfPoisson3dModel,
 }
 impl TaskType {
     pub fn name(self) -> &'static str {
@@ -61,7 +67,9 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Transport => "transport",
             Self::Workflow => "workflow",
+            Self::NegfPoisson3dModel => "negf-poisson-3d-model",
         }
     }
     /// The alias subcommand that runs this task.
@@ -79,7 +87,9 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Transport => "transport",
             Self::Workflow => "workflow",
+            Self::NegfPoisson3dModel => "negf-poisson-3d-model",
         }
     }
 }
@@ -136,6 +146,7 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
     let bomd = value.get("md").and_then(|m| m.get("bomd"));
     let phonon = value.get("phonon");
     let workflow = value.get("workflow");
+    let negf3d = value.get("negf_poisson_3d_model");
     let mode = relax
         .and_then(|r| r.get("mode"))
         .and_then(|m| m.as_str())
@@ -187,6 +198,12 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
         TaskType::Workflow if workflow.is_none() => {
             return Err("task.type = \"workflow\" requires a [workflow] table".into());
         }
+        TaskType::NegfPoisson3dModel if negf3d.is_none() => {
+            return Err(
+                "task.type = \"negf-poisson-3d-model\" requires a [negf_poisson_3d_model] table"
+                    .into(),
+            );
+        }
         TaskType::Scf if relax.is_some() => {
             return Err(if explicit {
                 "task.type = \"scf\" with a [relax] table: remove [relax] or set task.type = \"relax\" / \"cell-relax\"".into()
@@ -220,6 +237,20 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
         other if workflow.is_some() && other != TaskType::Workflow => {
             return Err(format!(
                 "task.type = \"{}\" with a [workflow] table: remove [workflow] or set task.type = \"workflow\"",
+                other.name()
+            ));
+        }
+        TaskType::Scf if negf3d.is_some() => {
+            return Err(if explicit {
+                "task.type = \"scf\" with a [negf_poisson_3d_model] table: remove [negf_poisson_3d_model] or set task.type = \"negf-poisson-3d-model\"".into()
+            } else {
+                "a [negf_poisson_3d_model] table does not select negf-poisson-3d-model by itself: set [task] type = \"negf-poisson-3d-model\""
+                    .into()
+            });
+        }
+        other if negf3d.is_some() && other != TaskType::NegfPoisson3dModel => {
+            return Err(format!(
+                "task.type = \"{}\" with a [negf_poisson_3d_model] table: remove [negf_poisson_3d_model] or set task.type = \"negf-poisson-3d-model\"",
                 other.name()
             ));
         }
@@ -314,9 +345,19 @@ mod tests {
                 "crpa",
             ),
             (
+                "[task]\ntype='transport'\n[transport]\n",
+                TaskType::Transport,
+                "transport",
+            ),
+            (
                 "[task]\ntype='workflow'\n[workflow]\nstages=[]\n",
                 TaskType::Workflow,
                 "workflow",
+            ),
+            (
+                "[task]\ntype='negf-poisson-3d-model'\n[negf_poisson_3d_model]\n",
+                TaskType::NegfPoisson3dModel,
+                "negf-poisson-3d-model",
             ),
         ];
         for (extra, task, alias) in cases {
@@ -369,6 +410,38 @@ mod tests {
                 "remove [workflow]",
             ),
             ("[task]\ntype='workflow'\n", "requires a [workflow] table"),
+            (
+                "[negf_poisson_3d_model]\n",
+                "does not select negf-poisson-3d-model",
+            ),
+            (
+                "[task]\ntype='scf'\n[negf_poisson_3d_model]\n",
+                "remove [negf_poisson_3d_model]",
+            ),
+            (
+                "[task]\ntype='bands'\n[bands]\n[negf_poisson_3d_model]\n",
+                "remove [negf_poisson_3d_model]",
+            ),
+            (
+                "[task]\ntype='workflow'\n[workflow]\nstages=[]\n[negf_poisson_3d_model]\n",
+                "remove [negf_poisson_3d_model]",
+            ),
+            (
+                "[task]\ntype='negf-poisson-3d-model'\n[negf_poisson_3d_model]\n[workflow]\nstages=[]\n",
+                "remove [workflow]",
+            ),
+            (
+                "[task]\ntype='negf-poisson-3d-model'\n",
+                "requires a [negf_poisson_3d_model] table",
+            ),
+            (
+                "[task]\ntype='negf-poisson-3d-model'\nresume=true\n[negf_poisson_3d_model]\n",
+                "relax, cell-relax and md only",
+            ),
+            (
+                "[task]\ntype='negf-poisson-3d-model'\ncheckpoint_dir='x'\n[negf_poisson_3d_model]\n",
+                "nscf and rpa only",
+            ),
             ("[task]\ntype='unknown-job'\n", "unknown variant"),
             (
                 "[task]\ntype='scf'\nresume=true\n",

@@ -328,6 +328,11 @@ fn validate_request_inner(
 
     if let Some(hub) = input.options.hubbard.as_deref() {
         hub.validate(input.potentials)?;
+        if hub.mixing == HubbardMixing::JointDelayed {
+            return Err(ScfError::InvalidInput(
+                "joint-delayed requires pure plane waves",
+            ));
+        }
         if request.policy.is_none() && !allow_staged_fixed_hubbard {
             return Err(ScfError::InvalidInput(
                 "hubbard: mixed_basis fixed-occupation unpolarized active-U SCF is staged only (use Fermi-Dirac or frozen_hubbard::solve_fixed_insulator_hubbard_staged)",
@@ -4947,6 +4952,17 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
 /// XC, NLCC core, Ewald) plus exact analytic mixed-basis Pulay stress
 /// (including exact Daleckii-Krein truncation correction when enabled).
 pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResult, ScfError> {
+    if state
+        .options
+        .hubbard
+        .as_deref()
+        .is_some_and(HubbardModel::active)
+    {
+        let ledger = crate::forces::derivative_ledger_with_hubbard(true);
+        let message =
+            crate::forces::require_complete(&ledger).expect_err("hubbard stress is gated");
+        return Err(ScfError::Numerical(message));
+    }
     let start = Instant::now();
     let validated = crate::forces::validate(state)?;
     let mut timings = vec![("validate", start.elapsed().as_secs_f64())];

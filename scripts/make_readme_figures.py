@@ -314,7 +314,7 @@ def structural_results():
               f"Both sums are below one third of the {force['real_cap']:.0e} Ha/Bohr real-force cap. "
               "These results do not establish pseudopotential transferability. The stored runs used strict certified "
               "states; since ADR 0043 forces also come from a standard state with a passed fixed-point verification "
-              "(the default path), always with complete NC derivatives; DFT+U forces are unsupported. Spin and finite-temperature "
+              "(the default path), always with complete NC derivatives. These fixtures do not test active-U forces. Spin and finite-temperature "
               "forces exist in engine/CLI; the ASE adapter remains Gamma/unpolarized. "
               "[Force scope](docs/validation/forces.md); comparison with QE pending.", "",
               "Mac cost observations (one sample per case, no performance acceptance): "

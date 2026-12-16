@@ -68,7 +68,31 @@ pub fn execute(
     if !ctx.selection.reference() {
         return Err(err(1, "nscf requires the reference driver"));
     }
-    let name = section.band_solver.as_deref().unwrap_or("dense");
+    // USPP-PAW-NSCF-BANDS: augmented runs use the generalized Davidson (the
+    // default solver of this command is dense for norm-conserving runs).
+    let augmented = ctx
+        .potentials
+        .iter()
+        .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    let name =
+        section
+            .band_solver
+            .as_deref()
+            .unwrap_or(if augmented { "davidson" } else { "dense" });
+    if augmented && name != "davidson" {
+        return Err(err(
+            1,
+            format!(
+                "nscf.band_solver = {name:?}: USPP/PAW runs support only \"davidson\" (generalized H x = eps S x)"
+            ),
+        ));
+    }
+    if augmented && checkpoint_dir.is_some() {
+        return Err(err(
+            1,
+            "nscf --checkpoint-dir: per-k nscf_bands_v1 units are not supported with USPP/PAW pseudopotentials (stage S5)",
+        ));
+    }
     let solver = BandSolver::parse(name).ok_or_else(|| {
         err(
             1,
@@ -146,7 +170,10 @@ pub fn execute(
     }
     let mut store = None;
     let mut hubbard_nscf_diag: Option<HubbardNscfDiag> = None;
-    let result = if let Some(dir) = checkpoint_dir {
+    let result = if augmented {
+        let state = ctx.augmented_state(&scf)?;
+        refscf::nscf::nscf_bands_augmented(input_state, &scf.density, state, &points, band_options)
+    } else if let Some(dir) = checkpoint_dir {
         let points_bits: Vec<u8> = points
             .iter()
             .flat_map(|p| {
@@ -510,6 +537,9 @@ pub fn execute(
             "resumed_units": s.resumed, "written_units": s.written})),
     });
     ctx.selection.record(&mut meta);
+    if let Some(a) = crate::bands::augmented_json(&result, scf.occupied[0]) {
+        meta["augmented"] = a;
+    }
     if let Some(mb) = &ctx.options.mixed_basis {
         meta["mixed_basis"] = json!({
             "ecut_pw_ha": ctx.options.cutoff_hartree,

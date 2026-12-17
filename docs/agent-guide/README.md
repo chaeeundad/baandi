@@ -153,8 +153,7 @@ switches: never set them for a user calculation.
 - Dudarev DFT+U: use `[hubbard]` and `[[hubbard.site]]`. Never invent U.
   Check the [pure PW and PW+AO scopes](../reference/agent-capabilities.md#electronic-scf)
   before combining spin, derivatives or post-SCF jobs.
-- Spin or Fermi-Dirac runs cannot be relaxed, and Fermi-Dirac runs have no
-  bands/DOS job (section 10).
+- Spin/Fermi-Dirac runs cannot relax; non-Hubbard FD has no bands/DOS (sec. 10).
 
 ## 8. Validate and fix
 
@@ -201,8 +200,9 @@ potential) without saying so.
 
 ## 10. Not available: refuse and explain
 
-- Noncollinear magnetism, spin-orbit coupling; DFT+U forces, stress,
-  relaxation or bands/DOS; Liechtenstein U+J or +V; hybrid
+- Noncollinear magnetism, SOC; DFT+U forces, stress, relax, MD, phonons,
+  response/cRPA, `[workflow]`, or collinear `+U` restart (qualified NC
+  frozen-$V_U$ `bands`/`dos`/`nscf` is supported); Liechtenstein U+J/+V; hybrid
   functionals, meta-GGA, nonlocal vdW-DF; dispersion only Grimme D3
   (`[dispersion]`, build feature `dftd3`).
 - Gaussian, Methfessel-Paxton or cold smearing (Fermi-Dirac only).

@@ -815,6 +815,10 @@ fn subspace_impl<K: Collective>(
     comm: &K,
     retain_bands: bool,
 ) -> Result<(SubspaceResult, Option<SubspaceBands>), ScfError> {
+    super::reject_hubbard(
+        &input,
+        "hubbard: subspace projection is not supported with [hubbard] (no frozen-V_U subspace path)",
+    )?;
     let nch = density.len();
     if !(1..=2).contains(&nch) {
         return Err(invalid(

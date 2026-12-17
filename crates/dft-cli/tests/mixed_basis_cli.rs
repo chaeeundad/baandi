@@ -494,7 +494,7 @@ fn fail_closed_preflight_guards() {
             expected_substr: "embedding",
         },
         GuardCase {
-            name: "with_free_moment_collinear_spin",
+            name: "with_collinear_spin_lda_pz",
             subcmd: "validate",
             toml_text: dimer_toml(
                 "he_pswfc.xml",
@@ -505,7 +505,19 @@ fn fail_closed_preflight_guards() {
                 ),
             ),
             env: vec![],
-            expected_substr: "free-moment",
+            expected_substr: "lda-pw and pbe",
+        },
+        GuardCase {
+            name: "with_noncollinear_spin",
+            subcmd: "validate",
+            toml_text: dimer_toml(
+                "he_pswfc.xml",
+                4.0,
+                [16, 16, 16],
+                &format!("{mb_valid}\n[spin]\nmode = \"noncollinear\"\n"),
+            ),
+            env: vec![],
+            expected_substr: "noncollinear",
         },
         GuardCase {
             name: "with_strict_oracle",

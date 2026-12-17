@@ -673,6 +673,7 @@ dependencies = [
  "faer",
  "ndarray",
  "num-complex",
+ "sha2",
  "thiserror 2.0.21",
 ]
 

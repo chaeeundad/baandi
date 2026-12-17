@@ -341,6 +341,7 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         gamma_real: if !config.collinear()
             && finite.is_none()
             && config.mixed_basis.is_none()
+            && config.hubbard.is_none()
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")

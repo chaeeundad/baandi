@@ -497,8 +497,6 @@ struct Workspace {
     selected: Matrix,
     transform: Matrix,
     proj: Matrix,
-    q: Matrix,
-    hq: Matrix,
     v: Matrix,
     hv: Matrix,
     x: Matrix,
@@ -575,12 +573,13 @@ impl Workspace {
             transform: s.clone(),
             proj: s.clone(),
             s,
-            q: rows_matrix(rows, cap)?,
-            hq: rows_matrix(rows, cap)?,
             v: rows_matrix(rows, cap)?,
             hv: rows_matrix(rows, cap)?,
-            x: rows_matrix(rows, cap)?,
-            hx: rows_matrix(rows, cap)?,
+            // Ritz/output scratch never exceeds `n` columns; contractions copy
+            // `n` columns back into `v`/`hv` instead of holding two extra
+            // `cap`-wide buffers. Rare repair scratch is allocated transiently.
+            x: rows_matrix(rows, n)?,
+            hx: rows_matrix(rows, n)?,
             e: rows_matrix(rows, n)?,
             he: rows_matrix(rows, n)?,
             border: Matrix::zeros(cap, n)?,
@@ -704,8 +703,6 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         selected,
         transform,
         proj,
-        q,
-        hq,
         v,
         hv,
         x,
@@ -716,10 +713,7 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
         canonical,
         ..
     } = &mut w;
-    for a in [&mut *q, &mut *hq, &mut *x, &mut *hx] {
-        a.reshape_within_capacity(rows, 0)?;
-    }
-    for a in [&mut *v, &mut *hv, &mut *e, &mut *he] {
+    for a in [&mut *v, &mut *hv, &mut *x, &mut *hx, &mut *e, &mut *he] {
         a.reshape_within_capacity(rows, 0)?;
     }
     // Finite-operand invariant (GK3): at every product below, V and HV were
@@ -907,11 +901,16 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             // The rare repair path scans every operand.
             products.rotate(comm, &mut ag, (v, false), c, x, r)?;
             f.basis_transform_into(transform)?;
-            products.rotate(comm, &mut ag, (v, false), transform, q, r)?;
-            products.rotate(comm, &mut ag, (hv, false), transform, hq, r)?;
-            products.gram(comm, &mut ag, (q, false), (x, false), c, r)?;
-            std::mem::swap(v, q);
-            std::mem::swap(hv, hq);
+            {
+                // Transient single-basis repair scratch (m <= cap); dropped
+                // immediately so `Workspace`/`CACHE` never retain repair space.
+                let mut tmp = rows_matrix(rows, m)?;
+                products.rotate(comm, &mut ag, (v, false), transform, &mut tmp, r)?;
+                products.gram(comm, &mut ag, (&tmp, false), (x, false), c, r)?;
+                v.replace_columns(&tmp)?;
+                products.rotate(comm, &mut ag, (hv, false), transform, &mut tmp, r)?;
+                hv.replace_columns(&tmp)?;
+            }
             for _ in 0..2 {
                 products.gram(comm, &mut ag, (v, false), (e, false), proj, r)?;
                 products.rotate(comm, &mut ag, (v, false), proj, x, r)?;
@@ -1095,10 +1094,8 @@ pub fn solve_with_initial_hx<K: Collective, O: DistributedComplexOperator>(
             let child_seconds = r.seconds[1] + r.seconds[2];
             products.rotate(comm, &mut ag, (v, true), c, x, r)?;
             products.rotate(comm, &mut ag, (hv, true), c, hx, r)?;
-            {
-                std::mem::swap(v, x);
-                std::mem::swap(hv, hx);
-            }
+            v.replace_columns(x)?;
+            hv.replace_columns(hx)?;
             contractions += 1;
             contracted = true;
             identity(c, n)?;

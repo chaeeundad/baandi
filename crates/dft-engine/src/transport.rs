@@ -807,3 +807,5 @@ mod tests {
         assert!(!msg.contains("insufficient bands for thermal window"));
     }
 }
+
+pub mod wannier;

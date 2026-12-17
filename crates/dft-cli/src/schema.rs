@@ -1005,7 +1005,8 @@ pub fn annotations() -> Vec<Key> {
         k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).").d(1e-5),
         k("transport.thermal_window_kt", "dimensionless", "Required headroom (e_top - mu) / (k_B T) above mu.").d(20.0),
         k("transport.singular_rcond", "dimensionless", "Minimum reciprocal condition number lambda_min / lambda_max of L_0.").d(1e-12),
-        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).").allowed(&["tricubic_hermite", "direct"]).d("tricubic_hermite"),
+        k("transport.hr", "path", "Uncompressed MgO O 2p subspace_hr.dat with adjacent subspace.json, relative to the input.").rule("required only for wannier_subspace"),
+        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).").allowed(&["tricubic_hermite", "direct","wannier_subspace"]).d("tricubic_hermite"),
         k("transport.subgrid", "count", "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.").rule("default 12 for tricubic_hermite; disallowed with direct"),
         // [relax]
         k("relax", "-", "Ionic and variable-cell relaxation (tasks relax, cell-relax)."),

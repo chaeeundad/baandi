@@ -8453,6 +8453,20 @@
             "unit": "Ha"
           }
         },
+        "hr": {
+          "description": "Uncompressed MgO O 2p subspace_hr.dat with adjacent subspace.json, relative to the input.",
+          "type": "string",
+          "x-baandi": {
+            "default_rule": "required only for wannier_subspace",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Uncompressed MgO O 2p subspace_hr.dat with adjacent subspace.json, relative to the input.",
+            "origin": "serde",
+            "path": "transport.hr",
+            "required": false,
+            "type": "string",
+            "unit": "path"
+          }
+        },
         "k_mesh": {
           "description": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).",
           "items": {
@@ -8543,13 +8557,15 @@
           "description": "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).",
           "enum": [
             "tricubic_hermite",
-            "direct"
+            "direct",
+            "wannier_subspace"
           ],
           "type": "string",
           "x-baandi": {
             "allowed": [
               "tricubic_hermite",
-              "direct"
+              "direct",
+              "wannier_subspace"
             ],
             "default": "tricubic_hermite",
             "doc": "docs/decisions/0073-transport-crta-t1.md",

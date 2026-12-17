@@ -15,7 +15,7 @@ use dft_physics::kkr::tau_dos::{AsaDosPoint, KkrDosCalculator};
 
 use crate::kkr_checkpoint::FileTransactionalKkrStore;
 
-use super::config::{KkrMode, PreparedKkrInput};
+use super::config::{KkrMode, PotentialShape, PreparedKkrInput};
 use super::output::{
     ConvergenceProvenance, KkrProvenance, PostScfProvenanceOverride, PotentialProvenance,
     baseline_execution_audit, format_asa_cpa_dos_csv_with_anchor, format_cpa_dos_csv,
@@ -158,8 +158,11 @@ fn execute_fixed_potential_cpa_dos(
 
     let bz_tau = super::build_bz_tau(prepared)?;
 
-    if let mode @ ValenceRelativityMode::ScalarRelativistic { .. } =
-        prepared.week2_options.valence_relativity
+    // Match the pure ASA sphere integral for explicit ASA inputs. Keep the
+    // legacy Lloyd path for NR decks with omitted or muffin-tin shape.
+    let mode = prepared.week2_options.valence_relativity;
+    if matches!(mode, ValenceRelativityMode::ScalarRelativistic { .. })
+        || prepared.potential_shape == Some(PotentialShape::Asa)
     {
         let asa_components: Vec<AsaCpaComponent<'_>> = prepared
             .components
@@ -196,7 +199,7 @@ fn execute_fixed_potential_cpa_dos(
         if !integrated_dos.is_finite() {
             return Err(KkrCliError::Physics(
                 dft_physics::kkr::conventions::KkrError::NonFinite(
-                    "non-finite integrated scalar-relativistic ASA CPA DOS".into(),
+                    "non-finite integrated ASA CPA DOS".into(),
                 ),
             ));
         }

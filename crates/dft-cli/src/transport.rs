@@ -32,6 +32,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod wannier;
+
 const OUTPUTS: [&str; 4] = [
     "transport.csv",
     "transport.json",
@@ -39,14 +41,15 @@ const OUTPUTS: [&str; 4] = [
     "transport_run_status.json",
 ];
 
-fn next_run_id() -> String {
+fn next_run_id(t2: bool) -> String {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0u128, |d| d.as_nanos());
     let pid = std::process::id();
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("t1-{nanos:016x}-{pid:08x}-{seq:04x}")
+    let prefix = if t2 { "t2" } else { "t1" };
+    format!("{prefix}-{nanos:016x}-{pid:08x}-{seq:04x}")
 }
 
 /// CLI overrides for `baandi transport`.
@@ -58,7 +61,7 @@ pub struct CliOverrides {
     /// Optional path to write per-k NSCF eigenvalues and velocities as JSON
     /// (for independent external comparisons such as BoltzTraP2).
     pub export_bands: Option<std::path::PathBuf>,
-    /// Optional quadrature override: "tricubic_hermite" (default) or "direct" (diagnostic only).
+    /// Optional quadrature override, including explicitly configured wannier_subspace, "tricubic_hermite" (default) or "direct" (diagnostic only).
     pub quadrature: Option<String>,
     /// Optional per-axis subgrid subdivisions for `tricubic_hermite` (default 12).
     pub subgrid: Option<usize>,
@@ -127,7 +130,6 @@ pub fn execute(
         ctx.check_extra_output(export_path, &OUTPUTS)?;
     }
 
-    let run_id = next_run_id();
     let default_section = dft_cli::config::Transport::default();
     let section = ctx.config.transport.as_ref().unwrap_or(&default_section);
     let effective_temperatures_k = if !overrides.temperatures_k.is_empty() {
@@ -173,7 +175,7 @@ pub fn execute(
         requested_subgrid
     };
     let prov_quad = quadrature_provenance(&effective_quadrature_name, requested_subgrid);
-    let applied_options = json!({
+    let mut applied_options = json!({
         "temperatures_k": effective_temperatures_k,
         "mu_ev": effective_mu_ev,
         "mu_reference": effective_mu_ref_name,
@@ -209,6 +211,14 @@ pub fn execute(
         "radial_even_rule": ctx.options.radial_even_rule.name(),
     });
 
+    let t2 = effective_quadrature_name == "wannier_subspace";
+    let run_id = next_run_id(t2);
+    if t2 {
+        applied_options["hr"] = json!(section.hr);
+        for key in ["bands", "band_solver", "eigen_tolerance_ha"] {
+            applied_options[key] = Value::Null;
+        }
+    }
     let run_outcome = execute_validated(
         &ctx,
         overrides,
@@ -231,9 +241,9 @@ pub fn execute(
                 "exit_code": 0,
                 "error": Value::Null,
                 "input_sha256": ctx.input_hash,
-                "quadrature_qualification": prov_quad.map(TransportQuadrature::qualification_label),
-                "qualified_scope": prov_quad.map(TransportQuadrature::qualified_scope),
-                "diagnostic_only": prov_quad.map(TransportQuadrature::is_diagnostic_only),
+                "quadrature_qualification": if t2 {Some("wannier_subspace_mgo_o2p")} else {prov_quad.map(TransportQuadrature::qualification_label)},
+                "qualified_scope": if t2 {Some(wannier::SCOPE)} else {prov_quad.map(TransportQuadrature::qualified_scope)},
+                "diagnostic_only": if t2 {Some(false)} else {prov_quad.map(TransportQuadrature::is_diagnostic_only)},
                 "applied_options": applied_options,
                 "output_files": ["transport.csv", "transport.json", "results.json"],
             });
@@ -252,9 +262,9 @@ pub fn execute(
                 "exit_code": run_err.code,
                 "error": run_err.cause,
                 "input_sha256": ctx.input_hash,
-                "quadrature_qualification": prov_quad.map(TransportQuadrature::qualification_label),
-                "qualified_scope": prov_quad.map(TransportQuadrature::qualified_scope),
-                "diagnostic_only": prov_quad.map(TransportQuadrature::is_diagnostic_only),
+                "quadrature_qualification": if t2 {Some("wannier_subspace_mgo_o2p")} else {prov_quad.map(TransportQuadrature::qualification_label)},
+                "qualified_scope": if t2 {Some(wannier::SCOPE)} else {prov_quad.map(TransportQuadrature::qualified_scope)},
+                "diagnostic_only": if t2 {Some(false)} else {prov_quad.map(TransportQuadrature::is_diagnostic_only)},
                 "applied_options": applied_options,
                 "previous_results_preserved": true,
             });
@@ -353,6 +363,35 @@ fn execute_validated(
 
     let default_section = dft_cli::config::Transport::default();
     let section = ctx.config.transport.as_ref().unwrap_or(&default_section);
+
+    if quadrature_name == "wannier_subspace" {
+        section.validate_wannier().map_err(|e| err(1, e))?;
+        dft_cli::config::Transport::validate_wannier_points(
+            &temperatures_k,
+            &mu_offsets_ev,
+            mu_ref_name,
+        )
+        .map_err(|e| err(1, e))?;
+        if overrides.export_bands.is_some() || subgrid.is_some() {
+            return Err(err(
+                1,
+                "wannier_subspace does not accept subgrid or band export",
+            ));
+        }
+        return wannier::execute(
+            ctx,
+            run_id,
+            applied_options,
+            &mu_offsets_ev,
+            section
+                .hr
+                .as_deref()
+                .ok_or_else(|| err(1, "missing transport.hr"))?,
+        );
+    }
+    if section.hr.is_some() {
+        return Err(err(1, "cannot override transport.hr with a T1 quadrature"));
+    }
 
     // Reject band-plot k-paths or explicit non-uniform k-lists when no explicit
     // uniform full-BZ mesh is specified.
@@ -666,21 +705,7 @@ fn execute_validated(
         ctx.input_hash, upf_summary, density_sha
     )
     .unwrap();
-    writeln!(
-        csv,
-        "temperature_k,mu_relative_ev,mu_absolute_ev,reference_energy_ev,status,reason,\
-         sigma_over_tau_xx,sigma_over_tau_xy,sigma_over_tau_xz,\
-         sigma_over_tau_yx,sigma_over_tau_yy,sigma_over_tau_yz,\
-         sigma_over_tau_zx,sigma_over_tau_zy,sigma_over_tau_zz,\
-         seebeck_xx,seebeck_xy,seebeck_xz,\
-         seebeck_yx,seebeck_yy,seebeck_yz,\
-         seebeck_zx,seebeck_zy,seebeck_zz,\
-         kappa_e_over_tau_xx,kappa_e_over_tau_xy,kappa_e_over_tau_xz,\
-         kappa_e_over_tau_yx,kappa_e_over_tau_yy,kappa_e_over_tau_yz,\
-         kappa_e_over_tau_zx,kappa_e_over_tau_zy,kappa_e_over_tau_zz"
-    )
-    .unwrap();
-
+    write_header(&mut csv);
     let mut json_points = Vec::with_capacity(result.points.len());
     let mut ok_count = 0usize;
     let mut unavailable_count = 0usize;
@@ -948,4 +973,21 @@ fn execute_validated(
         ctx.out.display()
     );
     Ok(())
+}
+
+fn write_header(csv: &mut String) {
+    writeln!(
+        csv,
+        "temperature_k,mu_relative_ev,mu_absolute_ev,reference_energy_ev,status,reason,\
+         sigma_over_tau_xx,sigma_over_tau_xy,sigma_over_tau_xz,\
+         sigma_over_tau_yx,sigma_over_tau_yy,sigma_over_tau_yz,\
+         sigma_over_tau_zx,sigma_over_tau_zy,sigma_over_tau_zz,\
+         seebeck_xx,seebeck_xy,seebeck_xz,\
+         seebeck_yx,seebeck_yy,seebeck_yz,\
+         seebeck_zx,seebeck_zy,seebeck_zz,\
+         kappa_e_over_tau_xx,kappa_e_over_tau_xy,kappa_e_over_tau_xz,\
+         kappa_e_over_tau_yx,kappa_e_over_tau_yy,kappa_e_over_tau_yz,\
+         kappa_e_over_tau_zx,kappa_e_over_tau_zy,kappa_e_over_tau_zz"
+    )
+    .unwrap();
 }

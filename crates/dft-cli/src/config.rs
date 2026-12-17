@@ -3991,15 +3991,55 @@ pub struct Transport {
     pub singular_rcond: Option<f64>,
     /// Brillouin-zone k-space quadrature: `"tricubic_hermite"` (default; qualified
     /// route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO
-    /// only) or `"direct"` (diagnostic/unconverged uninterpolated sum; formula and
+    /// only), `"wannier_subspace"` (qualified MgO O 2p export), or `"direct"` (formula and
     /// same-grid reference only, not supported production accuracy).
     pub quadrature: Option<String>,
+    /// Explicit uncompressed ADR 0059 H(R) next to subspace.json, relative to the input.
+    pub hr: Option<PathBuf>,
     /// Per-axis sub-cell subdivisions for `quadrature = "tricubic_hermite"`
     /// (default `12`; disallowed with `quadrature = "direct"`).
     pub subgrid: Option<usize>,
 }
 
 impl Transport {
+    /// Validate both TOML and effective CLI overrides against the same two qualified points.
+    pub fn validate_wannier_points(
+        temps: &[f64],
+        offsets: &[f64],
+        reference: &str,
+    ) -> Result<(), ConfigError> {
+        if temps != [300.]
+            || reference != "vbm"
+            || offsets.is_empty()
+            || offsets.len() > 2
+            || offsets.iter().any(|x| ![0.05, -0.15].contains(x))
+            || offsets.windows(2).any(|w| w[0] == w[1])
+        {
+            return Err(ConfigError::Invalid(
+                "wannier_subspace requires 300 K and distinct VBM offsets +0.05 or -0.15 eV".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// A precomputed isolated manifold has no NSCF or subgrid controls.
+    pub fn validate_wannier(&self) -> Result<(), ConfigError> {
+        if self.hr.as_ref().is_none_or(|p| p.as_os_str().is_empty())
+            || self.k_mesh != Some([120; 3])
+            || self.k_shift.unwrap_or_default() != [0.; 3]
+            || self.subgrid.is_some()
+            || self.bands.is_some()
+            || self.band_solver.is_some()
+            || self.eigen_tolerance_ha.is_some()
+            || self.degeneracy_tolerance_ha.is_some()
+            || self.thermal_window_kt.is_some()
+            || self.singular_rcond.is_some()
+        {
+            return Err(ConfigError::Invalid("wannier_subspace requires explicit hr, 120^3 Gamma mesh and no NSCF, subgrid or tolerance overrides".into()));
+        }
+        Ok(())
+    }
+
     /// Fail-closed preflight validation of `[transport]` table fields so
     /// `baandi validate` and single-entry `baandi -i` reject invalid transport
     /// mode/option combinations before SCF.
@@ -4033,7 +4073,20 @@ impl Transport {
             ));
         }
         let quad = self.quadrature.as_deref().unwrap_or("tricubic_hermite");
+        if self.hr.is_some() != (quad == "wannier_subspace") {
+            return invalid(
+                "transport.hr and quadrature = wannier_subspace must be specified together".into(),
+            );
+        }
         match quad {
+            "wannier_subspace" => {
+                self.validate_wannier()?;
+                Self::validate_wannier_points(
+                    self.temperatures_k.as_deref().unwrap_or(&[300.]),
+                    self.mu_ev.as_deref().unwrap_or_default(),
+                    self.mu_reference.as_deref().unwrap_or("fermi"),
+                )?;
+            }
             "tricubic_hermite" => {
                 if let Some(0) = self.subgrid {
                     return invalid(
@@ -4059,7 +4112,7 @@ impl Transport {
             }
             other => {
                 return invalid(format!(
-                    "transport.quadrature = {other:?}: use \"tricubic_hermite\" or \"direct\""
+                    "transport.quadrature = {other:?}: use tricubic_hermite, direct or wannier_subspace"
                 ));
             }
         }

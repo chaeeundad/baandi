@@ -45,3 +45,12 @@ With $e > 0$ and the open-circuit convention $\mathbf{E} = S \nabla T$ (so $S < 
 ## 4. Formal Verification (Level 1)
 
 `formal/BaandiMath/BaandiMath/Transport.lean` formalizes the exact algebraic properties under stated hypotheses: overflow-safe Fermi-Dirac derivative equivalence and positivity, symmetry of $L_m$ for all $m$, positive semidefiniteness of $L_0$ and all even moments, and symmetry plus positive semidefiniteness of the Schur complement $L_2 - L_1 X$ whenever $L_0 X = L_1$. Lean proofs certify exact mathematical identities only and do not validate Rust floating-point numerics or material results.
+
+## Proposed T2 extension for the MgO O 2p export
+
+The [opt-in Wannier path](../research/transport-t2-wannier-subspace.md)
+accepts an explicit, independently qualified subspace export. It keeps
+cluster velocities as matrices across warped crossings. The T1
+single-band guards, defaults, accuracy limits and supported scope are
+unchanged. Only the original MgO export pair carries the required
+isolation and finer-mesh evidence in this revision.

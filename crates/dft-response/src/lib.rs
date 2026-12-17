@@ -31,6 +31,7 @@ pub mod pair;
 pub mod subspace;
 pub mod transitions;
 pub mod transport;
+pub mod transport_wannier;
 pub mod velocity;
 pub mod wannier;
 pub mod wfgrid;

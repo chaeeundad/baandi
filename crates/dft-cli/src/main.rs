@@ -10,7 +10,6 @@ mod refscf_map;
 mod rpa;
 #[path = "subspace.rs"]
 mod subspace;
-#[path = "transport.rs"]
 mod transport;
 #[path = "wannier.rs"]
 mod wannier;
@@ -225,8 +224,8 @@ enum Command {
         #[arg(long)]
         output_dir: Option<PathBuf>,
     },
-    /// SCF followed by 3D bulk linearized Boltzmann electronic transport in CRTA
-    /// ([transport] table; Transport T1): outputs sigma/tau, Seebeck S, and
+    /// Bulk CRTA transport from SCF or an explicit MgO O 2p subspace export
+    /// ([transport] table). Outputs sigma/tau, Seebeck S, and
     /// kappa_e/tau 3x3 tensors as CSV and JSON. Default quadrature is
     /// tricubic_hermite (qualified for tested 3D non-magnetic NC pure-PW fixed-mu
     /// bcc Na and n-type MgO only); direct is diagnostic/unconverged opt-in only.
@@ -246,6 +245,7 @@ enum Command {
         /// Optional JSON export of per-k NSCF eigenvalues and group velocities.
         #[arg(long)]
         export_bands: Option<PathBuf>,
+        /// Use wannier_subspace with transport.hr for fixed 300 K p-type MgO.
         /// Brillouin-zone quadrature: "tricubic_hermite" (default; qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only) or "direct" (diagnostic/unconverged uninterpolated sum; formula/same-grid reference only, NOT supported production accuracy).
         #[arg(long)]
         quadrature: Option<String>,

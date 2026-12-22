@@ -1,0 +1,7 @@
+{
+  "id": "dft-kkr-cpa",
+  "category": "dft",
+  "label": "Experimental nonmagnetic spherical ASA KKR and single-site CPA on tested starts",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/validation/kkr-cpa-threeway-report.md"
+}

@@ -7,7 +7,11 @@ Start with [CLI usage](cli.md), [checkpoint v2](checkpoint-format.md), and
 [reference runtime](design/reference-scf.md#runtime-control). Historical evidence
 and earlier ADRs do not select current defaults.
 
-Current evidence and status: [claim-to-evidence map](validation/evidence-map.md),
+Check [augmented spectra](../tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md),
+[KKR-CPA](validation/kkr-cpa-threeway-report.md), [transport commands](reference/agent-capabilities.md#standalone-transport)
+and [bulk CRTA](validation/transport-t1-crta.md) against their individual scopes.
+
+Historical [claim-to-evidence map](validation/evidence-map.md),
 [dated status](progress.md), [performance status index](performance/README.md).
 
 | Need | Where |

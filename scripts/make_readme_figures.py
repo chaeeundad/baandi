@@ -649,10 +649,11 @@ def uspp_paw_results():
               "this cause is not established, and neither code was shown to be mesh-converged. "
               f"The difference is the same at both geometries to {shift:.0e} Ha, and in the tested cases forces and stress "
               "agree within the gates above. " + evidence_link("tests/reference/uspp-paw/def-baandi-003-2026-12-07") + ".", "",
-              "Not validated for USPP/PAW and rejected at input: crystal symmetry for derivatives; spin-polarized or Fermi-Dirac relaxation "
-              "(relaxation is unpolarized with fixed occupations, each step starts a fresh SCF); DFT+U, dispersion, solvation, "
-              "embedding, mixed basis, band/DOS/NSCF, response, RPA and cRPA. Stress and relaxation with a dual density grid "
-              "and norm-conserving files only are also rejected. " + evidence_link("docs/decisions/0067-uspp-paw.md") + ".", ""]
+              "USPP/PAW relaxation requires unpolarized fixed occupations and symmetry off. Cold starts are the default. "
+              "A warm start is optional. DFT+U, dispersion, solvation, embedding, mixed basis, response, RPA and cRPA "
+              "remain excluded. With NC files alone, dual-grid stress and relaxation remain unavailable. "
+              "[`augmented_warm_start`](tests/reference/uspp-paw/relax-warm-2026-12-13/README.md) "
+              + evidence_link("docs/decisions/0067-uspp-paw.md") + ".", ""]
     return lines
 
 

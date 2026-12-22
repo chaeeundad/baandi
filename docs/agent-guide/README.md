@@ -6,21 +6,16 @@ Use `baandi schema` for keys, units and defaults
 
 ## 1. Workflow
 
-1. **Classify** the system (section 2) and the task (section 3); pick a recipe card.
-2. **Check feasibility** against section 10. If the intent needs something
-   BAANDI cannot do, say so and stop, or offer the closest supported calculation
-   and name the difference.
-3. **Collect missing facts** (section 9): ask, or state each assumption in the answer.
-4. **Build the structure** (section 4) and **choose pseudopotentials** (section 5).
-5. **Choose numerics** (section 6) and **spin** (section 7); copy the recipe input
-   and edit only what the intent needs.
-6. `baandi validate input.toml --json`: fix every `error`, address or explain every
-   `warning` (section 8). Repeat until `"valid": true`.
-7. `baandi explain input.toml`: confirm the resolved cutoff (Ry and Ha), k points,
-   bands, electrons, functional, spin and driver match the intent.
-8. Run (`baandi -i input.toml`, the job of `[task]`), check the exit code, then
-   read the results (section 11). Report numbers with units, the settings used,
-   every assumption, and `verified`.
+1. Pick a recipe by system and task (§§2–3). Check §10 first. Explain any
+   unsupported request and how a feasible alternative would differ.
+2. Ask for missing facts or state assumptions (§9). Choose the structure,
+   UPFs, numerics and spin (§§4–7). Adapt the recipe input.
+3. Run `baandi validate input.toml --json` until `"valid": true`. Fix errors
+   and address or explain warnings (§8).
+4. Check cutoff (Ry and Ha), k points, bands, electrons, XC, spin and driver
+   with `baandi explain input.toml`.
+5. Run `baandi input.toml` for `[task]`. Check exit status and results (§11).
+   Report units, settings, assumptions and `verified`.
 
 ## 2. System class -> recipe
 
@@ -53,7 +48,8 @@ then check section 10, because some combinations are refused.
 | phonons | `phonon` | [FD / DFPT](../reference/agent-capabilities.md#phonons-and-md) | `[phonon]`; finite difference default |
 | fixed-cell NVE dynamics | `md` | [native MD](../reference/agent-capabilities.md#phonons-and-md) | `[md.bomd]`; not a thermostat or barostat |
 
-For zero-bias bulk transmission use [`baandi negf-bulk`](../cli.md#zero-bias-bulk-transmission) outside TOML.
+See [transport and KKR](../reference/agent-capabilities.md#standalone-transport)
+for `baandi negf-bulk`, junctions, 3D models and alloy inputs.
 
 ## 4. Structure
 
@@ -80,14 +76,12 @@ recipe). A label that is not an element symbol (`Ni1`) needs
 
 ## 5. Pseudopotentials
 
-NC UPF v1/v2 is the default. Supported USPP and PAW UPF v2 files can run SCF
-and selected derivatives; see [scope](../reference/agent-capabilities.md#electronic-scf).
-Spin-orbit files are rejected. Match the UPF to `[xc] functional`
-(`lda-pz`, `lda-pw` or `pbe`); do not override a mismatch to make a run pass.
-No UPF is shipped: ask for the directory, then write absolute paths or
-`[pseudopotentials] dir = "/abs/dir"` (looks up `<label>.upf`, `<element>.upf`,
-`<element>.*.upf`). `baandi inspect-upf FILE --json` shows element, valence,
-functional, NLCC and the file's cutoff hints (often null).
+NC UPF v1/v2 is the default. For USPP/PAW v2 check [SCF, derivative and spectra limits](../reference/agent-capabilities.md#electronic-scf).
+Omit augmented NSCF checkpoints. Reject spin-orbit files. Match `[xc] functional`
+(`lda-pz`, `lda-pw`, `pbe`) without overrides. No UPFs ship. Ask for paths or set
+`[pseudopotentials] dir = "/abs/dir"` (checks `<label>.upf`, `<element>.upf`,
+`<element>.*.upf`). Check element, valence, XC, NLCC and optional cutoff hints
+with `baandi inspect-upf FILE --json`.
 
 ## 6. Numerical settings
 
@@ -142,10 +136,9 @@ switches: never set them for a user calculation.
   `"lda-pw"` (`lda-pz` has no spin). Fixed occupations need an integer sector
   (`total_moment` or `n_up`/`n_down`) and a gap in each channel; metals use
   Fermi-Dirac with `total_moment` (may be fractional) or no moment (free).
-- Free-moment collinear Fermi-Dirac with PBE runs on the slower strict-oracle
-  route (`execution.reference_driver_fallback_reason`); prefer a fixed
-  `total_moment` from the user or the literature, stated as an assumption, and
-  compare the free energy F of two or three moments when the moment matters.
+- Pure-PW free-moment collinear FD PBE can use the strict oracle. Check
+  `execution.reference_driver_fallback_reason`. For prescribed moments,
+  cite the source and compare free energies. PW+AO has separate spin limits.
 - Antiferro/ferrimagnetic order: separate labels (`Ni1`, `Ni2` with
   `element = "Ni"`) and `[spin] starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5 }`
   (start fractions in [-1, 1], not constraints), `total_moment = 0` for AFM.
@@ -200,7 +193,7 @@ potential) without saying so.
 
 ## 10. Not available: refuse and explain
 
-- Noncollinear magnetism, SOC; DFT+U forces, stress, relax, MD, phonons,
+- Noncollinear magnetism, SOC; DFT+U forces/stress outside serial fixed-occupation NC pure PW, DFT+U relax, MD, phonons,
   response/cRPA, `[workflow]`, or collinear `+U` restart (qualified NC
   frozen-$V_U$ `bands`/`dos`/`nscf` is supported); Liechtenstein U+J/+V; hybrid
   functionals, meta-GGA, nonlocal vdW-DF; dispersion only Grimme D3
@@ -210,7 +203,7 @@ potential) without saying so.
   external electric fields, dipole correction.
 - Relaxation of spin-polarized or Fermi-Dirac (metallic) systems; cell
   relaxation with atom constraints; stress or cell relaxation with solvation or
-  a fixed potential; bands/DOS of Fermi-Dirac runs;
+  a fixed potential; Fermi-Dirac bands/DOS outside the frozen-U scope;
   dielectric/RPA of metals; dielectric of spin-polarized systems; bands/DOS with
   `[embedding]`.
 - Native NVT/NPT MD, NEB, optical spectra beyond the RPA dielectric constant,

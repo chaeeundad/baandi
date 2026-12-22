@@ -94,7 +94,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 `baandi`는 하나의 프로그램입니다([CLI](docs/cli.md#running-and-monitoring), ADR 0053). `input.toml`이 있는
 디렉터리에서 그냥 `baandi`(또는 `baandi FILE.toml` / `baandi -i FILE.toml`)를 실행하면 `[task]` 표가 고른 작업(`scf`, `relax`,
-`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `md`, `phonon`, `workflow`)을 실행합니다.
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`)을 실행합니다.
 위의 하위 명령은 별칭으로 계속 쓸 수 있습니다. 모든 작업은 `progress.jsonl`을 쓰고,
 `baandi watch [DIR]`는 실시간 또는 최종 상태를 보여 줍니다(`--plain`은 텍스트 보기).
 구조는 `[system]`으로, 간결한 `[structure]` 표로, 또는 실행 파일이 직접 읽는
@@ -127,10 +127,10 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | [17-grand-canonical-dft](examples/17-grand-canonical-dft/) | LPB 수용액 내 고정 화학 퍼텐셜에서의 O2 grand-canonical DFT(ADR 0062) |
 | [18-qmmm-embedding](examples/18-qmmm-embedding/) | 분포(smeared) 및 점 MM 전하를 쓰는 H2O 주기적 정전기 QM/MM(ADR 0064) |
 | [19-dft-ces-and-qmmlip](examples/19-dft-ces-and-qmmlip/) | H2O DFT-CES(2) 3D 격자 결합, 정전기 퍼텐셜 cube 내보내기 및 뺄셈식 QM/MLIP(ADR 0064) |
+| [20-workflow-bands-dos](examples/20-workflow-bands-dos/) | 검증된 SCF 결과를 밴드와 DOS에 공유 |
+| [21-negf-poisson-3d-model](examples/21-negf-poisson-3d-model/) | UPF 없이 실행하는 자기일관 3D Hartree 강결합 모델 |
 
-각 [예제](examples/README.md)에는 명령, 출력 해석 방법,
-측정하지 않은 노트북 실행 시간 추정치가 들어 있습니다. 입력은 CI에서 합성 UPF로
-검증하며, 수렴과 재료 정확도는 따로 확인해야 합니다.
+명령과 출력은 [예제](examples/README.md)를 참고하세요. 수렴과 재료별 정확도는 별도로 확인하세요.
 [Python](examples/11-python/)은 `baandi-py` 바인딩을 쓰고, [MCP](crates/baandi-mcp/README.md)는
 호스트에 내장되는 도구 어댑터이며 입력을 읽는 독립 실행 파일은 없습니다.
 자세한 내용은 [시작하기](docs/getting-started.md), [CLI](docs/cli.md), [사용자 안내서](docs/user/)를 보세요.
@@ -140,9 +140,9 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI로 지금 할 수 있는 것
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-14에 기준 커밋 70e79fac에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-22에 기준 커밋 7f9b38b3에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
-2026-12-14 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
+2026-12-22 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
 
 **지금 쓸 수 있는 것:** LDA나 PBE로, Gamma 또는 k 메시에서 절연성 주기계의 총에너지, 고유값, 전자 밀도. 재현 가능한 실행: 결과 파일에 해시, 옵션, 에너지 감사가 담깁니다. 비편극 고정 점유 계의 고정 셀 이온 완화(선택적으로 켜는 전처리 L-BFGS 최적화기 포함). 지원되는 비편극 PBE/LDA 영역에서의 implicit 용매, 고정 전위(grand-canonical), 정전기 QM/MM, DFT-CES(2) 계산. 실험적 응답 워크플로: 많은 밴드의 NSCF, 시험한 설정에서의 유전 상수와 RPA 상관 에너지, Wannier90 파일 교환을 포함한 국소 궤도 사영.
 
@@ -186,12 +186,16 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 물리 | 응력과 압력 | 검증된 standard 상태(기본. 응력 입력의 기본값은 5e-11 Ha, 잠정) 또는 strict 상태에서의 NC 고정 기저 변형 도함수. ASE 변형 검사와 별도의 Pulay 추정. 실제 Si/MgO 재료 응력은 판단 불가, QE와의 비교는 대기 중. [근거](tests/reference/stress/validation.json). |
 | 물리 | 고정 셀 이온 완화 | BFGS(기본), FIRE, 직교좌표 제약을 reference SCF와 실시간 warm seed로 수행합니다. 종료 조건은 원자 힘 노름이고([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 `method = "precon_lbfgs"`(결합 그래프 모형 Hessian을 쓰는 전처리 L-BFGS, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), 상태 Proposed): 2026-11-29의 dev08 실행에서 Si8 변형들, Si8AlP, 물 분자, 63원자 Si:Al/P 빈자리 셀에서 0.02 eV/A에 도달하는 데 기본 BFGS 대비 0.23-0.67x의 계산 횟수가 필요했고, 흔든 MgO8에서는 같은 횟수였습니다. 벽시계 시간은 MgO8을 빼면 계산 횟수를 따라갔습니다(실행당 코어 하나, 63원자 셀은 실행당 4 스레드). 이는 적은 사례 집합이며 일반적인 속도 향상 주장이 아닙니다. 최적화기 재개는 최적화기 상태를 복원하지만 reference 궤도 seed가 없어서, 새 원자 시작 대체 경로를 기록합니다. CLI 스핀/FD 완화는 여전히 불가합니다. Gamma만 쓴 MgO는 벌크 자격 검증이 아니며, QE와의 비교는 대기 중. [근거](tests/reference/relaxation/manifest.json); [전처리 L-BFGS 실행](tests/reference/relax-precon/dev08-2026-11-29/). |
 | 물리 | 셀 완화 | 가변 셀 완화는 Miller/FFT 지원 범위를 고정한 reference 드라이버를 쓰고, 마지막에 명목 cutoff로 다시 짓습니다. 예전의 합성/등방 Si/MgO 재구성+다듬기 근거는 원래 드라이버 기준으로 남아 있습니다. gen19는 reference/legacy 격자 차이 6.3e-8 Bohr와 압력 차이 2.3e-9 Ha/Bohr^3를 보고합니다. 이동 메시에서의 전체 텐서 대칭과 cutoff 수렴은 아직 확립되지 않았습니다. QE와의 비교는 대기 중. [예전 근거](tests/reference/relaxation/cell/validation.json); [gen19 전달 자료와 한계](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
-| 물리 | Ultrasoft(USPP)와 PAW 의사퍼텐셜: SCF, 힘, 응력, 완화 | LDA/PBE, 공선 스핀과 Fermi-Dirac 점유, k 메시, MPI에서 UPF USPP 및 PAW 파일을 쓸 수 있습니다. 같은 파일에서 시험한 16회 실행(Si, MgO, GaN, Fe)에서 힘과 응력이 명시된 게이트 안에서 QE 7.6과 일치합니다. 아래 검증 결과를 보세요. PBE PAW 절대 에너지는 QE와 대조해 검증하지 않았습니다. 비자성 단일 격자 에너지 SCF에서 결정 대칭을 쓸 수 있습니다. 도함수 계산에서는 끄세요. 스핀 또는 Fermi-Dirac 완화와 DFT+U, 용매화, 임베딩, 응답 조합은 지원하지 않습니다. |
+| 물리 | Ultrasoft(USPP)와 PAW 의사퍼텐셜: SCF, 힘, 응력, 완화 | SCF는 LDA/PBE, 공선 스핀, Fermi–Dirac 점유, k 메시와 MPI를 지원합니다. 아래 QE 7.6 힘·응력 비교 16건에서는 대칭을 껐습니다. PBE PAW 절대 에너지는 검증되지 않았습니다. 결정 대칭을 적용한 힘과 Miller 지수 고정 응력 계산에는 스핀 비편극, 고정 점유, 단일 밀도 격자가 필요합니다. [근거](tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md) |
 | 멀티스케일 | 정전기 QM/MM, DFT-CES(2) 3D 격자 결합 및 뺄셈식 QM/MLIP(Track C) | 선택적 `[embedding]` 입력(정확한 주기적 QM-MM Ewald 교차합을 쓰는 점 및 Gaussian 분포(smeared) MM 전하, 또는 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 격자와 영평균 `electrostatic_potential` `.cube` 내보내기), PBC를 반영하는 아핀 link-atom 사영을 갖춘 Python `SubtractiveQMMM`과 `DftCesDriver`. [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)에서 채택되어 2026-11-30에 main에 병합되었습니다. `[embedding]`이 없으면 순수 평면파 실행과 비트 단위로 결과가 같습니다(PseudoDojo PBE H2O |dE|=0, max|dF|=0). 실제 PseudoDojo PBE H2O에서 중심 유한 차분과 대조해 확인했고(QM 힘 오차 7.0e-7 Ha/Bohr, 분포/점 MM 힘 오차 7.2e-9 및 5.7e-9 Ha/Bohr, DFT-CES(2) QM 힘 오차 6.3e-7 Ha/Bohr, MPI 1 대 4 rank 차이 6.6e-13 Ha 이내), 21개의 Lean 4 증명이 있습니다(용매 모형, grand-canonical, cRPA, embedding 전체에서 공리 검사를 거친 명제 총 80개). 용매 모형, grand-canonical, symmetry!=off, 응력, strict-oracle 경로에서는 거부되며, 다른 QM/MM이나 DFT-CES 코드와의 비교는 아직 없습니다. |
 | 기저 | 평면파와 원자궤도 혼합(PW+AO) 솔버 | `[mixed_basis]`를 켜면 평면파와 원자 오비탈을 같은 SCF에서 변분적으로 풉니다. 비스핀분극 Γ점·k점 메시, 고정·Fermi–Dirac 점유, LDA/PBE, MPI k점 분산을 지원합니다. 해석적 Pulay 힘과 고정 점유에서의 고정 셀 원자 위치 최적화. SCF 후 AO 투영과 달리 SCF 자체의 기저를 바꿉니다. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 | 동역학 | 고정 셀 NVE BOMD와 조화 포논 | 대칭을 끈 NC 순수 PW입니다. 기본은 중앙 차분이며 NLCC가 없고 갭이 있는 LDA에서는 단일 랭크 DFPT를 선택할 수 있습니다. [범위](docs/reference/agent-capabilities.md#phonons-and-md). |
-| SCF | Dudarev DFT+U | Reference 스핀 또는 Fermi–Dirac SCF입니다. 비자성 NC PW+AO Fermi–Dirac 경로는 별도이며 활성 U의 힘과 고정 Miller 기저 응력은 고정 점유의 직렬 NC 순수 PW 계산에서 atomic과 ortho-atomic 투영자로 지원합니다. 활성 U의 구조 완화, Pulay 평가, PW+AO 및 다중 랭크 도함수는 지원하지 않습니다. [힘](https://github.com/chaeeundad/baandi/pull/208) · [응력](https://github.com/chaeeundad/baandi/pull/261). |
-| 수송 | `baandi negf-bulk` | 직교정규 H(R)로 영전압 벌크 투과율을 계산하는 실험 기능입니다. 독립 3D Poisson 계산기는 자체 일관 수송을 제공하지 않습니다. [근거](docs/validation/negf-phase2-p2a.md). |
+| SCF | Dudarev DFT+U | Reference 스핀 또는 Fermi–Dirac SCF입니다. 비자성 NC PW+AO Fermi–Dirac 경로는 별도이며 활성 U의 힘과 고정 Miller 기저 응력은 고정 점유의 직렬 NC 순수 PW 계산에서 atomic과 ortho-atomic 투영자로 지원합니다. 활성 U의 구조 완화, Pulay 평가, PW+AO 및 다중 랭크 도함수는 지원하지 않습니다. [힘](https://github.com/chaeeundad/baandi/pull/208) · [응력](https://github.com/chaeeundad/baandi/pull/261). 공선 스핀 NC PW+AO에서도 일부 SCF와 V_U를 고정한 밴드, DOS 및 NSCF를 지원합니다. [근거](https://github.com/chaeeundad/baandi/pull/255) |
+| 물리 | USPP/PAW · 고정 밀도 밴드, DOS 및 NSCF | 절연체에서 스핀 비편극, 고정 점유, Davidson을 사용하고 대칭을 끄세요. 단일·이중 격자를 지원합니다. PAW는 SCF에서 얻은 투영자 쌍의 점유 행렬을 고정합니다. 밴드 체크포인트는 지원하지 않습니다. [근거](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md) |
+| 수송 | `baandi negf-bulk` | 직교정규 기저에서 영전압 벌크 투과율을 구하는 실험 기능입니다. [근거](docs/validation/negf-phase2-p2a.md) · [접합 (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [고정 해밀토니안 전류 (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md) |
+| 수송 | `baandi negf-poisson-3d-model` | 직교정규 기저의 단일 랭크 자기일관 Hartree 강결합 모델입니다. 소자 전체의 DFT 계산은 범위 밖입니다. [모델 입력](examples/21-negf-poisson-3d-model/README.md) |
+| 물리 | `baandi kkr` | 비자성 구형 ASA와 단일 사이트 CPA를 위한 실험 기능입니다. Ag50Pd50에는 수렴한 순수 Ag와 Pd의 체크포인트를 사용하세요. 원자 초기값으로 시작하면 실패할 수 있습니다. [근거](docs/validation/kkr-cpa-threeway-report.md) |
+| 수송 | `baandi transport` | 검증된 Na와 n형 MgO 사례에서 직렬 NC 벌크 CRTA를 사용합니다. 300 K의 p형 MgO 사례에는 별도의 Wannier 부분공간 경로가 필요합니다. [CRTA](docs/validation/transport-t1-crta.md) · [MgO](docs/research/transport-t2-wannier-subspace.md) |
 | CLI | 공유 TOML | 단일 랭크 비자성 고정 점유 순수 PW에서 밴드와 DOS가 SCF 결과를 공유합니다. [범위](docs/architecture/shared-toml-workflows.md). |
 | CES | DFT-CES/CES2 | ASE, 다중 랭크 LAMMPS, 지속 세션과 메모리 내 격자 교환은 실험 기능입니다. 집단 QM MPI는 고정 구조 비자성 NC 순수 PW로 제한됩니다. |
 
@@ -217,7 +221,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 
 ## 검증 결과
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-14에 기준 커밋 70e79fac에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-22에 기준 커밋 7f9b38b3에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 `tests/reference`에 저장된 근거와 연결된 공선 스핀 보고서로부터 `scripts/make_readme_figures.py`가 생성합니다(손으로 고치지 마세요). 참조: 원격 서버에서 실행한 Quantum ESPRESSO 7.6([검증 기록](docs/validation.md) 참고). 저장된 QE 표와 cutoff 훑기는 현재 reference 드라이버가 아니라 예전 legacy 드라이버로 만든 것입니다. 아래 QE 비교는 셀 하나(Si 다이아몬드)와 출처가 확인되지 않은 의사퍼텐셜 하나만 다루며, 일반적인 재료 정확도에 대한 주장이 아닙니다.
 
@@ -458,7 +462,7 @@ ABINIT 10.8.3(같은 서버에 설치됨)을 두 번째 코드로 시도했지�
 
 PBE PAW 절대 에너지는 QE와 대조해 검증되지 않았습니다: 셀당 +5.7e-04에서 +3.4e-03 Ha만큼 다릅니다. 가능성이 높은 설명은 QE의 PBE PAW one-centre 항의 radial mesh 이산화입니다(DEF-BAANDI-003). 이 원인은 확립되지 않았으며, 어느 코드도 메시 수렴이 확인되지 않았습니다. 이 차이는 두 기하 구조에서 2e-07 Ha 이내로 같고, 시험한 경우에서 힘과 응력은 위 게이트 안에서 일치합니다. [`tests/reference/uspp-paw/def-baandi-003-2026-12-07`](tests/reference/uspp-paw/def-baandi-003-2026-12-07).
 
-USPP/PAW에서 검증되지 않았고 입력 단계에서 거부되는 것: 도함수 계산의 결정 대칭; 스핀 편극 또는 Fermi-Dirac 완화(완화는 고정 점유의 비편극 계산이며, 각 단계는 새 SCF로 시작합니다); DFT+U, 분산 보정, 용매, 임베딩, 혼합 기저, 밴드/DOS/NSCF, 응답, RPA, cRPA. norm-conserving 파일만 쓰면서 이중 밀도 격자를 쓰는 응력과 완화도 거부됩니다. [`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md).
+USPP/PAW 구조 완화에는 스핀 비편극과 고정 점유가 필요하며 대칭을 꺼야 합니다. 기본값은 매 단계 새로 시작하는 방식이며 이전 단계의 궤도를 선택적으로 재사용할 수 있습니다. DFT+U, 분산 보정, 용매화, 임베딩, 혼합 기저, 응답, RPA와 cRPA는 제외됩니다. NC 파일만 쓸 때는 이중 격자 응력과 완화를 지원하지 않습니다. [`augmented_warm_start`](tests/reference/uspp-paw/relax-warm-2026-12-13/README.md) [`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md).
 
 ### Legacy v1 체크포인트/재시작 동등성(합성 시험 사례)
 
@@ -636,7 +640,7 @@ BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한�
 
 ## 로드맵
 
-[병합 범위와 검증 근거](docs/roadmap/README.md) · `b6df0274`. 블라인드 VDD 시험과 전체 3D Poisson–NEGF는 이 버전에 포함되지 않습니다.
+[병합 범위와 검증 근거](docs/roadmap/README.md) · `7f9b38b3`. 블라인드 VDD 시험과 전체 3D Kohn–Sham Poisson–NEGF는 이 버전에 포함되지 않습니다.
 
 ### 평면파 DFT와 구조 물성
 
@@ -648,7 +652,7 @@ BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한�
 - **사용 가능:** `[mixed_basis]`를 켜면 평면파와 원자 오비탈을 같은 SCF에서 변분적으로 풉니다. 비스핀분극 Γ점·k점 메시, 고정·Fermi–Dirac 점유, LDA/PBE, MPI k점 분산을 지원합니다. [#60](https://github.com/chaeeundad/baandi/pull/60).
 - **사용 가능:** 해석적 Pulay 힘과 고정 점유에서의 고정 셀 원자 위치 최적화. SCF 후 AO 투영과 달리 SCF 자체의 기저를 바꿉니다.
 - **벤치마크 필요:** H₂O와 MgO에서 기저 크기와 정확도를 확인했습니다. 동일 정확도에서 실행 시간이 단축되는지는 아직 검증하지 않았습니다.
-- 별도 NC 경로에서 제약 Γ 스핀 SCF, 비자성 대칭, 응력과 셀 완화, 체크포인트 v2, 밴드/DOS/NSCF를 지원합니다. 응답과 임베딩은 제외됩니다. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md).
+- 별도 NC 경로에서 제약 Γ 스핀 SCF, 비자성 대칭, 응력과 셀 완화, 체크포인트 v2, 밴드/DOS/NSCF를 지원합니다. 응답과 임베딩은 제외됩니다. 일부 다중 k점 공선 스핀 계산에서는 자유 자기 모멘트와 원소종 라벨별 초기 자화도 지원합니다. [#255](https://github.com/chaeeundad/baandi/pull/255) · [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md).
 
 ### 전자 응답과 상관
 

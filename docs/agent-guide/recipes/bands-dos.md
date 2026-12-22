@@ -11,8 +11,9 @@ shares one certified SCF across bands and DOS (see [example 20](../../../example
   (`break_before = true` starts a new segment); `points_per_segment`.
 - `nbands`: at least occupied + 4; add bands to see more conduction states.
 - `[dos]`: `dos_kgrid` (default twice the SCF grid), `sigma_ev`, `window_ev`.
-- Fixed occupations only (insulators, or a fixed spin sector); Fermi-Dirac
-  inputs are refused, also with `[embedding]`.
+- This recipe uses fixed occupations. Omit `[embedding]`. For USPP/PAW use
+  unpolarized insulators with Davidson and symmetry off. See the [separate
+  frozen-U scope](../../reference/agent-capabilities.md#electronic-scf) for collinear NC states.
 
 Mistakes: a preset that does not match the cell (refused); exit 4 "unconverged
 band residual" when the top computed band cuts a degenerate multiplet: change

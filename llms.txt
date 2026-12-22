@@ -11,6 +11,10 @@
 
 - [Merged scope and pending work](docs/roadmap/README.md)
 - [Standalone zero-bias NEGF](docs/cli.md#zero-bias-bulk-transmission)
+- [Junctions and fixed-H current](docs/reference/agent-capabilities.md#standalone-transport)
+- [Nonmagnetic KKR-CPA limits](docs/validation/kkr-cpa-threeway-report.md)
+- [USPP/PAW fixed-density spectra](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md)
+- [Bulk CRTA](docs/validation/transport-t1-crta.md)
 
 ## Reference
 

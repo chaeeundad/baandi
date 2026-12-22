@@ -8,11 +8,15 @@ cargo run --offline -p dft-cli -- run input.toml [--output-dir DIR]
 
 `run` uses the production **reference driver**: real Gamma or complex k points,
 NC LDA-PZ/LDA-PW/PBE, optional NLCC, fixed occupations or eligible collinear/FD
-models. The sole automatic oracle exception is free-moment collinear FD PBE
+models. The pure-PW automatic oracle exception is free-moment collinear FD PBE
 (G4D); `BAANDI_REFERENCE_STRICT=on` explicitly selects StrictOracle with precedence.
 See [ADR 0047](decisions/0047-reference-driver-single-path.md) for the accepted
 contract and [UPF support](upf-support.md) for parser/functional restrictions.
-PAW and ultrasoft inputs reject. No pseudopotentials are shipped in the repository.
+Supported UPF v2 ultrasoft and PAW files use the [augmented path](reference/agent-capabilities.md#electronic-scf).
+For `baandi bands`, `baandi dos` or `baandi nscf` with these files, use
+unpolarized insulating fixed occupations, Davidson and symmetry off. Keep the
+SCF density and frozen PAW occupation matrix together. Both single and dual
+grids are supported. Omit `nscf --checkpoint-dir` on this path. No pseudopotentials are shipped in the repository.
 
 Use the schema in [si_lda.toml](../examples/si_lda.toml), the reference input
 of the explicit `[system]` form (the other examples use the compact
@@ -1965,16 +1969,13 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
 
 - Units are converted at the input boundary through `dft_units`; Hartree
   internally. `U_eff < 0` rejects (owner review 2026-11-30).
-- Route: the reference spin/Fermi-Dirac driver (`[spin] mode = "collinear"`
-  or Fermi-Dirac occupations). Unpolarized fixed occupations, the real-Gamma
-  and the legacy/strict-oracle drivers, runtime control (`observe`/`agent`),
-  k-point pools (Hubbard runs keep the distributed layout), checkpoints,
-  `u_source` (cRPA handoff), forces, stress, relaxation and the non-SCF
-  commands (`[bands]`, `[dos]`, `[nscf]`, `[response]`, `[rpa]`,
-  `[subspace]`, `[crpa]`, `[relax]`) reject with the key named. An
-  insulator's unpolarized state is the collinear run at `total_moment = 0`
-  (equal to the unpolarized FD result within 6.5e-13 Ha on the synthetic
-  gate).
+- Check the [reference SCF sectors](reference/agent-capabilities.md#electronic-scf)
+  before combining spin, occupations and mixing. Keep the strict oracle,
+  runtime steering, k-point pools, automatic cRPA handoff and response
+  outside the Hubbard path. The [active-U derivative scope](roadmap/README.md#dftu-derivative-update-2026-12-14)
+  covers serial NC pure PW, fixed occupations and atomic or ortho-atomic
+  projectors for forces and frozen-Miller stress. It excludes relaxation,
+  Pulay assessment, PW+AO and multi-rank derivatives.
 - Every `U_eff = 0`: no operator, no mixer block, no energy change
   (bit-identical to the run without `[hubbard]`); the occupation matrices are
   still reported.
@@ -1995,7 +1996,7 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
   capacity-1.0 `hubbard_pdos_up.csv` and `hubbard_pdos_dn.csv` alongside
   `DOSCAR` (`ISPIN=2`). Non-Hubbard collinear `[mixed_basis]` post-SCF,
   unpolarized Fermi-Dirac `+U` post-SCF, shared `[workflow]` stages with
-  `[hubbard]` or `[mixed_basis]`, active-`U` forces/stress/relax/MD/phonon,
+  `[hubbard]` or `[mixed_basis]`, active-`U` relaxation/MD/phonons,
   response/RPA/subspace/cRPA, USPP/PAW, noncollinear/SOC, `chebyshev` with
   `[mixed_basis]`, and collinear `+U` checkpoint/restart remain fail-closed.
   See [agent capability scope](reference/agent-capabilities.md#electronic-scf)
@@ -2044,7 +2045,8 @@ prolonged smooth to dense by Fourier copy on the smooth sphere (ADR 0033
 `GridTransfer`, exact adjoint pair). For NC the converged energy then differs
 from the 4x run only by the finer sampling of XC (and NLCC).
 
-S2a scope of the dual grid: reference production path on the complex k path
+For current dual-grid USPP/PAW spectra see [the #252 checks](../tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md).
+The following restrictions describe the original S2a reference implementation on the complex k path
 (Gamma runs switch to it automatically), fixed occupations, Fermi-Dirac and
 fixed collinear spin, serial, threads, MPI G distribution and k pools. It fails
 closed with a named error for `symmetry.mode = "auto"`, forces, stress,
@@ -2072,13 +2074,12 @@ eps S x` with `S = 1 + sum |beta> q <beta|` (`q` from the file's `Q(r)`, never
 and updates `D^eff = D^0 + int V_eff Q` every map. Kept H X is disabled
 (`disabled: uspp_paw`).
 
-Named rejections with an ultrasoft species: `symmetry.mode = "auto"`, collinear
+The original S2c implementation rejected these combinations with an ultrasoft species: `symmetry.mode = "auto"`, collinear
 spin and starting magnetization, forces, stress and relaxation (derivative
 ledger rows `uspp_overlap`, `uspp_augmentation`; stage S4), bands/DOS/NSCF,
 response/RPA/subspace/cRPA, DFT+U, solvation, embedding, mixed basis, D3
 dispersion, grand-canonical occupations, `REFSCF_RMM`, the strict reference
-path, and checkpoints/restart. This was the S2c rejection list, not the current
-all-stage limit.
+path, and checkpoints/restart. See [current task limits](reference/agent-capabilities.md#electronic-scf) before rejecting a request.
 
 `results.json` gains an additive `uspp` object only for ultrasoft runs:
 `ecutwfc_ry`, `ecutrho_ry`, `smooth_grid`, `dense_grid`,
@@ -2181,6 +2182,16 @@ Fixed-occupation inputs whose converged ground-state SCF has a vanishing band ga
 - `phonon_gamma.csv`: written when Gamma is present in `q_points`, with the same `raw_*` and `asr_*` columns as finite-difference runs.
 - `phonon_bands.csv`: all requested `q_points` and modes (`q_kind = "dfpt_direct"`, matching the 18-column finite-difference CSV layout).
 
+## Experimental KKR and CPA
+
+Use `baandi kkr INPUT.toml --validate-only` to check the dedicated KKR deck
+and potential files before `baandi kkr INPUT.toml --output-dir DIR`.
+The [native interface](../crates/dft-cli/src/kkr/mod.rs) supports experimental
+nonmagnetic spherical ASA and single-site CPA. For Ag50Pd50 use converged
+pure Ag and Pd checkpoints. See the [failed atomic starts and cross-code differences](validation/kkr-cpa-threeway-report.md).
+`baandi kkr-preflight` audits external decks. `baandi kkr-import-must` converts
+potential data. Neither performs a KKR solve.
+
 ## Zero-bias bulk transmission
 
 For a periodic orthonormal Hamiltonian, use the standalone Phase 2a command
@@ -2199,6 +2210,11 @@ option enables SMV disentanglement relative to the VBM or Fermi level.
 See the [receipt and singular band-centre limit](validation/negf-phase2-p2a.md).
 This command assumes uniform leads at zero bias. It is outside the TOML task
 and shared workflow inventories.
+
+For different leads and a central region, use [`baandi negf-device`](validation/negf-phase2-p2b.md)
+with separate hopping files. [`baandi negf-iv`](validation/negf-phase3-iv.md)
+computes a finite-bias current with a fixed Hamiltonian. The self-consistent
+model below takes a different input.
 
 ## Model-only 3D Poisson-NEGF (`[negf_poisson_3d_model]`)
 

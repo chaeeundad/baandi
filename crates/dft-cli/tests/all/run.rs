@@ -641,7 +641,7 @@ fn expressions_preserve_energy_and_record_resolutions() {
     let plain = c.json("plain", "results.json");
     // Switch manifest (work order A1): the whole table, effective value and source.
     let switches = plain["scf"]["switches"].as_object().unwrap();
-    assert_eq!(switches.len(), 92); // BAANDI_CES_EXCHANGE, BAANDI_PAW_MIX_MODE, three PAW-SPEED switches, BAANDI_NC_XC_UNPOLARIZED_C, the USPP-QIJ/SLAB-VAC switches, BAANDI_NO_NOTIFY, BAANDI_TEST_HANDOFF_DIR and BAANDI_TEST_SAFE_POINT_DIR.
+    assert_eq!(switches.len(), 94); // REFSCF_START_RANDOM and its amplitude (START-COMPLETENESS-227), BAANDI_CES_EXCHANGE, BAANDI_PAW_MIX_MODE, three PAW-SPEED switches, BAANDI_NC_XC_UNPOLARIZED_C, the USPP-QIJ/SLAB-VAC switches, BAANDI_NO_NOTIFY, BAANDI_TEST_HANDOFF_DIR and BAANDI_TEST_SAFE_POINT_DIR.
     assert!(switches.get("BAANDI_BUFFER_TOL").is_none());
     let expected_keys = [
         "band_accuracy",

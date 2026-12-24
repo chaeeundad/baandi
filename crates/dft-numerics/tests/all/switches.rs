@@ -240,8 +240,9 @@ fn legacy_defaults_are_unchanged() {
     // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, polarized path by default (#158; distinct switch).
     assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
     // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches, NC_XC_UNPOLARIZED_C,
-    // three USPP-QIJ/SLAB-VAC switches, NO_NOTIFY, TEST_HANDOFF_DIR and TEST_SAFE_POINT_DIR.
-    assert_eq!(TABLE.len(), 92);
+    // three USPP-QIJ/SLAB-VAC switches, NO_NOTIFY, TEST_HANDOFF_DIR, TEST_SAFE_POINT_DIR and the
+    // two START-COMPLETENESS-227 start switches (REFSCF_START_RANDOM and its amplitude).
+    assert_eq!(TABLE.len(), 94);
 }
 
 #[test]

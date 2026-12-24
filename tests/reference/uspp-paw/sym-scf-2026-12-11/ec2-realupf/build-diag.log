@@ -1,0 +1,34 @@
+start 2026-12-11T11:33:15+00:00 base bb294cf8 (git archive) + tests/uspp_paw_symmetry_real_diag.rs sha256 f69a3e67c65b9f2f7d26612c0409a6f85c175bfd22b800964689563235d00654
+   Compiling url v2.5.8
+   Compiling rand_distr v0.5.1
+   Compiling simba v0.9.1
+   Compiling npyz v0.8.4
+   Compiling unic-ucd-common v0.9.0
+   Compiling ndarray v0.17.2
+   Compiling exmex v0.21.0
+   Compiling primal-check v0.3.4
+   Compiling dft-mpi v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-mpi)
+   Compiling rustfft v6.4.1
+   Compiling nalgebra v0.35.0
+   Compiling faer v0.24.4
+   Compiling nalgebra v0.34.2
+   Compiling validify v2.0.0
+   Compiling serde_with v3.24.0
+   Compiling env_logger v0.11.11
+   Compiling quick-xml v0.39.4
+   Compiling upf v0.1.1
+   Compiling dft-geometry v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-geometry)
+   Compiling num-dual v0.13.7
+   Compiling dft-upf v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-upf)
+   Compiling dft-basis v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-basis)
+   Compiling xcx v0.3.1
+   Compiling dft-numerics v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-numerics)
+   Compiling dft-solvers v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src-diag/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 1m 20s
+  Executable tests/uspp_paw_symmetry_real_diag.rs (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/target-diag/release/deps/uspp_paw_symmetry_real_diag-769c4bb102c58e9e)
+build_rc=0
+247b3ce09211c91c0b7e8a36a6f7b4bc9cae99c0e869856ff706cf34811011b5  /home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/target-diag/release/deps/uspp_paw_symmetry_real_diag-769c4bb102c58e9e
+end 2026-12-11T11:34:36+00:00

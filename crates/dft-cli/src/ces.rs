@@ -1570,6 +1570,9 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         let mut total_file_io_s = init_io_clock.elapsed().as_secs_f64();
 
         let config = Config::parse_at(&orig_text, opts.input)?;
+        if config.hubbard.is_some() {
+            return Err("hubbard: DFT-CES is unsupported with [hubbard]".into());
+        }
         let orig_base_dir = base_dir_of(opts.input);
         let prepared = config.prepare()?;
         let dims = config.resolved_fft_grid_dims(&prepared)?;

@@ -1,10 +1,10 @@
 # Native Molecular Dynamics and Phonon Workflows Roadmap
 
-Status: Phase 1 in active implementation (`dft-md-phonons`, single-owner AGY swarm).
+Phase 1 merged in #209 and #210. #217 adds FD timing and #231 adds [restricted DFPT](../reference/agent-capabilities.md#phonons-and-md). See the [Si receipts](../../tests/reference/phonon_dfpt/) and [current roadmap](README.md).
 
 ## Scope Separation: Phase 1 vs Follow-Up Phases
 
-### Phase 1 (Current Target — Separate MD and Phonon PR Drafts)
+### Phase 1 (Merged scope)
 Coupled strictly to BAANDI's native norm-conserving (NC) pure plane-wave SCF
 and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`,
 `symmetry.mode = "off"`, fixed cell, single-rank / threads-only verified first):
@@ -16,7 +16,7 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
    - `ForceEvaluator` trait and `NcPurePwEvaluator` wrapping `refscf::api::solve`
      with fail-closed convergence/verification enforcement and transactional
      no-mutation behavior on SCF failure.
-2. **Phase 1A — Fixed-Cell Born-Oppenheimer MD (separate PR draft `feat/native-bomd-nve`):**
+2. **Phase 1A — Fixed-Cell Born-Oppenheimer MD (#209):**
    - Microcanonical (`NVE`) symplectic Velocity Verlet integrator at fixed cell.
    - Initial velocity specification (explicit or deterministic seeded
      Maxwell-Boltzmann with optional COM momentum removal).
@@ -46,7 +46,11 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
      - **Explicit fail-closed rejection of legacy `v1` checkpoints:** `load_restart_with_limit`
        rejects legacy `version 1` full-history `restart.json` files fail-closed with an
        explicit `version 1` vs `version 2` migration error and never silently mutates
-       or rewrites legacy files.
+       or rewrites legacy files. Keep existing v1 runs and their original
+       executable if continuation is needed; use a separate output directory for
+       new v2 runs. No converter is provided. Consumers of the old embedded
+       trajectory must read `md.csv` and `trajectory.extxyz` instead; v2
+       `results.json` exposes summary, latest-frame and stream metadata only.
      - `md.csv` and `trajectory.extxyz` are written append-only with incremental
        `sha2::Sha256` hashing (`O(N_atoms)` per step, `O(1)` RAM) using a strict
        two-phase commit order (`stream append + flush/sync` -> bounded atomic
@@ -67,7 +71,7 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
      flat-size & flat-RSS streaming gate, forced-stop / torn-append / corruption /
      oversize-rollback / legacy-`v1`-rejection fail-closed matrix, and small
      physical NC pure-PW BOMD conservation check.
-3. **Phase 1B — Central Finite-Difference Phonons (separate PR draft `feat/native-fd-phonons`):**
+3. **Phase 1B — Central Finite-Difference Phonons (#210):**
    - `symmetry = off` central finite-difference Cartesian displacements (`+-delta`)
      producing raw force constants `Phi_ij = -(F_j(+d_i) - F_j(-d_i)) / (2 delta)`.
    - Mass-weighted dynamical matrix `D(q)` at `Gamma` (`1x1x1`) and verified
@@ -83,15 +87,13 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
      pure-PW system checked against an independent energy-curvature / external
      diagonalization oracle.
 
-### Phase 2+ (Explicitly Deferred — Tracked Separately After Stage A Lands)
+### Phase 2+ (Follow-ups, including draft #213)
 - **Electronic `IonicSeed` Binary Sidecar:** optional binary sidecar for warm-start
   preservation across process restarts without JSON bloat (complementing Stage A's
   `v2` bounded `O(N_atoms)` checkpoint and append-only streamed outputs).
 - **Stage B — Thermostats & Barostats:** `NVT` (Bussi-Donadio-Parrinello CSVR,
   Nosé-Hoover chains, Langevin) and `NPT` variable-cell dynamics.
-- **DFPT (Density Functional Perturbation Theory):** linear-response Sternheimer
-  equations for arbitrary `q` without supercells and LO-TO Born effective
-  charges / dielectric coupling.
+- **DFPT (Density Functional Perturbation Theory):** extend the merged Sternheimer path to polar LO–TO corrections with Born effective charges and dielectric coupling.
 - **Multi-Rank MPI Orchestration:** parallel evaluation across independent
   displacements / multi-rank SCF communicators and distributed trajectory I/O.
 - **Additional Physics Combinations:** USPP/PAW, collinear spin, Fermi-Dirac

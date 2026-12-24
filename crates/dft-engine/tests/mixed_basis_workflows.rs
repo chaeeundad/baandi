@@ -332,12 +332,71 @@ fn pwao_nscf_rejects_chebyshev_spin_and_excess_bands() {
     .to_string();
     assert!(err_cheb.contains("chebyshev"), "{err_cheb}");
 
-    let err_spin = nscf_bands_with(
+    // Invalid/noncollinear spin channel counts (0 or 4 channels) must fail closed
+    // (1 = unpolarized and 2 = collinear spin are supported).
+    let err_noncollinear = nscf_bands_with(
         StartInput {
             cell: &cell,
             atoms: &atoms,
             potentials: &species,
             options: &opts,
+        },
+        &[
+            dummy_density.clone(),
+            dummy_density.clone(),
+            dummy_density.clone(),
+            dummy_density.clone(),
+        ],
+        &points,
+        BandOptions::new(4, 1e-8, BandSolver::Dense),
+        &Serial,
+        &mut NoStore,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err_noncollinear.contains("1 (unpolarized) or 2 (collinear spin)"),
+        "{err_noncollinear}"
+    );
+
+    let err_empty_spin = nscf_bands_with(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts,
+        },
+        &[],
+        &points,
+        BandOptions::new(4, 1e-8, BandSolver::Dense),
+        &Serial,
+        &mut NoStore,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err_empty_spin.contains("1 (unpolarized) or 2 (collinear spin)"),
+        "{err_empty_spin}"
+    );
+
+    // Non-staged public nscf_bands_with must reject 2-spin [hubbard] inputs.
+    let mut hub_opts = opts.clone();
+    hub_opts.hubbard = Some(Box::new(dft_engine::refscf::hubbard::HubbardModel {
+        projector: dft_physics::hubbard::ProjectorKind::Atomic,
+        mixing: dft_engine::refscf::hubbard::HubbardMixing::Joint,
+        shells: vec![dft_engine::refscf::hubbard::HubbardShell {
+            species: "Xx".to_owned(),
+            channel: 0,
+            u_ha: 0.1,
+            j_ha: 0.0,
+        }],
+    }));
+    let err_hub = nscf_bands_with(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &hub_opts,
         },
         &[dummy_density.clone(), dummy_density.clone()],
         &points,
@@ -347,7 +406,7 @@ fn pwao_nscf_rejects_chebyshev_spin_and_excess_bands() {
     )
     .unwrap_err()
     .to_string();
-    assert!(err_spin.contains("spin-unpolarized"), "{err_spin}");
+    assert!(err_hub.contains("hubbard"), "{err_hub}");
 
     // Undersized density grid must still be rejected by FftGridSpec::new.
     let err_small = nscf_bands_with(

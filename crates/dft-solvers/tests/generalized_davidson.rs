@@ -491,3 +491,61 @@ fn dependent_start_is_rejected() {
         assert!(ref_davidson_generalized::solve(comm, &mut op, &good, &hd, &bad_s, o).is_err());
     });
 }
+
+#[test]
+fn generalized_occupied_residual_guard_enforces_s_metric_bound() {
+    let dim = 24;
+    let bands = 4;
+    let occupied = 2;
+    let (h, s) = pencil(dim, &spectra(dim)[0].1, 31);
+    let mut o = Options::new(bands, 5e-14, occupied);
+    o.max_iterations = 200;
+    o.return_hx = true;
+    let r_tol = o.occupied_residual_threshold(0).unwrap();
+    assert!(o.occupied_residual_threshold(occupied).is_none());
+
+    for ranks in [1, 4] {
+        simulate(ranks, |comm| {
+            let rows = local_rows(dim, comm.rank(), comm.size());
+            let x0 = start(&rows, bands, 11);
+            let mut op = Dense {
+                h: h.clone(),
+                s: Some(s.clone()),
+                rows,
+                pool: None,
+            };
+            let (hd, sd) = diagonals(&op);
+            let sol = ref_davidson_generalized::solve(comm, &mut op, &x0, &hd, &sd, o).unwrap();
+            assert!(sol.converged[..occupied].iter().all(|&v| v));
+            assert!(sol.s_orthonormality_defect <= 1e-12);
+            for (b, &res) in sol.residual_norms.iter().enumerate().take(occupied) {
+                assert!(
+                    res < r_tol,
+                    "ranks {ranks} band {b} S-metric residual {res:e} >= r_tol {r_tol:e}"
+                );
+            }
+
+            // Conditional generalized behavior: NSCF sentinel and early-SCF 1e-6 Ha
+            // do not activate the tight residual guard.
+            let mut o_nscf = Options::new(bands, f64::MIN_POSITIVE, bands);
+            o_nscf.max_iterations = 200;
+            assert!(o_nscf.occupied_residual_threshold(0).is_none());
+            let sol_nscf =
+                ref_davidson_generalized::solve(comm, &mut op, &x0, &hd, &sd, o_nscf).unwrap();
+            assert!(
+                sol_nscf.record.iterations.len() < o_nscf.max_iterations,
+                "ranks {ranks}: generalized NSCF sentinel collapsed"
+            );
+            assert!(sol_nscf.s_orthonormality_defect <= 1e-12);
+
+            let mut o_early = Options::new(bands, 1e-6, occupied);
+            o_early.max_iterations = 200;
+            assert!(o_early.occupied_residual_threshold(0).is_none());
+            let sol_early =
+                ref_davidson_generalized::solve(comm, &mut op, &x0, &hd, &sd, o_early).unwrap();
+            assert!(sol_early.converged[..occupied].iter().all(|&v| v));
+            assert!(sol_early.s_orthonormality_defect <= 1e-12);
+            assert!(sol_early.record.iterations.len() < sol_nscf.record.iterations.len());
+        });
+    }
+}

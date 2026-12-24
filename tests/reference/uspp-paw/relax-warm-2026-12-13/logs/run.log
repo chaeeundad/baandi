@@ -1,0 +1,30 @@
+== head b6df0274c51a06a184cbb075302cb0b9115c337a diff d32eacdf9d8908c1 2026-12-13T11:11:39Z
+== disk free 41G
+== fmt rc=0
+== engine test binary /home/ec2-user/baandi-validation/work/claude-main-relaxwarm-b6df0274/target/release/deps/uspp_paw_relax_warm-694cfc9192166567 e9c05c7e75f03296
+== cli test binary /home/ec2-user/baandi-validation/work/claude-main-relaxwarm-b6df0274/target/release/deps/uspp_paw_relax_warm_cli-7f33ef942b00a406 5f1afc779b4b99e1
+== dft-cli build rc=0 sha256 13e19d132c14ce9d699d25b3293940cfe3afe157bfaaa93bc1ea40582449b6a9
+== cli tests
+test augmented_warm_start_rejections_are_named ... WARM CLI rejection nc: SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+test paw_fixed_cell_warm_on_off ... WARM CLI paw-ions frame 0: off "fresh" E -5.410169726338 Ha SCF 17 | on "fresh" E -5.410169726338 Ha SCF 17 | |dE| 0.00e0 Ha; fallback null
+test paw_variable_cell_warm_on_off ... WARM CLI paw-cell frame 0: off "fresh" E -5.410169726338 Ha SCF 17 | on "fresh" E -5.410169726338 Ha SCF 17 | |dE| 0.00e0 Ha; fallback null
+test uspp_fixed_cell_warm_on_off ... WARM CLI uspp-ions frame 0: off "fresh" E -6.040303956552 Ha SCF 20 | on "fresh" E -6.040303956552 Ha SCF 20 | |dE| 0.00e0 Ha; fallback null
+test uspp_variable_cell_warm_on_off ... WARM CLI uspp-cell frame 0: off "fresh" E -6.040303956552 Ha SCF 20 | on "fresh" E -6.040303956552 Ha SCF 20 | |dE| 0.00e0 Ha; fallback null
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.28s
+wall 31.28 s
+rc=0
+== synthetic
+test synthetic_bad_seeds_are_refused_by_name_or_converge ... WARM bad seed USPP non-finite: refused by name: InvalidInput("USPP/PAW warm start: seed orbital shape (band count or basis) or non-finite v
+test synthetic_paw_fixed_cell_cold_equals_warm ... WARM synthetic PAW ions geometry 1: E_cold -5.404482440978 Ha |dE| 2.46e-13 Ha, max|dF| 1.99e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations
+test synthetic_paw_variable_cell_cold_equals_warm ... WARM synthetic PAW cell geometry 1: E_cold -5.431285930189 Ha |dE| 4.88e-14 Ha, max|dF| 1.54e-7 Ha/Bohr, max|dsigma| 1.00e-9 Ha/Bohr^3; SCF iterat
+test synthetic_uspp_fixed_cell_cold_equals_warm ... WARM synthetic USPP ions geometry 1: E_cold -4.361421984710 Ha |dE| 1.33e-13 Ha, max|dF| 3.49e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iteratio
+test synthetic_uspp_variable_cell_cold_equals_warm ... WARM synthetic USPP cell geometry 1: E_cold -4.388144025436 Ha |dE| 1.24e-14 Ha, max|dF| 2.08e-7 Ha/Bohr, max|dsigma| 6.85e-10 Ha/Bohr^3; SCF ite
+test synthetic_warm_forces_match_finite_differences ... WARM FD synthetic USPP atom 1 axis 0: analytic -3.8067655003e-2 fd -3.8067603246e-2 |diff| 5.18e-8 Ha/Bohr
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 28.88s
+wall 28.88 s
+rc=0
+== real uspp-si WARM uspp-si: wall 324 s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 323.70s wall 323.70 s  rc=0
+== real uspp-mgo WARM uspp-mgo: wall 213 s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 213.33s wall 213.33 s  rc=0
+== real paw-si WARM paw-si: wall 1210 s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1209.78s wall 1209.78 s  rc=0
+== real paw-mgo WARM paw-mgo: wall 1313 s test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1313.38s wall 1313.39 s  rc=0
+FINAL DONE 2026-12-13T12:06:52Z

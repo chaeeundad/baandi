@@ -1,0 +1,28 @@
+
+running 1 test
+test real_dataset_cold_equals_warm_and_finite_differences ... WARM real: SCF threshold 5e-15 Ha (both arms), parts ["ions", "cell", "fd"]
+WARM paw-mgo ions geometry 1: E_cold -91.624083319727 Ha |dE| 5.12e-13 Ha, max|dF| 2.48e-9 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 64 warm 51
+WARM paw-mgo ions geometry 1 residuals cold: 3.4e-1 3.3e-1 6.2e-1 1.1e-1 1.5e-1 3.0e-2 2.5e-2 2.6e-2 2.8e-2 2.2e-2 2.4e-2 1.5e-2 6.8e-3 6.7e-3 1.3e-2 2.5e-3 2.0e-3 2.3e-3 4.3e-3 8.3e-3 2.3e-3 3.2e-4 9.7e-4 5.1e-4 5.9e-5 5.1e-5 4.5e-5 2.9e-5 1.5e-5 2.6e-5 2.6e-5 3.0e-5 1.2e-5 1.5e-5 1.4e-5 1.9e-5 1.5e-5 5.4e-6 5.3e-6 3.2e-6 2.1e-6 9.1e-7 6.5e-7 3.8e-7 2.8e-7 4.1e-7 2.6e-7 1.8e-7 2.8e-7 9.1e-8 6.1e-8 7.4e-8 5.4e-8 4.2e-8 2.8e-8 1.1e-8 7.8e-9 2.8e-9 2.0e-9 1.9e-9 2.0e-9 1.6e-9 2.1e-9 1.2e-9
+WARM paw-mgo ions geometry 1 residuals warm: 6.8e-2 9.0e-3 3.8e-3 2.2e-3 4.7e-4 4.7e-4 4.6e-4 5.2e-4 6.1e-4 9.3e-4 8.1e-4 9.6e-4 8.9e-4 1.6e-3 1.7e-3 1.9e-3 1.6e-3 1.5e-3 1.4e-3 2.7e-4 1.8e-4 1.3e-4 4.4e-5 2.7e-5 1.2e-5 1.0e-5 1.4e-5 4.7e-6 5.2e-6 1.6e-6 1.2e-6 4.0e-7 5.1e-7 4.1e-7 2.2e-7 1.2e-7 6.4e-8 1.0e-7 1.0e-7 4.8e-8 4.2e-8 3.1e-8 2.6e-8 1.6e-8 1.6e-8 8.4e-9 6.2e-9 5.3e-9 1.9e-9 1.5e-9 9.5e-10
+WARM paw-mgo ions geometry 2: E_cold -91.623946895506 Ha |dE| 2.13e-13 Ha, max|dF| 4.09e-9 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 82 warm 47
+WARM paw-mgo ions geometry 2 residuals cold: 3.3e-1 2.7e-1 5.3e-1 3.5e-1 1.3e-1 2.7e-2 3.4e-2 3.5e-2 4.0e-2 4.3e-2 3.4e-2 2.6e-2 6.2e-3 1.1e-2 3.1e-3 5.3e-3 1.8e-3 1.6e-3 1.2e-3 2.9e-3 3.0e-3 3.4e-3 2.0e-3 5.3e-3 4.0e-3 3.2e-3 6.4e-4 4.2e-4 9.1e-4 3.9e-4 9.3e-5 3.1e-5 5.1e-5 1.7e-5 1.5e-5 1.5e-5 1.3e-5 1.2e-5 1.4e-5 1.4e-5 1.1e-5 9.9e-6 1.2e-5 1.6e-5 2.1e-5 1.7e-5 1.5e-5 1.4e-5 4.2e-6 6.4e-6 2.9e-6 6.8e-6 2.3e-6 9.1e-7 1.7e-7 2.2e-7 2.4e-7 1.7e-7 4.2e-8 5.4e-8 5.1e-8 2.6e-8 4.0e-8 4.9e-8 6.6e-8 3.7e-8 2.0e-8 2.8e-8 3.1e-8 1.8e-8 8.0e-9 2.1e-8 1.9e-8 3.7e-8 1.5e-8 5.7e-9 4.3e-9 8.4e-9 1.2e-8 5.9e-9 2.2e-9 2.4e-9
+WARM paw-mgo ions geometry 2 residuals warm: 8.3e-2 9.8e-3 4.8e-3 2.6e-3 9.5e-4 6.8e-4 4.7e-4 2.5e-4 1.5e-4 2.9e-4 3.9e-5 4.1e-5 2.6e-5 3.4e-5 8.7e-6 6.2e-6 6.5e-6 1.7e-5 1.9e-5 7.6e-6 3.8e-6 3.9e-6 9.4e-7 8.9e-7 2.8e-6 2.1e-6 6.2e-7 1.2e-6 7.3e-7 1.0e-6 8.3e-7 7.3e-7 1.2e-6 1.9e-6 5.7e-7 3.1e-7 2.2e-7 2.2e-7 1.5e-7 7.1e-8 2.4e-8 1.9e-8 9.6e-9 4.4e-9 2.7e-9 3.8e-9 1.4e-9
+WARM paw-mgo ions: worst |dE| 5.12e-13 Ha, max|dF| 4.09e-9 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3 over 2 warm geometries
+WARM paw-mgo cell geometry 1: E_cold -91.624253308824 Ha |dE| 5.83e-13 Ha, max|dF| 8.47e-10 Ha/Bohr, max|dsigma| 4.15e-11 Ha/Bohr^3; SCF iterations cold 57 warm 61
+WARM paw-mgo cell geometry 1 residuals cold: 3.3e-1 2.5e-1 5.1e-1 1.3e-1 1.8e-2 1.9e-2 3.6e-2 2.8e-2 2.5e-2 1.7e-2 9.6e-3 5.7e-3 4.5e-3 1.9e-3 3.5e-3 1.8e-3 2.8e-4 1.5e-4 5.1e-4 9.0e-5 4.0e-4 4.3e-5 3.0e-5 4.3e-5 5.4e-5 1.6e-5 1.2e-5 5.4e-6 4.5e-6 9.1e-6 8.0e-6 6.3e-6 3.5e-6 1.6e-6 1.8e-6 1.3e-6 1.0e-6 2.3e-6 5.3e-7 5.0e-7 9.3e-7 3.7e-7 1.3e-7 3.0e-8 1.1e-7 1.8e-8 3.1e-8 5.6e-9 1.9e-9 1.5e-9 1.9e-9 8.6e-10 1.2e-9 9.7e-10 1.1e-9 1.2e-9 9.9e-10
+WARM paw-mgo cell geometry 1 residuals warm: 5.7e-2 2.3e-2 1.0e-2 1.0e-2 5.3e-3 3.8e-3 1.5e-3 9.5e-4 3.5e-4 3.7e-4 2.9e-4 3.0e-4 2.6e-4 1.1e-4 1.1e-4 5.2e-5 6.0e-5 6.8e-5 5.9e-5 3.8e-5 1.3e-5 7.9e-6 3.8e-6 2.2e-6 6.7e-6 6.4e-6 6.3e-6 6.5e-6 6.4e-6 6.4e-6 5.2e-6 4.0e-6 1.4e-6 5.8e-7 4.7e-7 4.2e-7 2.3e-7 1.3e-7 4.2e-8 3.3e-8 3.4e-8 1.0e-8 6.8e-9 7.3e-9 7.0e-9 7.8e-9 4.0e-9 6.3e-9 1.8e-8 1.0e-8 8.7e-9 6.5e-9 6.5e-9 6.0e-9 8.2e-9 8.3e-9 9.9e-9 8.6e-9 4.2e-9 1.5e-9 1.3e-9
+WARM paw-mgo cell geometry 2: E_cold -91.623849842000 Ha |dE| 1.17e-12 Ha, max|dF| 1.62e-9 Ha/Bohr, max|dsigma| 7.31e-11 Ha/Bohr^3; SCF iterations cold 75 warm 52
+WARM paw-mgo cell geometry 2 residuals cold: 3.3e-1 2.7e-1 4.6e-1 1.6e-1 3.9e-2 3.3e-2 4.1e-2 4.5e-2 2.4e-2 1.8e-2 1.7e-2 2.0e-2 8.3e-3 3.1e-3 8.8e-3 5.6e-3 5.9e-3 3.0e-3 2.7e-3 2.3e-3 4.0e-3 2.0e-3 7.1e-4 1.1e-3 4.2e-4 2.6e-4 1.0e-4 5.8e-5 9.9e-5 7.6e-6 1.4e-5 1.3e-5 1.5e-5 6.7e-6 1.7e-5 4.0e-6 5.3e-6 2.9e-6 4.5e-6 3.1e-6 2.2e-6 2.6e-6 2.2e-6 2.1e-6 2.7e-6 1.2e-6 1.0e-6 5.1e-7 9.2e-7 1.3e-6 1.4e-6 1.4e-6 1.1e-6 1.2e-6 1.2e-6 1.2e-6 1.1e-6 2.3e-7 6.3e-8 1.0e-7 1.9e-8 1.6e-8 4.6e-9 9.4e-9 3.9e-9 8.9e-9 1.0e-8 1.1e-8 6.4e-9 6.7e-9 3.9e-9 1.8e-9 2.6e-9 1.2e-9 1.1e-9
+WARM paw-mgo cell geometry 2 residuals warm: 8.1e-2 2.5e-2 1.1e-2 8.0e-3 5.0e-3 2.4e-3 8.7e-4 3.9e-4 2.5e-4 1.8e-4 1.4e-4 1.3e-4 1.3e-4 4.1e-5 4.6e-5 4.7e-5 4.2e-5 4.8e-5 5.7e-5 6.8e-5 8.1e-5 7.2e-5 6.6e-5 6.0e-5 3.5e-5 3.2e-5 1.0e-5 3.1e-6 4.3e-6 2.6e-6 1.4e-6 4.2e-7 1.7e-6 2.1e-6 2.3e-6 2.4e-6 2.5e-6 2.6e-6 2.7e-6 2.8e-6 2.4e-6 1.4e-6 1.2e-6 5.4e-7 2.7e-7 2.6e-8 2.9e-8 8.9e-9 2.7e-9 4.9e-9 2.5e-9 1.4e-9
+WARM paw-mgo cell: worst |dE| 1.17e-12 Ha, max|dF| 1.62e-9 Ha/Bohr, max|dsigma| 7.31e-11 Ha/Bohr^3 over 2 warm geometries
+WARM FD paw-mgo atom 1 axis 0: analytic -1.4369778492e-3 fd -1.4369809804e-3 |diff| 3.13e-9 Ha/Bohr
+WARM FD paw-mgo atom 1 axis 1: analytic -1.9058498152e-3 fd -1.9058548659e-3 |diff| 5.05e-9 Ha/Bohr
+WARM FD paw-mgo atom 1 axis 2: analytic -1.6734559312e-3 fd -1.6734581294e-3 |diff| 2.20e-9 Ha/Bohr
+WARM FD paw-mgo: max |F - F_fd| 5.05e-9 Ha/Bohr (gate 1e-4)
+WARM paw-mgo: wall 1313 s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1313.38s
+
+wall 1313.39 s
+rc=0

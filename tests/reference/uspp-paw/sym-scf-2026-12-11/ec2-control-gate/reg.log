@@ -1,0 +1,95 @@
+start 2026-12-11T11:44:58+00:00 base bb294cf8 + patch 49b83c771a8fe2e6 rustc 1.99.1 (58cf8f9c3 2026-10-13)
+Diff in /home/ec2-user/baandi-validation/work/claude-main-control-gate-ef593bde/src/crates/dft-engine/tests/paw_scf.rs:2671:
+         grid_override: Some([15, 15, 9]),
+         ..options(6)
+     };
+-    let fmt = |v: &[f64]| v.iter().map(|e| format!("{e:.5}")).collect::<Vec<_>>().join(" ");
++    let fmt = |v: &[f64]| {
++        v.iter()
++            .map(|e| format!("{e:.5}"))
++            .collect::<Vec<_>>()
++            .join(" ")
++    };
+     let gamma_block = |r: &electronic::Run| -> usize {
+         r.blocks[0]
+             .iter()
+Diff in /home/ec2-user/baandi-validation/work/claude-main-control-gate-ef593bde/src/crates/dft-engine/tests/paw_scf.rs:2738:
+     let target = target.unwrap();
+     // (2)+(3) The start subspaces.
+     let mut twelve: Vec<(String, Vec<dft_physics::data::Complex64>)> = Vec::new();
+-    for (list, points) in [("full list", full.clone()), ("irreducible list", prepared.points().to_vec())] {
++    for (list, points) in [
++        ("full list", full.clone()),
++        ("irreducible list", prepared.points().to_vec()),
++    ] {
+         for bands in [12usize, 16] {
+             let o = opts(bands);
+             let s = start_kpoints(
+Diff in /home/ec2-user/baandi-validation/work/claude-main-control-gate-ef593bde/src/crates/dft-engine/tests/paw_scf.rs:2772:
+             let gram_defect = (0..xg.cols())
+                 .flat_map(|i| (0..xg.cols()).map(move |j| (i, j)))
+                 .map(|(i, j)| {
+-                    let d: dft_physics::data::Complex64 =
+-                        xg.column(i).iter().zip(xg.column(j)).map(|(a, b)| a.conj() * b).sum();
++                    let d: dft_physics::data::Complex64 = xg
++                        .column(i)
++                        .iter()
++                        .zip(xg.column(j))
++                        .map(|(a, b)| a.conj() * b)
++                        .sum();
+                     (d - if i == j { 1.0 } else { 0.0 }).norm()
+                 })
+                 .fold(0.0_f64, f64::max);
+Diff in /home/ec2-user/baandi-validation/work/claude-main-control-gate-ef593bde/src/crates/dft-engine/tests/paw_scf.rs:2796:
+         .fold(0.0_f64, |m, (p, q)| m.max((p - q).norm()));
+     println!(
+         "[start] 12-band Gamma start, full vs irreducible list: bitwise equal {}, max |diff| {max_diff:.1e}",
+-        a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
++        a.len() == b.len()
++            && a.iter()
++                .zip(b)
++                .all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
+     );
+ }
+ 
+fmt_rc=1
+    Checking dft-response v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-control-gate-ef593bde/src/crates/dft-response)
+    Checking dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-control-gate-ef593bde/src/crates/dft-engine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 38s
+clippy_rc=0
+== feature leak: production dependency graph of dft-cli (normal edges only)
+0
+leak_check_done
+    Finished `dev` profile [optimized + debuginfo] target(s) in 3m 14s
+cli_build_rc=0
+test result: ok. 97 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.34s
+lib_rc=0
+test p4_reference_band_diagnostic ... ignored, diagnostic: spec section 10.3, run with --ignored --nocapture
+test p4_twelve_band_start_isolation ... ignored, diagnostic: spec section 10.6, run with --ignored --nocapture
+test augmented_symmetry_rejects_collinear_spin ... ok
+test paw_joint_and_lagged_mixing_reach_the_same_state ... ok
+test paw_one_centre_rank_distribution_is_bit_identical ... ignored, 26 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_one_centre_rank_distribution_is_bit_identical
+test paw_output_energy_only_is_bit_identical_in_the_scf ... ignored, 14 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_output_energy_only_is_bit_identical_in_the_scf
+test original_sharp_synthetic_set_fails_closed_in_the_xc_audit ... ok
+test paw_pbe_c_polarized_path_is_bit_identical_in_the_scf ... ignored, 28 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_pbe_c_polarized_path_is_bit_identical_in_the_scf
+test paw_one_center_derivative_at_the_converged_occupancy ... ok
+test paw_ranks_pools_and_threads_agree ... ok
+test paw_scf_converges_and_conserves_charge_on_several_cells ... ok
+test paw_fermi_dirac_and_collinear_spin ... ok
+test paw_p1_symmetry_matches_symmetry_off ... ok
+test paw_symmetry_k_driver_reproduces_the_full_mesh ... ok
+test paw_unsupported_combinations_fail_closed ... ok
+test paw_uspp_limit_reproduces_the_uspp_scf ... ok
+test real_si_paw_one_center_decomposition ... ignored, needs BAANDI_PAW_SI_UPF (PSL 1.0.0 Si PAW, sha256 8f630aad...); diagnostic
+test ten_band_counterexample_isolation ... ignored, diagnostic: spec section 10.1, run on H200 with --ignored --nocapture
+test paw_symmetry_reproduces_the_full_mesh ... ok
+test paw_transposed_wigner_d_is_detected ... ok
+test paw_scf_obeys_hellmann_feynman_in_the_bare_coupling has been running for over 60 seconds
+test uspp_p1_symmetry_matches_symmetry_off ... ok
+test uspp_symmetry_k_driver_reproduces_the_full_mesh ... ok
+test uspp_symmetry_reproduces_the_full_mesh ... ok
+test uspp_transposed_wigner_d_is_detected ... ok
+test paw_scf_obeys_hellmann_feynman_in_the_bare_coupling ... ok
+test result: ok. 18 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 116.19s
+paw_rc=0
+end 2026-12-11T11:54:17+00:00

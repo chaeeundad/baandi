@@ -359,7 +359,7 @@ fn s1b_cli_fail_closed_rejections() {
 
     let cases: Vec<(&str, &str, String, &str)> = vec![
         (
-            "free_moment_fd",
+            "free_moment_fd_forces",
             "validate",
             dimer_base_toml(
                 "he.xml",
@@ -369,8 +369,9 @@ fn s1b_cli_fail_closed_rejections() {
                 &format!(
                     "{mb}\n[occupations]\nmode = \"fermi_dirac\"\nsmearing_ha = 0.01\n[spin]\nmode = \"collinear\"\n"
                 ),
-            ),
-            "free-moment",
+            )
+            .replace("forces = false", "forces = true"),
+            "forces",
         ),
         (
             "starting_magnetization",

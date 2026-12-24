@@ -1,5 +1,7 @@
 # README roadmap progress
 
+See the [current roadmap](README.md) for the scope and limitations of merged work.
+
 The README chart counts milestones in the scoped roadmap. It is not a measure
 of hours, scientific coverage, percent code complete, or release readiness. An
 implemented and validated slice can be complete while other capabilities and

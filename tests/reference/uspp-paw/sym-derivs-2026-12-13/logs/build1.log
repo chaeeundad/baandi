@@ -1,0 +1,81 @@
+== 2026-12-13T03:09:58Z head b6df0274c51a06a184cbb075302cb0b9115c337a diff 9d9a4b26f3cbb50d
+/dev/nvme0n1p1  250G  233G   18G  93% /
+== fmt
+fmt rc=1
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-cli/src/config.rs:2805:
+         if self.symmetry.mode == SymmetryMode::Auto {
+             const SYM: &str = "symmetry.mode: crystal symmetry with ultrasoft (USPP) and PAW pseudopotentials is validated only for unpolarized fixed-occupation runs on a single density grid";
+             for (present, what) in [
+-                (self.collinear(), "collinear spin ([spin] mode = \"collinear\")"),
++                (
++                    self.collinear(),
++                    "collinear spin ([spin] mode = \"collinear\")",
++                ),
+                 (
+                     self.finite_temperature()?.is_some(),
+                     "Fermi-Dirac occupations ([occupations] mode = \"fermi_dirac\")",
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-cli/tests/uspp_cli.rs:705:
+ #[test]
+ fn augmented_symmetry_scope_is_named() {
+     let auto = "[symmetry]\nmode = \"auto\"\n";
+-    let base = EXAMPLE.replace(
+-        "kpoints = [[0.0, 0.0, 0.0]]",
+-        "kgrid = [2, 2, 2]\n",
+-    );
++    let base = EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", "kgrid = [2, 2, 2]\n");
+     let parse = |extra: &str, basis: &str| {
+-        let text = format!("{}\n{extra}", base.replace("ecutwfc_ry = 30.0", &format!("ecutwfc_ry = 30.0\n{basis}")));
++        let text = format!(
++            "{}\n{extra}",
++            base.replace("ecutwfc_ry = 30.0", &format!("ecutwfc_ry = 30.0\n{basis}"))
++        );
+         Config::parse_unvalidated(&text).unwrap_or_else(|e| panic!("{extra}: {e}"))
+     };
+     // In scope: accepted (single grid, unpolarized, fixed occupations), also
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-cli/tests/uspp_cli.rs:717:
+     // with forces and stress, and with an explicit 4x density cutoff.
+     for (extra, basis) in [
+         (auto.to_string(), ""),
+-        (format!("{auto}[output]\nforces = true\nstress = true\n"), ""),
++        (
++            format!("{auto}[output]\nforces = true\nstress = true\n"),
++            "",
++        ),
+         (auto.to_string(), "ecutrho_ry = 120.0"),
+         (format!("{auto}[spin]\nmode = \"unpolarized\"\n"), ""),
+     ] {
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/src/refscf/uspp.rs:523:
+         let p = potentials
+             .iter()
+             .find(|p| p.label == atoms[a].species)
+-            .ok_or(ScfError::InvalidInput("USPP/PAW symmetry: missing potential"))?;
++            .ok_or(ScfError::InvalidInput(
++                "USPP/PAW symmetry: missing potential",
++            ))?;
+         atom_ls.push(
+             p.potential
+                 .projectors()
+Diff in /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine/tests/uspp_paw_derivatives.rs:1700:
+             "USPP single grid: {e}"
+         );
+     }
+-    println!("USPP single grid: guard passed, uncertified symmetry list rejected by the model identity");
++    println!(
++        "USPP single grid: guard passed, uncertified symmetry list rejected by the model identity"
+== build engine tests
+  Executable tests/paw_scf.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/paw_scf-37d04cddf95569f1)
+  Executable tests/uspp_paw_derivatives.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_derivatives-e4da863f1388d912)
+  Executable tests/uspp_paw_symmetry_derivatives_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863)
+  Executable tests/uspp_paw_symmetry_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_real-57d18a7560ede395)
+engine build rc=0
+/dev/nvme0n1p1  250G  236G   15G  95% /
+== build cli tests
+  Executable tests/forces.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/forces-aaaad66644bb11b9)
+  Executable tests/paw_cli.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/paw_cli-1faa5d938469a287)
+  Executable tests/uspp_cli.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_cli-4e38089356fa8b61)
+  Executable tests/uspp_paw_derivatives_cli.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_derivatives_cli-c3b04785da71c8af)
+  Executable tests/uspp_paw_symmetry_cli_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_cli_real-54d6fd5b8673e690)
+cli build rc=0
+/dev/nvme0n1p1  250G  237G   14G  95% /
+1.8G	/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target
+== 2026-12-13T03:15:41Z BUILD DONE

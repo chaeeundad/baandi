@@ -826,6 +826,7 @@ fn start_inner<K: Collective>(
             })
             .collect()
     });
+    let compute_rho = seed.is_none() && species.iter().all(|s| has_atomic_charge(s.potential));
     let coeff = atomic_fields(
         &fields,
         &db,
@@ -834,6 +835,7 @@ fn start_inner<K: Collective>(
         o,
         field_tables.as_deref(),
         species_mu.as_deref(),
+        compute_rho,
     );
     drop(field_tables);
     agree(
@@ -1405,6 +1407,7 @@ fn field_radial_tables<K: Collective>(
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn atomic_fields(
     fields: &StartFields,
     db: &PlaneWaveBasis,
@@ -1413,7 +1416,9 @@ fn atomic_fields(
     o: &ScfOptions,
     tables: Option<&[FieldTables]>,
     magnetization: Option<&[f64]>,
+    compute_rho: bool,
 ) -> Result<AtomicFields, ScfError> {
+    let need_rho = compute_rho || magnetization.is_some();
     let mut core = species
         .iter()
         .any(|s| s.potential.core_density().is_some())
@@ -1443,20 +1448,28 @@ fn atomic_fields(
                 .unwrap_or(0),
         )
     };
-    let mut rho = vec![C::default(); fields.fft.local_len()];
-    let mut ion = rho.clone();
-    let mut mag = magnetization.map(|_| rho.clone());
+    let mut ion = vec![C::default(); fields.fft.local_len()];
+    let mut rho = if need_rho {
+        vec![C::default(); fields.fft.local_len()]
+    } else {
+        Vec::new()
+    };
+    let mut mag = magnetization.map(|_| vec![C::default(); fields.fft.local_len()]);
     for (si, s) in species.iter().enumerate() {
         let mesh = s.potential.mesh();
         let samples = &s.potential.raw().rhoatom.values;
-        let atomic_charge = has_atomic_charge(s.potential);
+        let atomic_charge = need_rho && has_atomic_charge(s.potential);
         let local = s
             .potential
             .local_transform_with_conventions(volume, o.local_mesh, o.radial_even_rule)
             .map_err(err)?;
         let table = tables.map(|t| &t[si]);
         let mut cache = BTreeMap::new();
-        let mut work = vec![0.; samples.len()];
+        let mut work = if atomic_charge {
+            vec![0.; samples.len()]
+        } else {
+            Vec::new()
+        };
         for &(i, g) in &represented {
             // GK16: interpolated |G| functions (G = 0 and any q outside the
             // table keep the exact path below).
@@ -1479,14 +1492,14 @@ fn atomic_fields(
                 v
             } else {
                 let q = g.norm_squared.sqrt();
-                for ((v, &r), &f) in work.iter_mut().zip(mesh.r()).zip(samples) {
-                    *v = if q == 0. {
-                        f
-                    } else {
-                        f * spherical_bessel(0, q * r).map_err(err)?
-                    };
-                }
                 let r = if atomic_charge {
+                    for ((v, &r), &f) in work.iter_mut().zip(mesh.r()).zip(samples) {
+                        *v = if q == 0. {
+                            f
+                        } else {
+                            f * spherical_bessel(0, q * r).map_err(err)?
+                        };
+                    }
                     mesh.integrate(&work).map_err(err)? / volume
                 } else {
                     0.
@@ -1508,9 +1521,11 @@ fn atomic_fields(
             }
             for &pos in s.positions_bohr {
                 let phase = structure_factor(g.cartesian, &[pos])?;
-                rho[i] += phase * r;
-                if let (Some(m), Some(mu)) = (&mut mag, magnetization) {
-                    m[i] += phase * (r * mu[si]);
+                if need_rho {
+                    rho[i] += phase * r;
+                    if let (Some(m), Some(mu)) = (&mut mag, magnetization) {
+                        m[i] += phase * (r * mu[si]);
+                    }
                 }
                 {
                     phases.push(phase);
@@ -3402,6 +3417,7 @@ pub fn start_kpoints_from_density<K: Collective>(
         o,
         field_tables.as_deref(),
         None,
+        false,
     );
     drop(field_tables);
     agree(
@@ -3568,4 +3584,180 @@ pub fn start_kpoints_from_density<K: Collective>(
     )?
     .remove(0);
     Ok((state, potentials))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn synthetic_upf_with_rho_and_nlcc() -> dft_upf::Pseudopotential {
+        let n = 161;
+        let end = 10.0_f64;
+        let r0 = 0.02_f64;
+        let dx = (1.0 + end / r0).ln() / (n - 1) as f64;
+        let rs: Vec<f64> = (0..n).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
+        let rabs: Vec<f64> = rs.iter().map(|&r| dx * (r + r0)).collect();
+        let rc = 1.5_f64;
+        let z = 2.0_f64;
+        let local: Vec<f64> = rs
+            .iter()
+            .map(|&r| {
+                if r == 0.0 {
+                    -4.0 * z / (rc * std::f64::consts::PI.sqrt())
+                } else {
+                    -2.0 * z * dft_physics::data::erf(r / rc) / r
+                }
+            })
+            .collect();
+        let rho: Vec<f64> = rs.iter().map(|&r| r * r * (-0.6 * r * r).exp()).collect();
+        let nlcc: Vec<f64> = rs.iter().map(|&r| 0.05 * (-0.8 * r * r).exp()).collect();
+        let fmt = |v: &[f64]| {
+            v.iter()
+                .map(|x| format!("{x:.17e}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let xml = format!(
+            r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC TEST</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="He"
+pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F"
+has_so="F" has_wfc="F" has_gipaw="F" core_correction="T" functional="SLA PZ"
+z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="0" l_max_rho="0"
+l_local="-1" mesh_size="{n}" number_of_wfc="0" number_of_proj="0"/>
+<PP_MESH dx="{dx}" mesh="{n}" xmin="0" rmax="{end}" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH>
+<PP_NLCC>{}</PP_NLCC>
+<PP_LOCAL>{}</PP_LOCAL>
+<PP_NONLOCAL></PP_NONLOCAL>
+<PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+            fmt(&rs),
+            fmt(&rabs),
+            fmt(&nlcc),
+            fmt(&local),
+            fmt(&rho)
+        );
+        dft_upf::parse_upf(&xml).expect("valid synthetic UPF")
+    }
+
+    fn complex_bits_eq(a: &[C], b: &[C]) -> bool {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(x, y)| x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits())
+    }
+
+    #[test]
+    fn atomic_fields_skip_unused_rho_preserves_ion_core_and_mag_bits() {
+        let pp = synthetic_upf_with_rho_and_nlcc();
+        let cell =
+            Cell::from_user_rows_bohr([[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]).unwrap();
+        let atoms = [
+            Atom::new("He", [0.15, 0.25, 0.35]),
+            Atom::new("He", [0.65, 0.72, 0.81]),
+        ];
+        let potentials = [SpeciesPotential {
+            label: "He",
+            potential: &pp,
+        }];
+        let options = ScfOptions {
+            cutoff_hartree: 4.0,
+            ..ScfOptions::default()
+        };
+        let basis = options.basis(&cell, [0.0; 3], 1.0).unwrap();
+        let db = options.basis(&cell, [0.0; 3], 4.0).unwrap();
+        let grid = FftGridSpec::new(&basis, &db, None).unwrap();
+        let comm = crate::refscf::metric::Serial;
+        let fields = StartFields::new(grid.dims(), &comm).unwrap();
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+            .collect();
+        let species = [Species {
+            potential: potentials[0].potential,
+            positions_bohr: &positions,
+        }];
+        let volume = cell.volume_bohr3();
+
+        // 1. Direct (un-tabulated real-Gamma) path: ion and core must be bit-identical
+        //    when compute_rho = false and magnetization = None.
+        let full =
+            atomic_fields(&fields, &db, volume, &species, &options, None, None, true).unwrap();
+        let skipped =
+            atomic_fields(&fields, &db, volume, &species, &options, None, None, false).unwrap();
+        assert!(!full.rho.is_empty());
+        assert!(skipped.rho.is_empty());
+        assert!(complex_bits_eq(&full.ion, &skipped.ion));
+        assert!(complex_bits_eq(
+            full.core.as_deref().unwrap(),
+            skipped.core.as_deref().unwrap()
+        ));
+
+        // 2. Starting magnetization guard: when magnetization is Some, rho/mag are
+        //    still computed bit-identically even if compute_rho = false.
+        let mu = [0.25_f64];
+        let full_mag = atomic_fields(
+            &fields,
+            &db,
+            volume,
+            &species,
+            &options,
+            None,
+            Some(&mu),
+            true,
+        )
+        .unwrap();
+        let guarded_mag = atomic_fields(
+            &fields,
+            &db,
+            volume,
+            &species,
+            &options,
+            None,
+            Some(&mu),
+            false,
+        )
+        .unwrap();
+        assert!(complex_bits_eq(&full_mag.rho, &guarded_mag.rho));
+        assert!(complex_bits_eq(
+            full_mag.mag.as_deref().unwrap(),
+            guarded_mag.mag.as_deref().unwrap()
+        ));
+        assert!(complex_bits_eq(&full_mag.ion, &guarded_mag.ion));
+
+        // 3. Tabulated (fields_only / NSCF) path: ion and core remain bit-identical.
+        let q_max = db
+            .vectors()
+            .iter()
+            .map(|g| g.norm_squared)
+            .fold(0.0_f64, f64::max)
+            .sqrt();
+        let tables = field_radial_tables(&species, volume, q_max, &options, &comm).unwrap();
+        let full_tab = atomic_fields(
+            &fields,
+            &db,
+            volume,
+            &species,
+            &options,
+            Some(&tables),
+            None,
+            true,
+        )
+        .unwrap();
+        let skipped_tab = atomic_fields(
+            &fields,
+            &db,
+            volume,
+            &species,
+            &options,
+            Some(&tables),
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(skipped_tab.rho.is_empty());
+        assert!(complex_bits_eq(&full_tab.ion, &skipped_tab.ion));
+        assert!(complex_bits_eq(
+            full_tab.core.as_deref().unwrap(),
+            skipped_tab.core.as_deref().unwrap()
+        ));
+    }
 }

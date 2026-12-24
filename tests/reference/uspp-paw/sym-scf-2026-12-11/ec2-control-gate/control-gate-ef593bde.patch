@@ -1,0 +1,101 @@
+From ef593bde55023d89c2f1c685c3143bfb6908d3d7 Mon Sep 17 00:00:00 2001
+From: Minho <mino@Minhoui-Macmini.local>
+Date: Fri, 11 Dec 2026 20:44:30 +0900
+Subject: [PATCH] USPP/PAW symmetry: compile the becsum negative-control switch
+ only into test builds
+
+The process-global becsum_symmetry_control switch and its state now exist
+only with the symmetry-test-controls feature, enabled by the crate's own
+test builds through a self dev-dependency. In every other build current()
+is the constant Control::On, so a production run cannot read a test
+setting. Behaviour of production symmetry runs is unchanged.
+
+Written by: claude-main
+Agent-Author: claude-main
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BcMhEKq3xq4xNcAchUHvKc
+---
+ crates/dft-engine/Cargo.toml         |  8 ++++++++
+ crates/dft-engine/src/refscf/uspp.rs | 17 +++++++++++++++--
+ 2 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/crates/dft-engine/Cargo.toml b/crates/dft-engine/Cargo.toml
+index de651b90..f95de3c4 100644
+--- a/crates/dft-engine/Cargo.toml
++++ b/crates/dft-engine/Cargo.toml
+@@ -12,6 +12,11 @@ workspace = true
+ [features]
+ default = ["strict-oracle"]
+ strict-oracle = []
++# Test-only negative controls of the becsum symmetrizer
++# (`refscf::uspp::becsum_symmetry_control::with`). Enabled only by this
++# crate's own test builds through the self dev-dependency below; never in a
++# production build.
++symmetry-test-controls = []
+ 
+ [dependencies]
+ dft-physics = { path = "../dft-physics" }
+@@ -24,6 +29,9 @@ dft-mpi = { path = "../dft-mpi" }
+ dft-response = { path = "../dft-response" }
+ dft-units = { path = "../dft-units" }
+ 
++[dev-dependencies]
++dft-engine = { path = ".", features = ["symmetry-test-controls"] }
++
+ [[test]]
+ name = "capacity_trajectory"
+ path = "tests/capacity_trajectory.rs"
+diff --git a/crates/dft-engine/src/refscf/uspp.rs b/crates/dft-engine/src/refscf/uspp.rs
+index ffa9f767..d28d6e8c 100644
+--- a/crates/dft-engine/src/refscf/uspp.rs
++++ b/crates/dft-engine/src/refscf/uspp.rs
+@@ -383,10 +383,14 @@ impl UsppState {
+ 
+ /// Negative controls of the symmetry gate tests (process-global, default
+ /// [`Control::On`]; read once when a symmetry run installs its
+-/// symmetrizer). Never set outside tests; tests that set it serialize their
+-/// symmetry runs.
++/// symmetrizer). Tests that set it serialize their symmetry runs. The
++/// switch (`with`) and its global state exist only with the
++/// `symmetry-test-controls` feature, which only this crate's own test
++/// builds enable (self dev-dependency); in every other build `current()` is
++/// the constant [`Control::On`], so production cannot read a test setting.
+ #[doc(hidden)]
+ pub mod becsum_symmetry_control {
++    #[cfg(feature = "symmetry-test-controls")]
+     use std::sync::atomic::{AtomicU8, Ordering};
+     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+     pub enum Control {
+@@ -403,7 +407,9 @@ pub mod becsum_symmetry_control {
+         /// an involution or fixes the atoms it moves; see spec section 10).
+         TransposeD,
+     }
++    #[cfg(feature = "symmetry-test-controls")]
+     static MODE: AtomicU8 = AtomicU8::new(0);
++    #[cfg(feature = "symmetry-test-controls")]
+     fn code(c: Control) -> u8 {
+         match c {
+             Control::On => 0,
+@@ -414,12 +420,19 @@ pub mod becsum_symmetry_control {
+         }
+     }
+     /// Run `f` with `mode`, restoring the previous mode.
++    #[cfg(feature = "symmetry-test-controls")]
+     pub fn with<R>(mode: Control, f: impl FnOnce() -> R) -> R {
+         let old = MODE.swap(code(mode), Ordering::SeqCst);
+         let out = f();
+         MODE.store(old, Ordering::SeqCst);
+         out
+     }
++    /// Without the test feature: always the production average.
++    #[cfg(not(feature = "symmetry-test-controls"))]
++    pub(crate) fn current() -> Control {
++        Control::On
++    }
++    #[cfg(feature = "symmetry-test-controls")]
+     pub(crate) fn current() -> Control {
+         match MODE.load(Ordering::SeqCst) {
+             1 => Control::Skip,
+-- 
+2.54.0 (Apple Git-157)
+

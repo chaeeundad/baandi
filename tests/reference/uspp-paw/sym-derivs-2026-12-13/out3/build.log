@@ -1,0 +1,30 @@
+== 2026-12-13T03:57:33Z head b6df0274c51a06a184cbb075302cb0b9115c337a diff 380c2f072a17b495bd69efdf8663e4b32208f13828af4f3adfb4a6022d5e73de
+fmt rc=0
+df avail 13G
+clippy rc=0
+df avail 13G
+  Executable tests/uspp_paw_derivatives.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_derivatives-e4da863f1388d912)
+  Executable tests/uspp_paw_symmetry_derivatives_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863)
+build-engine rc=0
+  Executable tests/uspp_paw_symmetry_cli_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_cli_real-54d6fd5b8673e690)
+build-cli rc=0
+test augmented_force_pass_is_rank_count_independent ... ignored, full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test augmented_stress_pass_is_rank_count_independent ... ignored, full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test augmented_time_reversal_pairing_matches_the_full_mesh ... ignored, full SCF on 9 + 5 k-points per case (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives time_reversal -- --ignored --nocapture
+test net_force_is_the_rigid_translation_derivative_and_falls_with_ecutrho ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test norm_conserving_forces_carry_no_augmentation_term ... ok
+test paw_collinear_pbe_forces_match_free_energy_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_collinear_pbe_stress_matches_free_energy_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test paw_lda_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_lda_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test real_dataset_stress_matches_strain_differences ... ignored, real GBRV/PSL datasets from S4B_PSEUDO_GBRV / S4B_PSEUDO_PSL (dev08); release: see the section comment
+test uspp_fermi_dirac_forces_match_free_energy_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_fermi_dirac_stress_matches_free_energy_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test uspp_lda_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_lda_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test uspp_pbe_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_pbe_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test augmented_forces_and_stress_reject_symmetry_outside_the_validated_scope ... ok
+test result: ok. 2 passed; 0 failed; 15 ignored; 0 measured; 0 filtered out; finished in 2.80s
+guard-test rc=0
+df avail 13G

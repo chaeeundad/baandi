@@ -1,7 +1,7 @@
 {
   "id": "mixed-basis-spin-free",
   "category": "mixed-basis",
-  "label": "PW+AO free-moment PBE FD and site-resolved starts",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+  "label": "NC PW+AO free-moment PBE Fermi–Dirac SCF with species-label magnetization starts",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/crates/dft-cli/tests/pwao_free_spin_hubbard_cli.rs"
 }

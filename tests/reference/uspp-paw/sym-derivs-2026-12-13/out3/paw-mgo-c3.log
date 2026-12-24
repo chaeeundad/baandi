@@ -1,0 +1,6 @@
+== 2026-12-13T04:18:23Z core 9: BAANDI_SYM_DERIV_CASES=paw-mgo-c3 BAANDI_SYM_DERIV_CONTROLS=1 BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/out3/paw-mgo-c3.jsonl /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... [       0.0 s] paw-mgo-c3: probe (|G| 3, k 4/8)
+[     747.2 s] paw-mgo-c3: grid [36, 36, 36]
+[     747.2 s] symmetry SCF (On)

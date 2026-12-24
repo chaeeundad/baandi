@@ -1,0 +1,7 @@
+
+running 1 test
+{"case":"paw-si-p1","ecutwfc_ry":40,"ecutrho_ry":160,"grid":[45,45,45],"bands":10,"k_sym":8,"k_full":8,"group_order":1,"converged":[true,true],"e_sym_ha":-69.8193894057442,"e_full_ha":-69.8193894057443,"abs_de_ha":2.842e-14,"aug_sym":-0.504487165763,"aug_full":-0.504487165763,"wall_sym_s":141.0,"wall_full_s":70.2}
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 211.19s
+
+rc=0

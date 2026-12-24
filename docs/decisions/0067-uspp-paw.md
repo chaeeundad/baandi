@@ -365,3 +365,13 @@ QE 7.6 force and stress oracles and Lean L5. No engine, CLI or tolerance change.
 - ABINIT 10.8.3 on dev08 cannot read GBRV USPP (UPF v1) or PSL PAW (UPF v2) files, so no ABINIT oracle exists for the same datasets; nothing was installed.
 - Lean L5 in `BaandiMath.UsppPaw`: `generalized_hellmann_feynman` (d/dt<psi, H psi> = <psi, H' psi> - eps <psi, S' psi> from the eigen equation at t0 and the normalization for all t) and `uspp_force_kernel` (the exact `(D^eff - eps q)` kernel for H = H0 + P D P^H, S = 1 + P q P^H with moving projectors). Map rows in `docs/research/extensible-dft/formal-verification-map.md` section 1.10.
 - Remaining before the Accepted status (owner decision): crystal symmetry for USPP/PAW and its full- vs reduced-mesh gates, warm-start relaxation of augmented runs, and the README validation block (managing session).
+
+## USPP-RELAX-WARM amendment (2026-12-13, ticket `tickets/USPP-PAW-RELAX-WARM.md`, branch `claude-main/uspp-paw-relax-warm`)
+
+Opt-in warm start of fixed- and variable-cell relaxation for USPP and PAW. Evidence: `tests/reference/uspp-paw/relax-warm-2026-12-13/`.
+
+- Switch: `[relax] augmented_warm_start = false` (default). Off, every augmented step starts cold as in S4b (bit-identical records, checked against the `b6df0274` binary). It requires `warm_start = true` and is rejected by name without an augmented species or with `start_extrapolation`.
+- The seeded k start is built at the new geometry (projectors, q_ij / S, Q_ij(G), D^0, PAW one-centre data); only the plane-wave coefficients are mapped (the NC `KSeed` rows; `in_cell` for frozen-Miller cells). `refscf::uspp::warm_start` S-orthonormalizes them with the new S (Loewdin) and rebuilds the start density (soft + n_aug), becsum and PAW rho_in from those orbitals; the previous density is not used. D^eff is rebuilt by the first map.
+- Refusals carry the prefix `USPP/PAW warm start:` (k pools, symmetry, incompatible seed, orbital shape or non-finite values, failed S-orthonormalization, rebuilt density); `baandi relax` reruns the geometry cold and records the reason in `start_fallback`.
+- Spin-polarized and Fermi-Dirac warm-start relaxation stay rejected (relaxation itself requires unpolarized fixed occupations; scope note in the ticket).
+- Gates (cold vs warm on the same geometry path: 1e-10 Ha, 1e-6 Ha/Bohr, 1e-8 Ha/Bohr^3; bad seeds by name; FD 1e-6 synthetic / 1e-4 real) and their numbers: ticket and evidence README.

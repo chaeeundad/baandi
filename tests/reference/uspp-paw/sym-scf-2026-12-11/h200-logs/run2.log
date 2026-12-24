@@ -1,0 +1,73 @@
+start 2026-12-11T17:32:49+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T17:32:50+09:00
+lock-acquired 2026-12-11T17:32:50+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 12.72s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 4 tests
+S3 rejection: InvalidInput("reference spin XC requires lda-pw or pbe: legacy polarized lda-pz unavailable")
+S3 rejection: InvalidInput("dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"")
+PAW collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+test paw_unsupported_combinations_fail_closed ... ok
+USPP collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+test augmented_symmetry_rejects_collinear_spin ... ok
+USPP: FFT grid [8, 8, 8] on both arms
+
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1890296) panicked at crates/dft-engine/tests/paw_scf.rs:1796:9:
+USPP: reference SCF: singular history A at mixing iteration 10: eigenvalues [2.5074840285929823e-18, 1.4168858677036086e-1] Ry, condition 5.650627687142885e16; no regularization applied
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test uspp_symmetry_reproduces_the_full_mesh ... FAILED
+PAW: FFT grid [8, 8, 8] on both arms
+PAW mesh group (2 of 8 k, |G| = 48): E -4.1903550846702 vs full mesh -4.1903228899632; |dE| 3.22e-5 Ha, |d aug| 1.06e-4, max |d rho_out| 3.97e-3
+
+thread 'paw_symmetry_reproduces_the_full_mesh' (1890294) panicked at crates/dft-engine/tests/paw_scf.rs:1875:9:
+PAW mesh: |dE| 3.219470693593962e-5
+test paw_symmetry_reproduces_the_full_mesh ... FAILED
+
+failures:
+
+failures:
+    paw_symmetry_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 12 filtered out; finished in 5.36s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 2.00s
+     Running tests/uspp_paw_derivatives.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/uspp_paw_derivatives-f1f14f842ab6de94)
+
+running 17 tests
+test augmented_force_pass_is_rank_count_independent ... ignored, full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test augmented_stress_pass_is_rank_count_independent ... ignored, full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test augmented_time_reversal_pairing_matches_the_full_mesh ... ignored, full SCF on 9 + 5 k-points per case (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives time_reversal -- --ignored --nocapture
+test net_force_is_the_rigid_translation_derivative_and_falls_with_ecutrho ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_collinear_pbe_forces_match_free_energy_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_collinear_pbe_stress_matches_free_energy_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test paw_lda_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_lda_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test real_dataset_stress_matches_strain_differences ... ignored, real GBRV/PSL datasets from S4B_PSEUDO_GBRV / S4B_PSEUDO_PSL (dev08); release: see the section comment
+test uspp_fermi_dirac_forces_match_free_energy_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_fermi_dirac_stress_matches_free_energy_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test uspp_lda_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_lda_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test uspp_pbe_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_pbe_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test norm_conserving_forces_carry_no_augmentation_term ... ok
+test augmented_forces_and_stress_reject_a_symmetry_list ... ok
+
+test result: ok. 2 passed; 0 failed; 15 ignored; 0 measured; 0 filtered out; finished in 4.95s
+
+timeout_rc=0
+lock-release 2026-12-11T17:33:15+09:00
+flock_rc=0
+end 2026-12-11T17:33:15+09:00

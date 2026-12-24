@@ -1,0 +1,34 @@
+start 2026-12-11T11:43:37+00:00 case paw-si core 13 binary_sha256 247b3ce09211c91c0b7e8a36a6f7b4bc9cae99c0e869856ff706cf34811011b5 base bb294cf8 + diag test f69a3e67
+
+running 1 test
+test real_upf_symmetry_diagnostics ... [diag] paw-si: grid [48, 48, 48], bands 8, |G| 48, k 3 of 8
+  [paw-si sym on ] k [0.0, 0.0, 0.0] w 0.1250: eps -0.202713 0.239134 0.239134 0.239134 0.328854 0.328854 0.328854 0.363580
+  [paw-si sym on ]     res 1.3e-8 3.1e-9 3.1e-9 3.1e-9 3.2e-9 3.2e-9 3.2e-9 4.1e-7
+  [paw-si sym on ] k [0.0, 0.0, -0.5] w 0.5000: eps -0.116281 -0.019693 0.193965 0.193965 0.294041 0.356820 0.356820 0.520251
+  [paw-si sym on ]     res 2.6e-8 9.9e-9 2.8e-9 2.8e-9 8.2e-9 2.2e-8 2.2e-8 8.4e-7
+  [paw-si sym on ] k [0.0, -0.5, -0.5] w 0.3750: eps -0.049566 -0.049566 0.131833 0.131833 0.261087 0.261087 0.608587 0.608587
+  [paw-si sym on ]     res 6.3e-9 6.3e-9 4.2e-9 4.2e-9 8.7e-8 8.7e-8 6.7e-9 6.7e-9
+[diag] paw-si sym on : converged true, maps 22, start orbitals Atomic, spectral completeness none, occupied bands 4, HOMO 0.239134 LUMO 0.261087 gap 0.021953 Ha, max occupied residual 2.6e-8, max residual 8.4e-7, per-band unconverged flags 0, stall diagnostics 0
+  [paw-si sym off] k [0.0, 0.0, 0.0] w 0.1250: eps -0.202713 0.239134 0.239134 0.239134 0.328854 0.328854 0.328854 0.363580
+  [paw-si sym off]     res 1.3e-8 3.1e-9 3.1e-9 3.1e-9 3.2e-9 3.2e-9 3.2e-9 4.1e-7
+  [paw-si sym off] k [0.0, 0.0, -0.5] w 0.1250: eps -0.116281 -0.019693 0.193965 0.193965 0.294041 0.356820 0.356820 0.520251
+  [paw-si sym off]     res 2.6e-8 9.9e-9 2.8e-9 2.8e-9 8.2e-9 2.2e-8 2.2e-8 8.4e-7
+  [paw-si sym off] k [0.0, -0.5, 0.0] w 0.1250: eps -0.116281 -0.019693 0.193965 0.193965 0.294041 0.356820 0.356820 0.520251
+  [paw-si sym off]     res 2.6e-8 9.9e-9 2.8e-9 2.8e-9 8.2e-9 2.2e-8 2.2e-8 8.4e-7
+  [paw-si sym off] k [0.0, -0.5, -0.5] w 0.1250: eps -0.049566 -0.049566 0.131833 0.131833 0.261087 0.261087 0.608587 0.608587
+  [paw-si sym off]     res 6.3e-9 6.3e-9 4.2e-9 4.2e-9 8.7e-8 8.7e-8 6.7e-9 6.7e-9
+  [paw-si sym off] k [-0.5, 0.0, 0.0] w 0.1250: eps -0.116281 -0.019693 0.193965 0.193965 0.294041 0.356820 0.356820 0.520251
+  [paw-si sym off]     res 2.6e-8 9.9e-9 2.8e-9 2.8e-9 8.2e-9 2.2e-8 2.2e-8 8.4e-7
+  [paw-si sym off] k [-0.5, 0.0, -0.5] w 0.1250: eps -0.049566 -0.049566 0.131833 0.131833 0.261087 0.261087 0.608587 0.608587
+  [paw-si sym off]     res 6.3e-9 6.3e-9 4.2e-9 4.2e-9 8.7e-8 8.7e-8 6.7e-9 6.7e-9
+  [paw-si sym off] k [-0.5, -0.5, 0.0] w 0.1250: eps -0.049566 -0.049566 0.131833 0.131833 0.261087 0.261087 0.608587 0.608587
+  [paw-si sym off]     res 6.3e-9 6.3e-9 4.2e-9 4.2e-9 8.7e-8 8.7e-8 6.7e-9 6.7e-9
+  [paw-si sym off] k [-0.5, -0.5, -0.5] w 0.1250: eps -0.116281 -0.019693 0.193965 0.193965 0.294041 0.356820 0.356820 0.520251
+  [paw-si sym off]     res 2.6e-8 9.9e-9 2.8e-9 2.8e-9 8.2e-9 2.2e-8 2.2e-8 8.4e-7
+[diag] paw-si sym off: converged true, maps 22, start orbitals Atomic, spectral completeness none, occupied bands 4, HOMO 0.239134 LUMO 0.261087 gap 0.021953 Ha, max occupied residual 2.6e-8, max residual 8.4e-7, per-band unconverged flags 0, stall diagnostics 0
+[diag] paw-si: shared-k spectra, worst level mismatch 3.17e-13 Ha, missing-state flags 0
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 96.04s
+
+rc=0 end 2026-12-11T11:45:13+00:00

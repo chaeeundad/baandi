@@ -453,6 +453,10 @@ fn crpa_impl<K: Collective>(
     comm: &K,
     reused: Option<&SubspaceBands>,
 ) -> Result<CrpaResult, ScfError> {
+    super::reject_hubbard(
+        &input,
+        "hubbard: cRPA is not supported with [hubbard] (no frozen-V_U response path)",
+    )?;
     let cutoff = input.options.cutoff_hartree;
     let chi = options.ecut_chi_hartree;
     // Default bare sphere: the density sphere 4 E_cut, clipped to the

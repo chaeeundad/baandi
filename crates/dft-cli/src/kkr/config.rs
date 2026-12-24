@@ -405,6 +405,13 @@ pub struct PreparedPostScfDosConfig {
     pub checkpoint_file: PathBuf,
 }
 
+/// Explicit spherical potential convention from the input deck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PotentialShape {
+    Asa,
+    MuffinTin,
+}
+
 /// Fully validated, Hartree/Bohr-normalized KKR calculation input.
 #[derive(Clone, Debug)]
 pub struct PreparedKkrInput {
@@ -430,6 +437,7 @@ pub struct PreparedKkrInput {
     pub cpa: Option<CpaConfig>,
     pub scf: Option<PreparedScfConfig>,
     pub post_scf_dos: Option<PreparedPostScfDosConfig>,
+    pub potential_shape: Option<PotentialShape>,
     pub week2_options: KkrWeek2PhysicsOptions,
 }
 
@@ -593,7 +601,7 @@ pub fn load_and_validate(
         .unwrap_or_else(|| Path::new("."));
 
     // Validate [kkr] physics and explicit scope guards.
-    validate_kkr_section(&parsed.kkr)?;
+    let potential_shape = validate_kkr_section(&parsed.kkr)?;
     let lmax = parsed.kkr.lmax;
     if lmax > MAX_SCATTERING_LMAX {
         return Err(KkrCliError::InvalidInput(format!(
@@ -960,6 +968,7 @@ pub fn load_and_validate(
         cpa,
         scf,
         post_scf_dos,
+        potential_shape,
         week2_options,
     };
 
@@ -971,7 +980,7 @@ pub fn load_and_validate(
     Ok(prepared)
 }
 
-fn validate_kkr_section(kkr: &KkrSectionToml) -> Result<(), KkrCliError> {
+fn validate_kkr_section(kkr: &KkrSectionToml) -> Result<Option<PotentialShape>, KkrCliError> {
     let spin_norm = kkr.spin.trim().to_ascii_lowercase();
     match spin_norm.as_str() {
         "nonmagnetic" => {}
@@ -1002,7 +1011,8 @@ fn validate_kkr_section(kkr: &KkrSectionToml) -> Result<(), KkrCliError> {
     }
     if let Some(shape) = &kkr.potential_shape {
         match shape.trim().to_ascii_lowercase().as_str() {
-            "asa" | "muffin_tin" => {}
+            "asa" => return Ok(Some(PotentialShape::Asa)),
+            "muffin_tin" => return Ok(Some(PotentialShape::MuffinTin)),
             "full_potential" | "fp" => {
                 return Err(KkrCliError::Unsupported(format!(
                     "kkr.potential_shape = \"{shape}\" is not supported; only \"asa\" or \"muffin_tin\" is supported"
@@ -1015,7 +1025,7 @@ fn validate_kkr_section(kkr: &KkrSectionToml) -> Result<(), KkrCliError> {
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 struct ParsedLattice {

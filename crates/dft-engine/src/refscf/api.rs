@@ -33,6 +33,17 @@ pub struct Request {
     pub derivatives: Derivatives,
     /// Export the delivered density/orbitals after derivatives for ionic reuse.
     pub save_ionic_seed: bool,
+    /// Explicit opt-in pure-PW collinear spin density-residual and verified-step
+    /// delivery parity (default `false`; leaves all default/shared paths unchanged).
+    ///
+    /// When `true`, requires pure-PW (`mixed_basis.is_none()`), norm-conserving
+    /// pseudopotentials, `Policy::FixedSpin` or `Policy::SpinFermiDirac`,
+    /// `StandardProfile`, `Verification::FixedPoint`, `symmetry = None`, and no
+    /// solvation/embedding. Enforces linear spin-channel L2 density convergence
+    /// (`sqrt(dv * sum_s ||rho_out^s - rho_in^s||^2)`), occupied/FD residual
+    /// polishing, verification HF/band-form/spectrum checks, and delivery of the
+    /// freshly verified `Map`.
+    pub collinear_density_parity: bool,
 }
 impl Request {
     pub fn new(profile: Profile, points: Vec<KPoint>) -> Self {
@@ -45,6 +56,7 @@ impl Request {
             seed: None,
             derivatives: Derivatives::default(),
             save_ionic_seed: false,
+            collinear_density_parity: false,
         }
     }
 }
@@ -396,6 +408,45 @@ async fn solve_continuation_inner(
     if input.options.mixed_basis.is_some() {
         crate::mixed_basis::validate_request(&input, &request)?;
     }
+    if input.options.hubbard.as_ref().is_some_and(|h| h.active()) {
+        if request.save_ionic_seed {
+            return Err(ScfError::InvalidInput(
+                "active-U relax/ionic continuation remains unqualified (DFTU-2)",
+            ));
+        }
+        if request.derivatives.stress {
+            use dft_mpi::Collective;
+            let multi_rank = comm.as_ref().is_some_and(|c| c.size() > 1)
+                || crate::parallel::SharedComm::active().is_some_and(|c| c.size() > 1);
+            if request.derivatives.pulay_assessment != crate::stress::PulayAssessmentMode::Off {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U cutoff-scan Pulay assessment remains unqualified; use PulayAssessmentMode::Off",
+                ));
+            }
+            if input.options.verification != crate::Verification::FixedPoint {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U stress requires Verification::FixedPoint",
+                ));
+            }
+            if !matches!(request.policy, Some(electronic::Policy::FixedSpin(_))) {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U stress requires fixed collinear occupations; finite-temperature and scalar routes remain unqualified",
+                ));
+            }
+            if input.options.mixed_basis.is_some()
+                || super::uspp::active(input.potentials)?
+                || input.options.solvation.is_some()
+                || input.options.embedding.is_some()
+                || request.symmetry.is_some()
+                || multi_rank
+            {
+                return Err(ScfError::InvalidInput(
+                    "observables.stress: active-U stress requires serial NC fixed-occupation pure PW without symmetry, solvation, embedding or mixed_basis",
+                ));
+            }
+        }
+    }
+
     if input.options.embedding.is_some() && request.symmetry.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
@@ -502,6 +553,11 @@ async fn run_request<K: dft_mpi::Collective>(
     boundary: &super::stepper::Boundary,
 ) -> Result<Run, ScfError> {
     if input.options.mixed_basis.is_some() {
+        if request.collinear_density_parity {
+            return Err(ScfError::InvalidInput(
+                "collinear_density_parity is a pure-PW opt-in and cannot be combined with mixed_basis",
+            ));
+        }
         return crate::mixed_basis::run_request(input, request, comm, boundary).await;
     }
     let points = request
@@ -509,7 +565,20 @@ async fn run_request<K: dft_mpi::Collective>(
         .as_ref()
         .map_or(request.points.as_slice(), |s| s.points());
     if let Some(policy) = request.policy.take() {
-        return Ok(Run::Electronic(Box::new(
+        let run = if request.collinear_density_parity {
+            electronic::run_continuation_with_collinear_parity(
+                input,
+                request.profile,
+                points,
+                policy,
+                request.band_growth,
+                comm,
+                request.symmetry.as_ref(),
+                None,
+                boundary,
+            )
+            .await?
+        } else {
             electronic::run_continuation(
                 input,
                 request.profile,
@@ -521,8 +590,14 @@ async fn run_request<K: dft_mpi::Collective>(
                 None,
                 boundary,
             )
-            .await?,
-        )));
+            .await?
+        };
+        return Ok(Run::Electronic(Box::new(run)));
+    }
+    if request.collinear_density_parity {
+        return Err(ScfError::InvalidInput(
+            "collinear_density_parity requires Policy::FixedSpin or Policy::SpinFermiDirac",
+        ));
     }
     let run = match request.seed.take() {
         Some(IonicSeed::Gamma(seed)) => {

@@ -214,6 +214,10 @@ pub fn wannier_export_with<K: Collective>(
     options: &WannierExportOptions,
     comm: &K,
 ) -> Result<WannierExportResult, ScfError> {
+    super::reject_hubbard(
+        &input,
+        "hubbard: wannier-export is not supported with [hubbard] (no frozen-V_U Wannier path)",
+    )?;
     if density.len() != 1 {
         return Err(invalid(
             "wannier-export: per-channel (collinear) export is not implemented; use the atomic-projection subspace for spin",
@@ -500,6 +504,10 @@ pub fn subspace_from_wannier_with<K: Collective>(
     options: &WannierImportOptions,
     comm: &K,
 ) -> Result<ImportedSubspaceResult, ScfError> {
+    super::reject_hubbard(
+        &input,
+        "hubbard: subspace(wannier90) is not supported with [hubbard] (no frozen-V_U Wannier path)",
+    )?;
     if density.len() != 1 {
         return Err(invalid(
             "subspace(wannier90): per-channel (collinear) import is not implemented; use the atomic-projection subspace for spin",

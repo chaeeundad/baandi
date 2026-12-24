@@ -636,6 +636,12 @@ fn execute_parsed(
     if config.compat.reference() {
         return Err(error(1, crate::config::REFERENCE_SCOPE));
     }
+    if config.hubbard.is_some() {
+        return Err(error(
+            1,
+            "md: molecular dynamics with [hubbard] is unsupported (forces are DFTU-2)",
+        ));
+    }
     if config.symmetry.mode != SymmetryMode::Off {
         return Err(error(
             1,

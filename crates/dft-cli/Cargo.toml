@@ -41,6 +41,9 @@ ratatui.workspace = true
 serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true
+faer.workspace = true
+ndarray.workspace = true
+num-complex.workspace = true
 dft-basis = { path = "../dft-basis" }
 dft-geometry = { path = "../dft-geometry" }
 dft-units = { path = "../dft-units" }

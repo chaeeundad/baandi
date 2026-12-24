@@ -1,9 +1,9 @@
 # NEGF Stage 4A + 4B-1 Formal Verification Map (Issue `#222`)
 
-**Lean 4 module:** [`formal/BaandiMath/BaandiMath/NegfNonOrthoSpin.lean`](../../formal/BaandiMath/BaandiMath/NegfNonOrthoSpin.lean) (namespace `BaandiMath.NegfNonOrthoSpin`, imported in [`formal/BaandiMath/BaandiMath.lean`](../../formal/BaandiMath/BaandiMath.lean))  
-**Specification:** [`docs/research/negf-phase4ab-design.md`](negf-phase4ab-design.md)  
-**Phase 4 Roadmap:** [`docs/research/negf-phase4-roadmap.md`](negf-phase4-roadmap.md)  
-**Toolchain:** `leanprover/lean4:v4.36.0` (pinned by [`formal/BaandiMath/lean-toolchain`](../../formal/BaandiMath/lean-toolchain))  
+**Lean 4 module:** [`formal/BaandiMath/BaandiMath/NegfNonOrthoSpin.lean`](../../formal/BaandiMath/BaandiMath/NegfNonOrthoSpin.lean) (namespace `BaandiMath.NegfNonOrthoSpin`, imported in [`formal/BaandiMath/BaandiMath.lean`](../../formal/BaandiMath/BaandiMath.lean))\
+**Specification:** [`docs/research/negf-phase4ab-design.md`](negf-phase4ab-design.md)\
+**Phase 4 Roadmap:** [`docs/research/negf-phase4-roadmap.md`](negf-phase4-roadmap.md)\
+**Toolchain:** `leanprover/lean4:v4.36.0` (pinned by [`formal/BaandiMath/lean-toolchain`](../../formal/BaandiMath/lean-toolchain))\
 **Verification status:** **PASSED (`exit_code = 0`, first-shot zero errors)** on `dev08` (`/scr/mino/negf-p4ab-lean.pH68SO`, 2026-12-12):
 - Command: `cd /scr/mino/negf-p4ab-lean.pH68SO && PATH=~/.elan/bin:$PATH bash scripts/check_lean.sh`
 - Static scan: `[static-scan] OK (15 .lean files scanned, 276 #print axioms entries found)` (zero `sorry`, zero `admit`, zero custom `axiom`)

@@ -1,0 +1,3 @@
+head b6df0274c51a06a184cbb075302cb0b9115c337a tree diff 5b4d2617e221a9c4e964cc28ffcf0253f18647f05f4a152bb265f8d6a3ed83a4
+594d827231341e99a6d9a982d0a241085acd82780129cc25d415e0a088014da6  /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863
+2026-12-13T04:24:37Z

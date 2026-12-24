@@ -1,7 +1,7 @@
 {
   "id": "mixed-basis-spin-fixed",
   "category": "mixed-basis",
-  "label": "PW+AO fixed-sector and fixed-total-moment collinear spin",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+  "label": "Γ-only NC PW+AO constrained collinear SCF with fixed populations or fixed-moment FD",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/199"
 }

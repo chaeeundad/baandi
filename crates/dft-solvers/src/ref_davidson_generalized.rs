@@ -408,6 +408,8 @@ pub fn solve<K: Collective, O: DistributedGeneralizedComplexOperator>(
         || !o.threshold.is_finite()
         || o.threshold <= 0.
         || !o.band_threshold(n.saturating_sub(1)).is_finite()
+        || o.residual_tolerance
+            .is_some_and(|t| !t.is_finite() || t <= 0.0)
         || start.rows() != rows
         || start.cols() != n
         || h_diag.len() != rows
@@ -497,6 +499,7 @@ pub fn solve<K: Collective, O: DistributedGeneralizedComplexOperator>(
     let mut s_valid = n;
     let mut h_valid = n;
     let mut active: Vec<_> = (0..n).collect();
+    let mut check_bands = Vec::with_capacity(o.residual_guard_count());
     let mut converged = vec![false; n];
     let mut changes = if o.profile {
         vec![vec![0.; n]; o.max_iterations]
@@ -560,13 +563,18 @@ pub fn solve<K: Collective, O: DistributedGeneralizedComplexOperator>(
             norms[j] = acc;
         }
         ag.sum(comm, &mut norms, &mut sums, active.len())?;
+        let drop_tol = o.residual_tolerance.map_or(DEPENDENCE_TOLERANCE, |tol| {
+            DEPENDENCE_TOLERANCE
+                .min(tol * 1.0e-3)
+                .max(32.0 * f64::EPSILON)
+        });
         let mut kept = 0;
         for (j, &norm2) in sums[..active.len()].iter().enumerate() {
             let norm = norm2.sqrt();
             if !norm.is_finite() {
                 return Err(error("nonfinite generalized correction"));
             }
-            if norm <= DEPENDENCE_TOLERANCE {
+            if norm <= drop_tol {
                 r.dropped_corrections += 1;
                 continue;
             }
@@ -739,20 +747,98 @@ pub fn solve<K: Collective, O: DistributedGeneralizedComplexOperator>(
             r.reduced_order = m;
         }
         active.clear();
-        for i in 0..n {
-            let delta = (values[i] - old[i]).abs();
-            converged[i] = delta < o.band_threshold(i);
-            if !converged[i] {
-                active.push(i);
-            }
+        check_bands.clear();
+        if let Some(res_tol) = o.residual_tolerance {
             if o.profile {
-                changes[step][i] = delta;
-                history[step][i] = [old[i], values[i]];
+                for i in 0..n {
+                    let delta = (values[i] - old[i]).abs();
+                    changes[step][i] = delta;
+                    history[step][i] = [old[i], values[i]];
+                }
+            }
+            products.rotate(&mut ag, (&sv, true), &c, &mut sx, r)?;
+            products.rotate(&mut ag, (&hv, true), &c, &mut hx, r)?;
+            for (j, &value) in values.iter().enumerate() {
+                norms[j] = hx
+                    .column(j)
+                    .iter()
+                    .zip(sx.column(j))
+                    .map(|(a, b)| (a - value * b).norm_sqr())
+                    .sum();
+            }
+            ag.sum(comm, &mut norms, &mut sums, n)?;
+            for (i, flag) in converged.iter_mut().enumerate() {
+                let res2 = sums[i];
+                *flag = res2.is_finite() && res2 >= 0.0 && res2.sqrt() <= res_tol;
+                if !*flag {
+                    active.push(i);
+                }
+            }
+            let req = o.occupied;
+            if req > 0 && converged[..req].iter().all(|&v| v) {
+                active.clear();
+            }
+        } else {
+            for i in 0..n {
+                let delta = (values[i] - old[i]).abs();
+                converged[i] = delta < o.band_threshold(i);
+                if converged[i] && o.occupied_residual_threshold(i).is_some() {
+                    check_bands.push(i);
+                }
+                if !converged[i] {
+                    active.push(i);
+                }
+                if o.profile {
+                    changes[step][i] = delta;
+                    history[step][i] = [old[i], values[i]];
+                }
+            }
+            if !check_bands.is_empty() {
+                let width = v.cols();
+                selected.reshape_within_capacity(width, check_bands.len())?;
+                for (j, &b) in check_bands.iter().enumerate() {
+                    selected.column_mut(j).copy_from_slice(c.column(b));
+                }
+                products.rotate(&mut ag, (&sv, true), &selected, &mut sx, r)?;
+                products.rotate(&mut ag, (&hv, true), &selected, &mut hx, r)?;
+                for (j, &b) in check_bands.iter().enumerate() {
+                    let value = values[b];
+                    norms[j] = hx
+                        .column(j)
+                        .iter()
+                        .zip(sx.column(j))
+                        .map(|(a, b)| (a - value * b).norm_sqr())
+                        .sum();
+                }
+                ag.sum(comm, &mut norms, &mut sums, check_bands.len())?;
+                let mut demoted = false;
+                for (j, &b) in check_bands.iter().enumerate() {
+                    let r_tol = o
+                        .occupied_residual_threshold(b)
+                        .expect("checked band is occupied");
+                    let res2 = sums[j];
+                    if !res2.is_finite() || res2.sqrt() >= r_tol {
+                        converged[b] = false;
+                        demoted = true;
+                    }
+                }
+                if demoted {
+                    active.clear();
+                    for (i, &flag) in converged.iter().enumerate() {
+                        if !flag {
+                            active.push(i);
+                        }
+                    }
+                }
             }
         }
         r.unconverged = active.len();
         iterations = step + 1;
-        if !active.is_empty() && iterations < o.max_iterations && v.cols() + active.len() > cap {
+        if !active.is_empty()
+            && kept > 0
+            && iterations < o.max_iterations
+            && v.cols() + active.len() > cap
+        {
             let t = clock(o.profile);
             let child_seconds = r.seconds[1] + r.seconds[2];
             products.rotate(&mut ag, (&v, true), &c, &mut x, r)?;
@@ -823,7 +909,7 @@ pub fn solve<K: Collective, O: DistributedGeneralizedComplexOperator>(
             r.seconds[6] += (elapsed(t) - (r.seconds[1] + r.seconds[2] - child_seconds)).max(0.);
         }
         r.communication = comm.snapshot().difference(before);
-        if active.is_empty() || iterations == o.max_iterations {
+        if active.is_empty() || kept == 0 || iterations == o.max_iterations {
             break;
         }
     }

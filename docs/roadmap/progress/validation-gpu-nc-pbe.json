@@ -1,0 +1,7 @@
+{
+  "id": "validation-gpu-nc-pbe",
+  "category": "validation",
+  "label": "Optional GPU acceleration for verified FP64 NC PBE SCF on one H200",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/issues/163"
+}

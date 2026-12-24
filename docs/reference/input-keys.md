@@ -160,7 +160,7 @@ Opt-in DFT+U on the reference spin or Fermi-Dirac driver.
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `hubbard.form` | string | - | `"dudarev"` | `dudarev` |  | DFT+U functional. |
-| `hubbard.mixing` | string | - | `"joint"` | `joint`, `lagged` |  | Mix occupations jointly with density or use lagged mixing for A/B comparison. |
+| `hubbard.mixing` | string | - | `"joint"` | `joint`, `joint-delayed`, `lagged` |  | Joint density and occupation mixing. Opt-in joint-delayed skips prior secants for iterations 1–3 with active U on collinear pure PW. Lagged is for A/B tests. |
 | `hubbard.projector` | string | - | `"ortho-atomic"` | `ortho-atomic`, `atomic` |  | Projector representation. |
 | `hubbard.site` | array | - | required |  |  | One or more Hubbard shell declarations per input. |
 | `hubbard.site[].channel` | string | - | absent: resolve the unique channel |  | requires `hubbard.site[].l` | UPF PP_CHI label to disambiguate l when needed. |
@@ -423,8 +423,8 @@ Research options of the pseudopotential integration conventions (ADR 0037). See 
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
-| `pseudo.local_mesh` | string | - | `"baandi"` | `baandi`, `qe_like`, `qe_like_g0` | compat.mode = "reference" sets qe_like | Radial mesh treatment of the local potential. |
-| `pseudo.radial_even_rule` | string | - | `"simpson_3_8"` | `simpson_3_8`, `simpson_quadratic_end` | compat.mode = "reference" sets simpson_quadratic_end | Radial quadrature rule for an even number of mesh points. |
+| `pseudo.local_mesh` | string | - | `"baandi"` | `baandi`, `qe_like`, `qe_like_g0` | compat.mode = "reference" sets qe_like; transport T1 requires baandi | Radial mesh treatment of the local potential. |
+| `pseudo.radial_even_rule` | string | - | `"simpson_3_8"` | `simpson_3_8`, `simpson_quadratic_end` | compat.mode = "reference" sets simpson_quadratic_end; transport T1 requires simpson_3_8 | Radial quadrature rule for an even number of mesh points. |
 
 ## [pseudopotentials]
 
@@ -444,6 +444,7 @@ Ionic and variable-cell relaxation (tasks relax, cell-relax). See [docs/user/rel
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
+| `relax.augmented_warm_start` | boolean | - | `false` |  | requires warm_start = true and a USPP or PAW species; not with start_extrapolation; unpolarized fixed occupations (as every relaxation) | USPP/PAW only (opt-in): start each step from the previous step's orbitals, S-orthonormalized and with density, becsum and PAW occupancies rebuilt at the new geometry; a refused seed falls back to the cold start, named in the frame's start_fallback. Off: every USPP/PAW step starts cold. |
 | `relax.cell_dofs` | string (choice) | - | `"full"` | `full`, `isotropic`, `xyz_diagonal` |  | Allowed cell deformations in cell modes. |
 | `relax.energy_tol_ha` | number | Ha | ions mode: no energy test; cell modes: 1e-8 Ha |  |  | Optional energy-change requirement together with the force test. |
 | `relax.fire_dt` | number | Angstrom/sqrt(eV) | `0.1` |  |  | FIRE initial time step (ASE FIRE units). |
@@ -585,7 +586,11 @@ Atomic-orbital subspace projection and Wannier90 interface (tasks subspace, wann
 | `subspace.band_solver` | string | - | `"dense"` | `dense`, `davidson`, `chebyshev` |  | Band solver. |
 | `subspace.bands` | integer >= 0 | count | max(occupied + 8, occupied + number of orbitals) |  |  | NSCF bands per k point. |
 | `subspace.channel` | string | - | selected by l |  |  | Single selector: UPF PSWFC channel label. |
+| `subspace.disentangle_max_iter` | integer >= 0 | count | `200` |  |  | Maximum iterations of SMV frozen-window disentanglement. |
+| `subspace.disentangle_mix` | number | dimensionless | `0.5` |  |  | Linear mixing factor in (0, 1] for SMV disentanglement. |
+| `subspace.disentangle_tol` | number | Bohr^2 | `1e-10` |  |  | Convergence tolerance on Delta Omega_I for SMV disentanglement. |
 | `subspace.eigen_tolerance_ha` | number | Ha | `1e-6` |  |  | Residual certificate of the bands. |
+| `subspace.frozen_window_ha` | array[2] | Ha | absent: no frozen-window disentanglement |  |  | Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement. |
 | `subspace.function_margin` | integer >= 0 | count | `1` |  |  | Cells on each side of the home cell in the function box. |
 | `subspace.gauge_tolerance` | number | dimensionless | `1e-8` |  |  | method = wannier90: accepted max \|U^H U - I\|. |
 | `subspace.k_mesh` | array[3] | count | [response].k_mesh when present |  |  | Gamma-centred uniform k mesh. |
@@ -638,13 +643,64 @@ Exactly one of: `lattice_vectors`, `lattice_vectors_with_units`.
 
 ## [task]
 
-Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/0053-single-entry-and-progress-stream.md](../../docs/decisions/0053-single-entry-and-progress-stream.md).
+Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it). See [docs/decisions/0053-single-entry-and-progress-stream.md](../../docs/decisions/0053-single-entry-and-progress-stream.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
 | `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type | Job to run. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `transport`, `workflow`, `negf-poisson-3d-model` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type | Job to run. |
+
+## [transport]
+
+3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed). See [docs/decisions/0073-transport-crta-t1.md](../../docs/decisions/0073-transport-crta-t1.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `transport.band_solver` | string | - | `"dense"` | `dense`, `davidson`, `chebyshev` |  | NSCF eigensolver. |
+| `transport.bands` | integer >= 0 | count | ceil(electrons / 2) + 8, clamped to smallest k basis |  |  | NSCF bands per k point. |
+| `transport.degeneracy_tolerance_ha` | number | Ha | `0.00001` |  |  | Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM). |
+| `transport.eigen_tolerance_ha` | number | Ha | `1e-10` |  |  | Fresh NSCF residual certificate per band. |
+| `transport.hr` | string | path | required only for wannier_subspace |  |  | Uncompressed MgO O 2p subspace_hr.dat with adjacent subspace.json, relative to the input. |
+| `transport.k_mesh` | array[3] | count | [nscf].k_mesh or [basis].kgrid when absent |  |  | Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite). |
+| `transport.k_shift` | array[3] | dimensionless | `[0.0,0.0,0.0]` |  |  | Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5). |
+| `transport.mu_ev` | array | eV | `[0.0]` |  |  | Chemical potentials relative to mu_reference. |
+| `transport.mu_reference` | string | - | `"fermi"` | `fermi`, `absolute`, `vbm` |  | Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs). |
+| `transport.quadrature` | string | - | `"tricubic_hermite"` | `tricubic_hermite`, `direct`, `wannier_subspace` |  | Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy). |
+| `transport.singular_rcond` | number | dimensionless | `1e-12` |  |  | Minimum reciprocal condition number lambda_min / lambda_max of L_0. |
+| `transport.subgrid` | integer >= 0 | count | default 12 for tricubic_hermite; disallowed with direct |  |  | Per-axis sub-cell subdivisions for tricubic_hermite quadrature. |
+| `transport.temperatures_k` | array | K | `[300.0]` |  |  | Evaluation temperatures (positive finite values). |
+| `transport.thermal_window_kt` | number | dimensionless | `20.0` |  |  | Required headroom (e_top - mu) / (k_B T) above mu. |
+
+## [workflow]
+
+Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts). See [docs/architecture/shared-toml-workflows.md](../../docs/architecture/shared-toml-workflows.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `workflow.cache` | string (choice) | - | `"reuse"` | `reuse`, `off` |  | Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only). |
+| `workflow.cache_dir` | string | path | absent: <output.directory>/.workflow-cache |  |  | Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories). |
+| `workflow.samples` | array | - | absent: single unparameterized workflow run |  |  | Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion). |
+| `workflow.samples[].bands_nbands` | integer >= 0 | count | absent: inherit [bands].nbands |  |  | Sample override of `bands.nbands` (preserves `scf_id`). |
+| `workflow.samples[].bands_points_per_segment` | integer >= 0 | count | absent: inherit [bands].points_per_segment |  |  | Sample override of `bands.points_per_segment` (preserves `scf_id`). |
+| `workflow.samples[].dos_kgrid` | array[3] | count | absent: inherit [dos].dos_kgrid |  |  | Sample override of `dos.dos_kgrid` (preserves `scf_id`). |
+| `workflow.samples[].dos_nbands` | integer >= 0 | count | absent: inherit [dos].nbands |  |  | Sample override of `dos.nbands` (preserves `scf_id`). |
+| `workflow.samples[].dos_sigma_ev` | number | eV | absent: inherit [dos].sigma_ev |  |  | Sample override of `dos.sigma_ev` (preserves `scf_id`). |
+| `workflow.samples[].dos_spacing_ev` | number | eV | absent: inherit [dos].spacing_ev |  |  | Sample override of `dos.spacing_ev` (preserves `scf_id`). |
+| `workflow.samples[].ecutwfc_ry` | number | Ry | absent: inherit [basis].ecutwfc_ry |  |  | Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`). |
+| `workflow.samples[].id` | string | - | required |  |  | Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`. |
+| `workflow.samples[].kgrid` | array[3] | count | absent: inherit [basis] k-point specification |  |  | Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`). |
+| `workflow.stages` | array | - | required |  |  | Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles). |
+| `workflow.stages[].bands_nbands` | integer >= 0 | count | absent: inherit [bands] or sample override |  |  | Per-stage override of `bands.nbands` (`kind = "bands"` only). |
+| `workflow.stages[].bands_points_per_segment` | integer >= 0 | count | absent: inherit [bands] or sample override |  |  | Per-stage override of `bands.points_per_segment` (`kind = "bands"` only). |
+| `workflow.stages[].depends_on` | string | - | absent: none (required for bands/dos, forbidden for scf) |  |  | Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`). |
+| `workflow.stages[].dos_kgrid` | array[3] | count | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = "dos"` only). |
+| `workflow.stages[].dos_nbands` | integer >= 0 | count | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.nbands` (`kind = "dos"` only). |
+| `workflow.stages[].dos_sigma_ev` | number | eV | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.sigma_ev` (`kind = "dos"` only). |
+| `workflow.stages[].dos_spacing_ev` | number | eV | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.spacing_ev` (`kind = "dos"` only). |
+| `workflow.stages[].id` | string | - | required |  |  | Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`). |
+| `workflow.stages[].kind` | string (choice) | - | required | `scf`, `bands`, `dos` |  | Stage kind (`scf`, `bands`, `dos`). |
+| `workflow.stages[].output_subdir` | string | path | absent: stages/<id> |  |  | Optional relative output subdirectory under the run/sample output root. |
 
 ## [xc]
 

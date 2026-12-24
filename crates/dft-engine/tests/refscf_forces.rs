@@ -1024,7 +1024,8 @@ mod electronic_derivatives {
             }
             Policy::FermiDiracCharged { .. }
             | Policy::GrandCanonical { .. }
-            | Policy::SpinGrandCanonical { .. } => {
+            | Policy::SpinGrandCanonical { .. }
+            | Policy::FixedUnpolarizedStaged { .. } => {
                 unreachable!(
                     "legacy strict oracle does not support charged or grand-canonical policies"
                 )

@@ -1,0 +1,7 @@
+{
+  "id": "dft-mixed-poisson",
+  "category": "dft",
+  "label": "Standalone constant-permittivity 3D Poisson kernel with periodic transverse and Dirichlet end planes",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/246"
+}

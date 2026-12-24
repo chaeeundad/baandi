@@ -1,0 +1,57 @@
+{
+  "written_by": "Codex (OpenAI Codex, local integration verifier)",
+  "date": "2026-12-10",
+  "pr_head": "adcaf3cec1572ad294e5a89732ad1bc1a116f385",
+  "production_pin": "2b7299140a2399ba37bba57c2fd0216783e1443b",
+  "main": "927b6ee85ce9db4aa690798e89a3ac1897f0deae",
+  "merge_tree": "b946ce7e15b54cc3561845423196b6c08ce70700",
+  "integration_test_sha256": "8406dd6c32b3fdd8d6627b7700be3d01a4f7a646584fbdfde7ddf706dbeef6f8",
+  "merge_status": "clean automatic merge; no merge commit or push",
+  "tests": {
+    "targeted_rust": {
+      "exit_code": 0,
+      "passed": 5,
+      "ignored": 2
+    },
+    "schema": {
+      "exit_code": 0,
+      "passed": 11
+    },
+    "ionic_route_guard": {
+      "exit_code": 0,
+      "passed": 1,
+      "cases": 4,
+      "rejection": "unpolarized fixed occupations required; before output/SCF"
+    },
+    "python_force_reader": {
+      "exit_code": 0,
+      "passed": 6
+    },
+    "format_diff_checks": "passed",
+    "real_UPF_no_SCF_normalization": {
+      "exit_code": 0,
+      "passed": 4,
+      "receipt": "all radial/PW/Lowdin values identical to previous pinned-source receipt",
+      "UPF_hashes_verified": true
+    }
+  },
+  "prior_pr_ci": {
+    "url": "https://github.com/chaeeundad/baandi/actions/runs/48297468582",
+    "head": "adcaf3cec1572ad294e5a89732ad1bc1a116f385",
+    "conclusion": "success",
+    "covers_local_integration": false
+  },
+  "limitations": [
+    "No new material SCF/FD or full workspace gate",
+    "No QE implementation-source inspection or runtime projector proof",
+    "During verification: no MPI, stress, shared jobs, publication or merge; this receipt is now published as evidence only"
+  ],
+  "integration_test_artifact": "dftu208_main_guards.rs.txt",
+  "audit": {
+    "scope": "three evidence files and reproduction fixture",
+    "machine_specific_paths": "none; only portable placeholders",
+    "secret_scan": "no credential/token/private-key patterns found; manual review also performed",
+    "claims": "historical tested tree distinct from current PR CI; proposed QE protocol is not qualification",
+    "qe_comparison": "blocked"
+  }
+}

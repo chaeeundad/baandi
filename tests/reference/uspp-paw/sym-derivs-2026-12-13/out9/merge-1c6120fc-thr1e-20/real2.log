@@ -1,0 +1,12 @@
+== 2026-12-14T05:51:30Z head 935a21887e7d9c702ba1fa91ae1a49df07430bb3 tree e3c13414cb8718dccc49a30f970a2d3924690798
+  Executable tests/uspp_paw_symmetry_derivatives_real.rs (/home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863)
+  Executable tests/uspp_paw_symmetry_real.rs (/home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_real-57d18a7560ede395)
+build-engine rc=0
+  Executable tests/uspp_paw_bands_cli.rs (/home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_bands_cli-9f431ce154a617ba)
+  Executable tests/uspp_paw_symmetry_cli_real.rs (/home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_cli_real-54d6fd5b8673e690)
+build-cli rc=0
+b52f4d1d3e9ad871f4e112919ab7d12d5b65fad0997c07f28772db531f18ee71  /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863
+36e12c02599246b947afd7b943bc1ce304442805a0c7863153399b8eff08063f  /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_real-57d18a7560ede395
+a18f2e5a5af443edee2774c6b722553296263a525edb7d0c79678e5d701ab5d8  /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_cli_real-54d6fd5b8673e690
+ff68ba334e7d36c35dc13aab4864853f90391dee75b68c42fd005ce8711be8cc  /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_bands_cli-9f431ce154a617ba
+REAL DONE 2026-12-14T06:42:19Z

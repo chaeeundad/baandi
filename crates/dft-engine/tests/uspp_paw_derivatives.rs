@@ -1583,13 +1583,17 @@ fn augmented_time_reversal_pairing_matches_the_full_mesh() {
     }
 }
 
-/// USPP/PAW symmetry guard (`docs/roadmap/uspp-paw-symmetry-spec.md`): the
-/// shared force/stress preconditions reject a non-empty symmetry list for
-/// augmented states (no Wigner-D symmetrization of rho_ij), on both
-/// reference drivers; the same states with an empty list still evaluate.
-/// Norm-conserving states are not affected by the guard.
+/// USPP/PAW symmetry guard (`docs/roadmap/uspp-paw-symmetry-spec.md`,
+/// sections 7 and 11): the shared force/stress preconditions accept a
+/// symmetry list for augmented states only in the validated scope (an
+/// unpolarized fixed-occupation k-driver state on a single density grid) and
+/// reject it by name everywhere else: here the dual grid on the k driver and
+/// the Fermi-Dirac driver. The same states with an empty list still
+/// evaluate. In scope, a list the SCF did not use is still refused by the
+/// model identity, not by the guard. Norm-conserving states are not affected
+/// by the guard.
 #[test]
-fn augmented_forces_and_stress_reject_a_symmetry_list() {
+fn augmented_forces_and_stress_reject_symmetry_outside_the_validated_scope() {
     use dft_geometry::symmetry::{SpinAction, SymmetryOperation};
     let identity = [SymmetryOperation {
         rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
@@ -1655,6 +1659,52 @@ fn augmented_forces_and_stress_reject_a_symmetry_list() {
         }
         println!("{label}: forces and stress rejected with a symmetry list");
     }
+    // In scope (single grid, k driver): the guard lets the list through and
+    // the model identity rejects a list the SCF did not use.
+    let pp = uspp(4., 1.0, "SLA PZ");
+    let o = ScfOptions {
+        density_cutoff_hartree: None,
+        ..options(6, Functional::LdaPz)
+    };
+    assert!(!o.dual_grid_active());
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let input = || StartInput {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &potentials,
+        options: &o,
+    };
+    let run = k_driver::run_with(
+        input(),
+        profile(),
+        &klist(),
+        &dft_engine::refscf::metric::Serial,
+    )
+    .unwrap();
+    let mut outcome = run.outcome;
+    let mut view = delivered::force_state(input(), &mut outcome).unwrap();
+    assert!(dft_engine::forces(&view).is_ok());
+    view.symmetry = &identity;
+    let forces = match dft_engine::forces(&view) {
+        Ok(_) => panic!("forces must fail"),
+        Err(e) => e.to_string(),
+    };
+    let stress = match dft_engine::stress::frozen_stress(&view) {
+        Ok(_) => panic!("stress must fail"),
+        Err(e) => e.to_string(),
+    };
+    for e in [forces, stress] {
+        assert!(
+            !e.contains("crystal symmetry") && e.contains("model or occupation policy differs"),
+            "USPP single grid: {e}"
+        );
+    }
+    println!(
+        "USPP single grid: guard passed, uncertified symmetry list rejected by the model identity"
+    );
 }
 
 fn reject_with_symmetry<'a>(

@@ -967,9 +967,9 @@ fn l3_7_fail_closed_guards() {
         );
     }
 
-    // 6. Spin & Grand-Canonical fail-closed policies (S1b opens Gamma constrained spin only)
-    let mut req_free_spin = Request::new(scf_profile(thresh), gamma_kpoints());
-    req_free_spin.policy = Some(Policy::SpinFermiDirac {
+    // 6. Spin & Grand-Canonical fail-closed policies (S1/S2 exclude forces/stress/non-Gamma fixed spin)
+    let mut req_free_spin_forces = Request::new(scf_profile(thresh), gamma_kpoints());
+    req_free_spin_forces.policy = Some(Policy::SpinFermiDirac {
         sector: SpinSector {
             n_up: 2,
             n_down: 2,
@@ -980,7 +980,12 @@ fn l3_7_fail_closed_guards() {
         constraint: dft_physics::occupations::Constraint::Total,
         band_cap: 6,
     });
-    run_expect_err(&opts_base, req_free_spin, "free-moment spin");
+    req_free_spin_forces.derivatives.forces = true;
+    run_expect_err(
+        &opts_base,
+        req_free_spin_forces,
+        "free-moment spin with forces",
+    );
 
     let mut req_non_gamma_spin = Request::new(
         scf_profile(thresh),

@@ -1503,7 +1503,15 @@ fn solve_map<K: Collective>(
         timings.diagonalization += step.timings.diagonalization;
         timings.density += step.timings.density;
         timings.energy += step.timings.energy;
-        if rmm.is_some() || unconverged <= 5.max(occupations.len() / 4) {
+        let occupied = occupations.iter().filter(|&&f| f > 0.).count();
+        let guard_opt =
+            dft_solvers::ref_davidson::Options::new(occupations.len(), ethr / 2., occupied);
+        let guard_bands = guard_opt.residual_guard_count();
+        let guard_active = guard_bands > 0 && guard_opt.occupied_residual_threshold(0).is_some();
+        let occupied_done = !guard_active
+            || step.solve.converged[..guard_bands].iter().all(|&v| v)
+            || r.iterations.len() < guard_opt.max_iterations;
+        if rmm.is_some() || (occupied_done && unconverged <= 5.max(occupations.len() / 4)) {
             return Ok(step);
         }
         if retry == 5 {

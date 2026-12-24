@@ -41,6 +41,9 @@ ratatui.workspace = true
 serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true
+faer.workspace = true
+ndarray.workspace = true
+num-complex.workspace = true
 dft-basis = { path = "../dft-basis" }
 dft-geometry = { path = "../dft-geometry" }
 dft-units = { path = "../dft-units" }
@@ -49,6 +52,7 @@ dft-engine = { path = "../dft-engine", features = ["strict-oracle"] }
 dft-mpi = { path = "../dft-mpi" }
 dft-dispersion = { path = "../dft-dispersion", optional = true }
 dft-lammps = { path = "../dft-lammps" }
+dft-negf = { path = "../dft-negf" }
 
 dft-physics = { path = "../dft-physics" }
 

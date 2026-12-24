@@ -1,0 +1,30 @@
+&CONTROL
+ calculation='scf', prefix='zno', pseudo_dir='../pseudo', outdir='./scratch',
+ tprnfor=.true., tstress=.false., verbosity='high', restart_mode='from_scratch', max_seconds=170
+/
+&SYSTEM
+ ibrav=0, nat=2, ntyp=2, nbnd=16, ecutwfc=80, ecutrho=320,
+ nr1=64, nr2=64, nr3=64, nr1s=64, nr2s=64, nr3s=64,
+ input_dft='XC-000I-000I-101L-130L-000I-000I', nspin=2, tot_magnetization=0, occupations='fixed',
+ nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=2d-17, electron_maxstep=120, mixing_beta=0.3, mixing_ndim=2,
+ startingpot='atomic', startingwfc='atomic', diagonalization='david'
+/
+ATOMIC_SPECIES
+Zn 65.38 Zn.upf
+O 15.999 O.upf
+CELL_PARAMETERS bohr
+0.0 4.3 4.3
+4.3 0.0 4.3
+4.3 4.3 0.0
+ATOMIC_POSITIONS crystal
+Zn 0.0 0.0 0.0
+O 0.27000000000000002 0.25 0.25
+K_POINTS crystal
+1
+0.125 0.25 0.125 1.0
+
+HUBBARD (atomic)
+U Zn-3d 4.08170793689820

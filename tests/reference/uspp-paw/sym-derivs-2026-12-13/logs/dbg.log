@@ -1,0 +1,3 @@
+   Compiling dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/src/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 56.62s
+  Executable tests/uspp_paw_symmetry_derivatives_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863)

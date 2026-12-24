@@ -1,0 +1,16 @@
+
+running 1 test
+test real_dataset_cold_equals_warm_and_finite_differences ... WARM real: SCF threshold 5e-15 Ha (both arms), parts ["ions", "cell"]
+WARM uspp-mgo ions geometry 1: E_cold -78.904466038893 Ha |dE| 4.26e-13 Ha, max|dF| 3.29e-8 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo ions geometry 2: E_cold -78.904330671545 Ha |dE| 1.14e-12 Ha, max|dF| 1.52e-8 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo ions: worst |dE| 1.14e-12 Ha, max|dF| 3.29e-8 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3 over 2 warm geometries
+WARM uspp-mgo cell geometry 1: E_cold -78.904669602161 Ha |dE| 8.81e-13 Ha, max|dF| 5.30e-8 Ha/Bohr, max|dsigma| 1.41e-9 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo cell geometry 2: E_cold -78.904220617653 Ha |dE| 7.96e-13 Ha, max|dF| 7.91e-8 Ha/Bohr, max|dsigma| 2.00e-9 Ha/Bohr^3; SCF iterations cold 11 warm 10
+WARM uspp-mgo cell: worst |dE| 8.81e-13 Ha, max|dF| 7.91e-8 Ha/Bohr, max|dsigma| 2.00e-9 Ha/Bohr^3 over 2 warm geometries
+WARM uspp-mgo: wall 189 s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 188.66s
+
+wall 188.66 s
+rc=0

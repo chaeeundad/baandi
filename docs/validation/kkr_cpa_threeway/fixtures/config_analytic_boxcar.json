@@ -1,0 +1,27 @@
+{
+  "system": "synthetic_analytic_boxcar",
+  "comparison_mode": "matched_h_fixed_zero",
+  "eta_ha": 0.005,
+  "energy_shift_ha": 0.0,
+  "is_cpa_alloy": false,
+  "valence_window_ha": [
+    -0.5,
+    0.5
+  ],
+  "datasets": [
+    {
+      "name": "box_2",
+      "format": "generic_dos_csv",
+      "path": "analytic_boxcar_a.csv",
+      "eta_ha": 0.005,
+      "converged": true
+    },
+    {
+      "name": "box_4",
+      "format": "generic_dos_csv",
+      "path": "analytic_boxcar_b.csv",
+      "eta_ha": 0.005,
+      "converged": true
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+
+running 6 tests
+test synthetic_bad_seeds_are_refused_by_name_or_converge ... WARM bad seed USPP non-finite: refused by name: InvalidInput("USPP/PAW warm start: seed orbital shape (band count or basis) or non-finite values")
+WARM bad seed USPP zero: refused by name: Numerical("USPP/PAW warm start: S-orthonormalization failed at k block 0: overlap Gram eigenvalues [0e0, 0e0]")
+WARM bad seed USPP band count: refused by name: InvalidInput("USPP/PAW warm start: seed orbital shape (band count or basis) or non-finite values")
+WARM bad seed USPP other cell: refused by name: InvalidInput("USPP/PAW warm start: incompatible seed (cell, strain reference, cutoff, grid, k mesh or charge)")
+WARM bad seed USPP dual-grid change: refused by name: InvalidInput("USPP/PAW warm start: incompatible seed (cell, strain reference, cutoff, grid, k mesh or charge)")
+WARM USPP perturbed seed geometry 1: E_cold -4.361421984710 Ha |dE| 1.24e-13 Ha, max|dF| 1.66e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 15 warm 12
+WARM bad seed PAW non-finite: refused by name: InvalidInput("USPP/PAW warm start: seed orbital shape (band count or basis) or non-finite values")
+WARM bad seed PAW zero: refused by name: Numerical("USPP/PAW warm start: S-orthonormalization failed at k block 0: overlap Gram eigenvalues [0e0, 0e0]")
+WARM bad seed PAW band count: refused by name: InvalidInput("USPP/PAW warm start: seed orbital shape (band count or basis) or non-finite values")
+WARM bad seed PAW other cell: refused by name: InvalidInput("USPP/PAW warm start: incompatible seed (cell, strain reference, cutoff, grid, k mesh or charge)")
+WARM bad seed PAW dual-grid change: refused by name: InvalidInput("USPP/PAW warm start: incompatible seed (cell, strain reference, cutoff, grid, k mesh or charge)")
+WARM PAW perturbed seed geometry 1: E_cold -5.404482440978 Ha |dE| 2.69e-13 Ha, max|dF| 2.02e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 15 warm 15
+ok
+test synthetic_paw_fixed_cell_cold_equals_warm ... WARM synthetic PAW ions geometry 1: E_cold -5.404482440978 Ha |dE| 2.46e-13 Ha, max|dF| 1.99e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 15 warm 10
+WARM synthetic PAW ions geometry 2: E_cold -5.404387826329 Ha |dE| 2.32e-13 Ha, max|dF| 3.19e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 23 warm 11
+WARM synthetic PAW ions: worst |dE| 2.46e-13 Ha, max|dF| 3.19e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3 over 2 warm geometries
+ok
+test synthetic_paw_variable_cell_cold_equals_warm ... WARM synthetic PAW cell geometry 1: E_cold -5.431285930189 Ha |dE| 4.88e-14 Ha, max|dF| 1.54e-7 Ha/Bohr, max|dsigma| 1.00e-9 Ha/Bohr^3; SCF iterations cold 18 warm 12
+WARM synthetic PAW cell geometry 2: E_cold -5.405990829787 Ha |dE| 3.12e-13 Ha, max|dF| 2.89e-7 Ha/Bohr, max|dsigma| 6.77e-10 Ha/Bohr^3; SCF iterations cold 19 warm 10
+WARM synthetic PAW cell: worst |dE| 3.12e-13 Ha, max|dF| 2.89e-7 Ha/Bohr, max|dsigma| 1.00e-9 Ha/Bohr^3 over 2 warm geometries
+ok
+test synthetic_uspp_fixed_cell_cold_equals_warm ... WARM synthetic USPP ions geometry 1: E_cold -4.361421984710 Ha |dE| 1.33e-13 Ha, max|dF| 3.49e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 15 warm 10
+WARM synthetic USPP ions geometry 2: E_cold -4.361478141712 Ha |dE| 1.63e-13 Ha, max|dF| 1.97e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3; SCF iterations cold 15 warm 10
+WARM synthetic USPP ions: worst |dE| 1.63e-13 Ha, max|dF| 3.49e-7 Ha/Bohr, max|dsigma| 0.00e0 Ha/Bohr^3 over 2 warm geometries
+ok
+test synthetic_uspp_variable_cell_cold_equals_warm ... WARM synthetic USPP cell geometry 1: E_cold -4.388144025436 Ha |dE| 1.24e-14 Ha, max|dF| 2.08e-7 Ha/Bohr, max|dsigma| 6.85e-10 Ha/Bohr^3; SCF iterations cold 16 warm 11
+WARM synthetic USPP cell geometry 2: E_cold -4.363388500823 Ha |dE| 1.47e-13 Ha, max|dF| 2.30e-7 Ha/Bohr, max|dsigma| 4.67e-10 Ha/Bohr^3; SCF iterations cold 15 warm 13
+WARM synthetic USPP cell: worst |dE| 1.47e-13 Ha, max|dF| 2.30e-7 Ha/Bohr, max|dsigma| 6.85e-10 Ha/Bohr^3 over 2 warm geometries
+ok
+test synthetic_warm_forces_match_finite_differences ... WARM FD synthetic USPP atom 1 axis 0: analytic -3.8067655003e-2 fd -3.8067603246e-2 |diff| 5.18e-8 Ha/Bohr
+WARM FD synthetic USPP atom 1 axis 1: analytic +2.9922728803e-1 fd +2.9922703451e-1 |diff| 2.54e-7 Ha/Bohr
+WARM FD synthetic USPP atom 1 axis 2: analytic +2.2189450109e-1 fd +2.2189454757e-1 |diff| 4.65e-8 Ha/Bohr
+WARM FD synthetic USPP: max |F - F_fd| 2.54e-7 Ha/Bohr (gate 1e-6)
+WARM FD synthetic PAW atom 1 axis 0: analytic -3.9217961929e-2 fd -3.9217895546e-2 |diff| 6.64e-8 Ha/Bohr
+WARM FD synthetic PAW atom 1 axis 1: analytic +3.0516558756e-1 fd +3.0516545221e-1 |diff| 1.35e-7 Ha/Bohr
+WARM FD synthetic PAW atom 1 axis 2: analytic +2.2251514254e-1 fd +2.2251515928e-1 |diff| 1.67e-8 Ha/Bohr
+WARM FD synthetic PAW: max |F - F_fd| 1.35e-7 Ha/Bohr (gate 1e-6)
+ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 28.88s
+
+wall 28.88 s
+rc=0

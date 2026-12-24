@@ -1,0 +1,22 @@
+== 2026-12-13T06:30:56Z core 9: BAANDI_SYM_DERIV_MAX_ITER=1000 BAANDI_SYM_DERIV_THRESHOLD_RY=1e-21 BAANDI_SYM_DERIV_CASES=paw-mgo-c3 BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/out7/thr1e-21-it1000.jsonl /home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... [       0.0 s] paw-mgo-c3: probe (|G| 3, k 4/8)
+[    6448.1 s] paw-mgo-c3: grid [36, 36, 36]
+[    6448.1 s] symmetry SCF (On)
+[   12944.8 s] symmetry SCF done; derivatives
+
+thread 'symmetry_derivatives_match_full_mesh' (3908967) panicked at crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:317:33:
+symmetry delivery: InvalidInput("reference derivatives require a converged delivery")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    symmetry_derivatives_match_full_mesh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 12944.85s
+
+rc=101
+== 2026-12-13T10:06:41Z end

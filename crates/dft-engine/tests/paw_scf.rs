@@ -33,6 +33,9 @@ use dft_physics::data::erf;
 use dft_physics::paw::{AngularGrid, LebedevOrder, PawOneCenter, PawSphere, PawXc};
 use dft_upf::Pseudopotential;
 use std::f64::consts::PI;
+#[allow(dead_code)]
+#[path = "common/mod.rs"]
+mod nc_common;
 
 const LS: [usize; 3] = [0, 0, 1];
 /// Partial-wave matching radius and compensation-function radius (Bohr).
@@ -1753,55 +1756,1061 @@ fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
 }
 
 // ------------------------------------------------------------------------
-// USPP/PAW symmetry preflight (ADR 0067; crystal symmetry not implemented):
-// a prepared symmetry with the default mesh density group
-// (`crystal_density_group = false`) must fail closed on every driver, not
-// only the crystal density group. Without the Wigner-D symmetrization of
-// rho_ij an irreducible k list would give an unsymmetrized becsum. The
-// options keep ecutrho = 4 ecutwfc so the dual-grid guard does not mask the
-// symmetry guard.
+// USPP/PAW crystal symmetry (spec section 9): Wigner-D rho_ij average wired
+// into the unpolarized SCF; collinear spin and the dual grid fail closed.
+/// Symmetry gates swap a process-global control; run them one at a time.
+static SYMMETRY_RUNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Spec `docs/roadmap/uspp-paw-symmetry-spec.md` section 9 (local
+/// synthetic gate). An unpolarized USPP/PAW run on the irreducible k list
+/// with the Wigner-D becsum average reproduces the full-mesh symmetry-off
+/// run with the same FFT grid, cutoffs, bands, threshold and start.
+///
+/// Fermi-Dirac gate on the slab cell (P4/mmm-like, polar C4v sites where
+/// the s-p_z block of rho_ij is allowed, a mirror swapping the atoms):
+/// |dF| <= 1e-10 Ha for the mesh and crystal groups. Negative controls: a
+/// wrong average (identity atom map, parity-free rotations) must miss the
+/// full mesh by more than 1e-6 on both kinds; skipping the average must miss
+/// it on PAW (`D^PAW[rho_ij]`) and must NOT change the USPP state (`n_aug` is
+/// linear and covariant and `D^eff` does not depend on rho_ij). The
+/// augmentation charge and the PAW `rho_out` are reported with the noise
+/// floor of the full mesh itself (the same run with the k list reversed).
+fn symmetry_gate(kind: Kind, label: &str) {
+    use dft_engine::refscf::{
+        symmetry::Prepared,
+        uspp::becsum_symmetry_control::{Control, with},
+    };
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, cell, atoms) = cells().remove(2);
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    assert!(prepared.points().len() < full.len(), "fixture must reduce");
+    let pp = dataset(kind, "SLA PZ");
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    // 14 bands: a too small band count lets a symmetric start subspace miss
+    // a degenerate state the full mesh finds (spec section 9 finding).
+    let fd = electronic::Policy::FermiDirac {
+        theta_ha: 0.01,
+        band_cap: 14,
+    };
+    struct Out {
+        f: f64,
+        aug: f64,
+        rho: Vec<Vec<f64>>,
+    }
+    let of = |r: &electronic::Run| -> Out {
+        assert!(r.converged, "{label}: not converged");
+        let u = r.uspp_report().expect("USPP report");
+        Out {
+            f: r.thermodynamics.free_energy_ha,
+            aug: u.augmentation_charge,
+            rho: u
+                .paw
+                .as_ref()
+                .map(|p| p.rho_out[0].clone())
+                .unwrap_or_default(),
+        }
+    };
+    let rho_diff = |a: &Out, b: &Out| {
+        a.rho
+            .iter()
+            .flatten()
+            .zip(b.rho.iter().flatten())
+            .fold(0.0_f64, |m, (x, y)| m.max((x - y).abs()))
+    };
+    let base0 = ScfOptions {
+        cutoff_hartree: 5.0,
+        density_cutoff_hartree: Some(20.0),
+        bands: Some(14),
+        ..options(6)
+    };
+    let fd_sym = |base: &ScfOptions, crystal: bool| {
+        let o = ScfOptions {
+            crystal_density_group: crystal,
+            ..base.clone()
+        };
+        electronic::run_prepared_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &o,
+            },
+            tight(),
+            &prepared,
+            fd.clone(),
+            &serial(),
+        )
+    };
+    let grid = fd_sym(&base0, true)
+        .map(|r| r.uspp_report().expect("USPP report").dense_grid)
+        .unwrap();
+    let base = ScfOptions {
+        grid_override: Some(grid),
+        ..base0
+    };
+    let off = run_e(&cell, &atoms, &pp, &base, &full, tight(), fd.clone()).unwrap();
+    assert_eq!(off.uspp_report().unwrap().dense_grid, grid, "same grid");
+    let reference = of(&off);
+    let reversed: Vec<KPoint> = full.iter().rev().cloned().collect();
+    let floor = of(&run_e(&cell, &atoms, &pp, &base, &reversed, tight(), fd.clone()).unwrap());
+    println!(
+        "{label} slab: grid {grid:?}, {} of {} k, |G| mesh {} crystal {}; full-mesh noise floor (k list reversed): |dF| {:.2e}, |d aug| {:.2e}, max |d rho_out| {:.2e}",
+        prepared.points().len(),
+        full.len(),
+        prepared.operations(false).len(),
+        prepared.operations(true).len(),
+        (floor.f - reference.f).abs(),
+        (floor.aug - reference.aug).abs(),
+        rho_diff(&floor, &reference)
+    );
+    for (group, crystal) in [("mesh", false), ("crystal", true)] {
+        let got = of(&fd_sym(&base, crystal).unwrap());
+        let df = (got.f - reference.f).abs();
+        println!(
+            "{label} FD {group} group: F {:.13} vs full mesh {:.13}; |dF| {df:.2e} Ha, |d aug| {:.2e}, max |d rho_out| {:.2e}",
+            got.f,
+            reference.f,
+            (got.aug - reference.aug).abs(),
+            rho_diff(&got, &reference)
+        );
+        assert!(df <= 1e-10, "{label} {group}: |dF| {df:e}");
+    }
+    for control in [Control::Skip, Control::IdentityAtomMap, Control::NoParity] {
+        match with(control, || fd_sym(&base, true)) {
+            Err(e) => println!("{label} control {control:?}: rejected ({e})"),
+            Ok(r) => {
+                let got = of(&r);
+                let d = (got.f - reference.f)
+                    .abs()
+                    .max((got.aug - reference.aug).abs())
+                    .max(rho_diff(&got, &reference));
+                println!("{label} control {control:?}: max deviation {d:.2e}");
+                if kind == Kind::UsLimit && control == Control::Skip {
+                    // USPP: n_aug is linear and covariant and D^eff does not
+                    // depend on rho_ij, so the projected density already
+                    // carries the average: skipping it must not matter.
+                    assert!(d <= 1e-6, "{label}: USPP state changed by Skip: {d:e}");
+                } else {
+                    assert!(d > 1e-6, "{label} control {control:?} not detected: {d:e}");
+                }
+            }
+        }
+    }
+}
+
+/// The fixed-occupation k driver with symmetry on an insulating fcc fixture
+/// (one atom per cell, a = 12 Bohr, z = 2, the s-derived band occupied; the
+/// diamond-structure fixture cannot be insulating at an even band count below
+/// four because of the X-point pairing and the Gamma p triplet; the test
+/// asserts the gap on the full mesh so a metallic fixture cannot pass with a
+/// symmetry-broken reference): |dE| <= 1e-10 Ha against the full mesh.
+fn k_driver_symmetry_gate(kind: Kind, label: &str) {
+    use dft_engine::refscf::symmetry::Prepared;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 12.0;
+    let cell = Cell::from_user_rows_bohr([
+        [0.0, a / 2.0, a / 2.0],
+        [a / 2.0, 0.0, a / 2.0],
+        [a / 2.0, a / 2.0, 0.0],
+    ])
+    .unwrap();
+    let atoms = vec![Atom::new("Xx", [0.0; 3])];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let pp = dft_upf::parse_upf_any_class(&text(kind, 2., "SLA PZ", None)).unwrap();
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let base0 = ScfOptions {
+        cutoff_hartree: 4.0,
+        density_cutoff_hartree: Some(16.0),
+        bands: Some(6),
+        ..options(6)
+    };
+    let k_sym = |base: &ScfOptions, crystal: bool| {
+        let o = ScfOptions {
+            crystal_density_group: crystal,
+            ..base.clone()
+        };
+        k_driver::run_prepared_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &o,
+            },
+            tight(),
+            &prepared,
+            &serial(),
+        )
+    };
+    let grid = k_sym(&base0, true)
+        .map(|r| {
+            r.outcome
+                .result
+                .uspp_report()
+                .expect("USPP report")
+                .dense_grid
+        })
+        .unwrap();
+    let base = ScfOptions {
+        grid_override: Some(grid),
+        ..base0
+    };
+    let reference = run_k(&cell, &atoms, &pp, &base, &full, tight(), &serial()).unwrap();
+    assert!(reference.outcome.converged, "{label} k full mesh");
+    let ks = &reference.outcome.result.k_points;
+    let homo = ks
+        .iter()
+        .map(|k| k.solution.eigenvalues[0])
+        .fold(f64::MIN, f64::max);
+    let lumo = ks
+        .iter()
+        .map(|k| k.solution.eigenvalues[1])
+        .fold(f64::MAX, f64::min);
+    println!(
+        "{label} k fixture gap on the full mesh: {:.4} Ha",
+        lumo - homo
+    );
+    assert!(lumo - homo > 0.02, "{label}: k fixture is not insulating");
+    let e0 = reference.outcome.result.energy.total_hartree();
+    let a0 = reference
+        .outcome
+        .result
+        .uspp_report()
+        .unwrap()
+        .augmentation_charge;
+    for (group, crystal) in [("mesh", false), ("crystal", true)] {
+        let r = k_sym(&base, crystal).unwrap();
+        assert!(r.outcome.converged, "{label} k {group}");
+        let e = r.outcome.result.energy.total_hartree();
+        let a = r.outcome.result.uspp_report().unwrap().augmentation_charge;
+        println!(
+            "{label} k driver fcc one atom z=2 {group} group ({} of {} k): E {e:.13} vs full mesh {e0:.13}; |dE| {:.2e} Ha, |d aug| {:.2e}",
+            prepared.points().len(),
+            full.len(),
+            (e - e0).abs(),
+            (a - a0).abs()
+        );
+        assert!(
+            (e - e0).abs() <= 1e-10,
+            "{label} k {group}: |dE| {:e}",
+            (e - e0).abs()
+        );
+    }
+}
+
 #[test]
-fn augmented_runs_reject_mesh_group_symmetry_on_every_driver() {
+fn uspp_symmetry_reproduces_the_full_mesh() {
+    symmetry_gate(Kind::UsLimit, "USPP");
+}
+
+#[test]
+fn paw_symmetry_reproduces_the_full_mesh() {
+    symmetry_gate(Kind::Paw, "PAW");
+}
+
+#[test]
+fn uspp_symmetry_k_driver_reproduces_the_full_mesh() {
+    k_driver_symmetry_gate(Kind::UsLimit, "USPP");
+}
+
+#[test]
+fn paw_symmetry_k_driver_reproduces_the_full_mesh() {
+    k_driver_symmetry_gate(Kind::Paw, "PAW");
+}
+
+/// Collinear spin with crystal symmetry stays rejected for USPP/PAW.
+#[test]
+fn augmented_symmetry_rejects_collinear_spin() {
     use dft_engine::refscf::symmetry::Prepared;
     let (_, cell, atoms) = cells().remove(0);
     let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.5, 0.5, 0.5]).unwrap();
-    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
-    assert!(prepared.points().len() < full.len(), "fixture must reduce");
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, false).unwrap();
     let o = ScfOptions {
         density_cutoff_hartree: Some(6.0),
-        crystal_density_group: false,
-        ..options(6)
+        functional: Functional::LdaPw,
+        ..options(8)
     };
     for (label, kind) in [("PAW", Kind::Paw), ("USPP", Kind::UsLimit)] {
-        let pp = dataset(kind, "SLA PZ");
+        let pp = dataset(kind, "SLA PW");
         let species = [SpeciesPotential {
             label: "Xx",
             potential: &pp,
         }];
-        let input = || StartInput {
-            cell: &cell,
-            atoms: &atoms,
-            potentials: &species,
-            options: &o,
-        };
-        let k = k_driver::run_prepared(input(), Profile::default(), &prepared)
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        let e = electronic::run_prepared(
-            input(),
+        let m = electronic::run_prepared_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &o,
+            },
             Profile::default(),
             &prepared,
-            electronic::Policy::FermiDirac {
-                theta_ha: 0.01,
-                band_cap: 10,
-            },
+            polarized(),
+            &serial(),
         )
         .err()
         .map(|e| e.to_string())
         .unwrap_or_default();
-        println!("{label} k driver: {k}\n{label} spin/FD driver: {e}");
-        assert!(k.contains("symmetry"), "{label} k driver: {k:?}");
-        assert!(e.contains("symmetry"), "{label} spin/FD driver: {e:?}");
+        println!("{label} collinear + symmetry: {m}");
+        assert!(m.contains("unpolarized runs only"), "{label}: {m:?}");
     }
+}
+
+/// One electronic-driver run on a fixture, symmetry off on `points` (when
+/// `prepared` is `None`) or on the prepared irreducible list.
+#[allow(clippy::too_many_arguments)]
+fn fd_arm(
+    cell: &Cell,
+    atoms: &[Atom],
+    pp: &Pseudopotential,
+    base: &ScfOptions,
+    points: &[KPoint],
+    prepared: Option<(&dft_engine::refscf::symmetry::Prepared, bool)>,
+    bands: usize,
+) -> Result<electronic::Run, dft_engine::ScfError> {
+    let fd = electronic::Policy::FermiDirac {
+        theta_ha: 0.01,
+        band_cap: bands,
+    };
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: pp,
+    }];
+    match prepared {
+        None => run_e(cell, atoms, pp, base, points, tight(), fd),
+        Some((p, crystal)) => {
+            let o = ScfOptions {
+                crystal_density_group: crystal,
+                ..base.clone()
+            };
+            electronic::run_prepared_with(
+                StartInput {
+                    cell,
+                    atoms,
+                    potentials: &species,
+                    options: &o,
+                },
+                tight(),
+                p,
+                fd,
+                &serial(),
+            )
+        }
+    }
+}
+
+/// Spec section 10.1 (diagnostic, #[ignore]; H200 command in the spec):
+/// isolate the augmented 10-band Fermi-Dirac counterexample of section 9 on
+/// the fcc fixture (MP 2x2x2 unshifted, 3 / 12 Ha, FFT 12^3, theta 0.01 Ha,
+/// threshold 1e-13 Ry), one factor at a time: band count, the start
+/// subspace (the dataset's atomic s and p orbitals with kinetic completion,
+/// against the same dataset with PP_PSWFC emptied so the start is the
+/// lowest-kinetic plane waves; `free_electron_initial_guess` is not read by
+/// this path), symmetry on against the full mesh, the becsum average
+/// (skip), the group (mesh vs crystal) and the irreducible list without any
+/// symmetrization.
+/// Prints free energy, maps, coverage misses and the Gamma block
+/// (eigenvalues, occupations, residuals) of every arm, and the full-mesh
+/// Gamma states the arm does not reproduce within 1e-4 Ha.
+#[test]
+#[ignore = "diagnostic: spec section 10.1, run on H200 with --ignored --nocapture"]
+fn ten_band_counterexample_isolation() {
+    use dft_engine::refscf::{
+        symmetry::Prepared,
+        uspp::becsum_symmetry_control::{Control, with},
+    };
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, cell, atoms) = cells().remove(0);
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let gamma = |r: &electronic::Run| -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let b = r.blocks[0]
+            .iter()
+            .find(|b| b.point.fractional == [0.; 3])
+            .expect("Gamma block");
+        (
+            b.eigenvalues_ha.clone(),
+            b.occupations.clone(),
+            b.residuals_ha.clone(),
+        )
+    };
+    let kinetic_only = |kind: Kind| {
+        let t = text(kind, 4., "SLA PZ", None);
+        let (a, b) = (
+            t.find("<PP_PSWFC>").unwrap(),
+            t.find("</PP_PSWFC>").unwrap(),
+        );
+        let t = format!(
+            "{}<PP_PSWFC></PP_PSWFC>{}",
+            &t[..a],
+            &t[b + "</PP_PSWFC>".len()..]
+        )
+        .replace(
+            "number_of_wfc=\"2\" number_of_proj",
+            "number_of_wfc=\"0\" number_of_proj",
+        );
+        dft_upf::parse_upf_any_class(&t).unwrap()
+    };
+    let cases = [
+        (
+            "NC",
+            "kinetic start (no PP_PSWFC)",
+            nc_common::potential(4., 1., true, 401),
+        ),
+        ("USPP", "atomic s,p start", dataset(Kind::UsLimit, "SLA PZ")),
+        (
+            "USPP",
+            "kinetic start (PP_PSWFC emptied)",
+            kinetic_only(Kind::UsLimit),
+        ),
+        ("PAW", "atomic s,p start", dataset(Kind::Paw, "SLA PZ")),
+        (
+            "PAW",
+            "kinetic start (PP_PSWFC emptied)",
+            kinetic_only(Kind::Paw),
+        ),
+    ];
+    for (label, start, pp) in cases {
+        {
+            let base = ScfOptions {
+                cutoff_hartree: 3.0,
+                density_cutoff_hartree: Some(12.0),
+                grid_override: Some([12; 3]),
+                ..options(6)
+            };
+            let mut reference: Option<Vec<f64>> = None;
+            let arms: [(&str, usize, Option<bool>, bool, Control); 7] = [
+                ("full mesh, sym off", 14, None, false, Control::On),
+                ("full mesh, sym off", 10, None, false, Control::On),
+                ("crystal group", 10, Some(true), false, Control::On),
+                ("mesh group", 10, Some(false), false, Control::On),
+                (
+                    "crystal group, avg skipped",
+                    10,
+                    Some(true),
+                    false,
+                    Control::Skip,
+                ),
+                ("irreducible list, sym off", 10, None, true, Control::On),
+                ("crystal group", 14, Some(true), false, Control::On),
+            ];
+            for (arm, bands, group, irreducible, control) in arms {
+                let o = ScfOptions {
+                    bands: Some(bands),
+                    ..base.clone()
+                };
+                let points: Vec<KPoint> = if irreducible {
+                    prepared.points().to_vec()
+                } else {
+                    full.clone()
+                };
+                let run = with(control, || {
+                    fd_arm(
+                        &cell,
+                        &atoms,
+                        &pp,
+                        &o,
+                        &points,
+                        group.map(|c| (&prepared, c)),
+                        bands,
+                    )
+                });
+                let r = match run {
+                    Ok(r) => r,
+                    Err(e) => {
+                        println!("{label} | {start} | {arm} | {bands} bands: error {e}");
+                        continue;
+                    }
+                };
+                let (e, f, res) = gamma(&r);
+                let fmt = |v: &[f64]| {
+                    v.iter()
+                        .map(|x| format!("{x:.5}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                println!(
+                    "{label} | {start} | {arm} | {bands} bands: F {:.12} Ha, converged {}, maps {}, coverage misses {}",
+                    r.thermodynamics.free_energy_ha,
+                    r.converged,
+                    r.history.len(),
+                    r.coverage_misses.len()
+                );
+                println!("    Gamma eps {}", fmt(&e));
+                println!("    Gamma occ {}", fmt(&f));
+                println!(
+                    "    Gamma res {}",
+                    res.iter()
+                        .map(|x| format!("{x:.1e}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+                match &reference {
+                    None => reference = Some(e),
+                    Some(full_eps) => {
+                        let missing: Vec<String> = full_eps
+                            .iter()
+                            .take(bands)
+                            .filter(|x| e.iter().all(|y| (*x - y).abs() > 1e-4))
+                            .map(|x| format!("{x:.5}"))
+                            .collect();
+                        println!(
+                            "    Gamma states of the 14-band full mesh missing here: [{}]",
+                            missing.join(" ")
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Spec section 10.2: on a P1 cell (the skewed two-atom cell is P-1, so a
+/// third atom removes the inversion; the test asserts |G| = 1) symmetry on
+/// must reproduce symmetry off. The unshifted 2x2x2 mesh holds only
+/// time-reversal-invariant points, so the k list is the full mesh and the
+/// only difference is the identity projector's FFT round trip and the
+/// identity becsum average. Gate |dF| <= 1e-10 Ha with and without time
+/// reversal; bitwise equality of F is reported, not required. The P-1 cell
+/// (|G| = 2) is run too.
+fn p1_symmetry_matches_symmetry_off(kind: Kind, label: &str) {
+    use dft_engine::refscf::symmetry::Prepared;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, cell, pm1) = cells().remove(1);
+    let mut p1 = pm1.clone();
+    p1.push(Atom::new("Xx", [0.37, 0.88, 0.02]));
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.; 3]).unwrap();
+    let pp = dataset(kind, "SLA PZ");
+    let base0 = ScfOptions {
+        cutoff_hartree: 3.0,
+        density_cutoff_hartree: Some(12.0),
+        bands: Some(14),
+        ..options(6)
+    };
+    for (name, atoms, tr, order) in [
+        ("P1", &p1, false, 1usize),
+        ("P1", &p1, true, 1),
+        ("P-1", &pm1, true, 2),
+    ] {
+        let atoms = atoms.as_slice();
+        let prepared = Prepared::new(&cell, atoms, &full, 1e-7, tr).unwrap();
+        assert_eq!(
+            prepared.operations(true).len(),
+            order,
+            "{label} {name}: group order"
+        );
+        let on0 = fd_arm(
+            &cell,
+            atoms,
+            &pp,
+            &base0,
+            &full,
+            Some((&prepared, true)),
+            14,
+        )
+        .unwrap();
+        let grid = on0.uspp_report().expect("USPP report").dense_grid;
+        let base = ScfOptions {
+            grid_override: Some(grid),
+            ..base0.clone()
+        };
+        let on = fd_arm(&cell, atoms, &pp, &base, &full, Some((&prepared, true)), 14).unwrap();
+        let off = fd_arm(&cell, atoms, &pp, &base, &full, None, 14).unwrap();
+        assert!(on.converged && off.converged, "{label}: not converged");
+        let (a, b) = (
+            on.thermodynamics.free_energy_ha,
+            off.thermodynamics.free_energy_ha,
+        );
+        println!(
+            "{label} {name} (time reversal {tr}): |G| {}, {} of {} k, grid {grid:?}: F on {a:.13} off {b:.13}, |dF| {:.2e} Ha, bitwise equal {}",
+            prepared.operations(true).len(),
+            prepared.points().len(),
+            full.len(),
+            (a - b).abs(),
+            a.to_bits() == b.to_bits()
+        );
+        assert!(
+            (a - b).abs() <= 1e-10,
+            "{label} {name} tr {tr}: |dF| {:e}",
+            (a - b).abs()
+        );
+    }
+}
+
+#[test]
+fn uspp_p1_symmetry_matches_symmetry_off() {
+    p1_symmetry_matches_symmetry_off(Kind::UsLimit, "USPP");
+}
+
+#[test]
+fn paw_p1_symmetry_matches_symmetry_off() {
+    p1_symmetry_matches_symmetry_off(Kind::Paw, "PAW");
+}
+
+/// Spec section 10.3: a transposed Wigner-D (`D(R)^T = D(R^-1)` with the
+/// atom map of `R`) is invisible in the complete group average whenever
+/// every site permutation is its own inverse: reindexing the sum by
+/// `g -> g^-1` maps the transposed sum onto the production one, even with a
+/// fourfold rotation. That always holds with at most two sites, so the
+/// two-atom slab of section 9 cannot detect it (measured 0 difference) and
+/// is not used for this control. The discriminating fixture is a tetragonal P4 cell with four
+/// atoms on general positions cycled by the fourfold axis (atom 1 -> 2 under
+/// C4, 1 -> 4 under C4^-1), z = 2 per atom. Gate: symmetry on reproduces
+/// the full mesh (|dF| <= 1e-10 Ha) and the transposed control misses it by
+/// more than 1e-6 on both kinds. The slab result of the control is printed
+/// for information.
+fn transposed_d_is_detected(kind: Kind, label: &str) {
+    use dft_engine::refscf::{
+        symmetry::Prepared,
+        uspp::becsum_symmetry_control::{Control, with},
+    };
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 8.0;
+    let cell = Cell::from_user_rows_bohr([[a, 0., 0.], [0., a, 0.], [0., 0., 6.]]).unwrap();
+    let (x, y, z) = (0.25, 0.1, 0.5);
+    let atoms = vec![
+        Atom::new("Xx", [x, y, z]),
+        Atom::new("Xx", [1. - y, x, z]),
+        Atom::new("Xx", [1. - x, 1. - y, z]),
+        Atom::new("Xx", [y, 1. - x, z]),
+    ];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let pp = dft_upf::parse_upf_any_class(&text(kind, 2., "SLA PZ", None)).unwrap();
+    // 16 bands: at 12 the full mesh can miss the partly occupied Gamma
+    // state at 0.655 Ha (USPP; machine-dependent, spec section 10.3) and
+    // both arms miss a 0.711 Ha state (PAW).
+    let bands = 16;
+    let base0 = ScfOptions {
+        cutoff_hartree: 3.0,
+        density_cutoff_hartree: Some(12.0),
+        bands: Some(bands),
+        ..options(6)
+    };
+    let on0 = fd_arm(
+        &cell,
+        &atoms,
+        &pp,
+        &base0,
+        &full,
+        Some((&prepared, true)),
+        bands,
+    )
+    .unwrap();
+    let grid = on0.uspp_report().expect("USPP report").dense_grid;
+    let base = ScfOptions {
+        grid_override: Some(grid),
+        ..base0
+    };
+    let off = fd_arm(&cell, &atoms, &pp, &base, &full, None, bands).unwrap();
+    assert!(off.converged, "{label}: full mesh not converged");
+    let f0 = off.thermodynamics.free_energy_ha;
+    let ops = prepared.operations(true);
+    let order4 = ops
+        .iter()
+        .filter(|o| {
+            let r = o.rotation;
+            let mut m = r;
+            let mut n = 1;
+            while m != [[1, 0, 0], [0, 1, 0], [0, 0, 1]] && n < 7 {
+                m = std::array::from_fn(|i| {
+                    std::array::from_fn(|j| (0..3).map(|k| m[i][k] * r[k][j]).sum())
+                });
+                n += 1;
+            }
+            n > 2
+        })
+        .count();
+    println!(
+        "{label} P4 fixture: |G| {} ({order4} operations of order > 2), {} of {} k, grid {grid:?}",
+        ops.len(),
+        prepared.points().len(),
+        full.len()
+    );
+    assert!(order4 > 0, "{label}: fixture lost its fourfold axis");
+    // Discriminability on the detected group, before any SCF: (a) some
+    // site permutation is not an involution, and (b) the production and the
+    // transposed symmetrizer give different site blocks for an s-p_x seed on
+    // site 0 (channels l = 0, 0, 1: index 0 is s, index 4 is m = +1). A
+    // quadratic p-p seed cannot discriminate an in-plane C4: there
+    // R^-1 = -R in the plane, so R M R^T = R^-1 M R^-T (measured 2.8e-17
+    // with a p_x p_x seed); the s-p block is linear in R.
+    let cycles = ops
+        .iter()
+        .filter(|o| {
+            let p = &o.atom_permutation;
+            (0..p.len()).any(|a| p[p[a]] != a)
+        })
+        .count();
+    assert!(
+        cycles > 0,
+        "{label}: every site permutation is an involution"
+    );
+    let atom_ls = vec![vec![0usize, 0, 1]; atoms.len()];
+    let lattice = cell.lattice_columns_bohr();
+    let inverse = |r: [[i32; 3]; 3]| -> [[i32; 3]; 3] {
+        let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+            - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+            + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+        let c = |i: usize, j: usize| {
+            let (a, b) = ((i + 1) % 3, (i + 2) % 3);
+            let (x, y) = ((j + 1) % 3, (j + 2) % 3);
+            r[a][x] * r[b][y] - r[a][y] * r[b][x]
+        };
+        std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) * det))
+    };
+    let transposed: Vec<_> = ops
+        .iter()
+        .map(|o| {
+            let mut o = o.clone();
+            o.rotation = inverse(o.rotation);
+            o
+        })
+        .collect();
+    use dft_physics::uspp::symmetry::BecsumSymmetrizer;
+    let good = BecsumSymmetrizer::new(&lattice, &atom_ls, ops).unwrap();
+    let bad = BecsumSymmetrizer::new(&lattice, &atom_ls, &transposed).unwrap();
+    let nc = 5;
+    let mut seed = vec![0.0; good.packed_len()];
+    seed[4] = 1.0;
+    seed[4 * nc] = 1.0;
+    let (sg, sb) = (
+        good.symmetrize(&seed).unwrap(),
+        bad.symmetrize(&seed).unwrap(),
+    );
+    let gap = sg
+        .iter()
+        .zip(&sb)
+        .fold(0.0_f64, |m, (x, y)| m.max((x - y).abs()));
+    println!(
+        "{label} P4 discriminability: {cycles} operations with a non-involutive site permutation; s-p_x seed, max |production - transposed| block element {gap:.3e}"
+    );
+    assert!(
+        gap > 1e-3,
+        "{label}: transposed symmetrizer not discriminable: {gap:e}"
+    );
+    assert!(
+        prepared.points().len() < full.len(),
+        "{label}: fixture must reduce"
+    );
+    for (control, expect_match) in [
+        (Control::On, true),
+        (Control::TransposeD, false),
+        (Control::IdentityAtomMap, false),
+    ] {
+        let r = with(control, || {
+            fd_arm(
+                &cell,
+                &atoms,
+                &pp,
+                &base,
+                &full,
+                Some((&prepared, true)),
+                bands,
+            )
+        });
+        match r {
+            Err(e) => {
+                println!("{label} P4 {control:?}: rejected ({e})");
+                assert!(!expect_match, "{label}: production run failed: {e}");
+            }
+            Ok(r) => {
+                let d = (r.thermodynamics.free_energy_ha - f0).abs();
+                println!(
+                    "{label} P4 {control:?}: F {:.13} vs full mesh {f0:.13}, |dF| {d:.2e} Ha (converged {})",
+                    r.thermodynamics.free_energy_ha, r.converged
+                );
+                if expect_match {
+                    assert!(r.converged && d <= 1e-10, "{label} P4: |dF| {d:e}");
+                } else {
+                    assert!(d > 1e-6, "{label} P4 {control:?} not detected: {d:e}");
+                }
+            }
+        }
+    }
+    // Information: the transposed control on the section 9 slab.
+    let (_, slab, slab_atoms) = cells().remove(2);
+    let mesh = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let sp = Prepared::new(&slab, &slab_atoms, &mesh, 1e-7, true).unwrap();
+    let spp = dataset(kind, "SLA PZ");
+    let so = ScfOptions {
+        cutoff_hartree: 5.0,
+        density_cutoff_hartree: Some(20.0),
+        bands: Some(14),
+        ..options(6)
+    };
+    let on = fd_arm(&slab, &slab_atoms, &spp, &so, &mesh, Some((&sp, true)), 14);
+    let tr = with(Control::TransposeD, || {
+        fd_arm(&slab, &slab_atoms, &spp, &so, &mesh, Some((&sp, true)), 14)
+    });
+    if let (Ok(a), Ok(b)) = (on, tr) {
+        println!(
+            "{label} slab (information): TransposeD vs production |dF| {:.2e} Ha",
+            (a.thermodynamics.free_energy_ha - b.thermodynamics.free_energy_ha).abs()
+        );
+    }
+}
+
+#[test]
+fn uspp_transposed_wigner_d_is_detected() {
+    transposed_d_is_detected(Kind::UsLimit, "USPP");
+}
+
+#[test]
+fn paw_transposed_wigner_d_is_detected() {
+    transposed_d_is_detected(Kind::Paw, "PAW");
+}
+
+/// Spec section 10.3 (diagnostic, #[ignore]): the P4 fixture's USPP
+/// full-mesh symmetry-off reference converged to different states on two
+/// machines at 12 bands. Prints, for 12 and 16 bands, the symmetry-off and
+/// symmetry-on free energies and the Gamma eigenvalues and occupations.
+#[test]
+#[ignore = "diagnostic: spec section 10.3, run with --ignored --nocapture"]
+fn p4_reference_band_diagnostic() {
+    use dft_engine::refscf::symmetry::Prepared;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 8.0;
+    let cell = Cell::from_user_rows_bohr([[a, 0., 0.], [0., a, 0.], [0., 0., 6.]]).unwrap();
+    let (x, y, z) = (0.25, 0.1, 0.5);
+    let atoms = vec![
+        Atom::new("Xx", [x, y, z]),
+        Atom::new("Xx", [1. - y, x, z]),
+        Atom::new("Xx", [1. - x, 1. - y, z]),
+        Atom::new("Xx", [y, 1. - x, z]),
+    ];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    for (label, kind) in [("USPP", Kind::UsLimit), ("PAW", Kind::Paw)] {
+        let pp = dft_upf::parse_upf_any_class(&text(kind, 2., "SLA PZ", None)).unwrap();
+        for bands in [12usize, 16] {
+            let base = ScfOptions {
+                cutoff_hartree: 3.0,
+                density_cutoff_hartree: Some(12.0),
+                bands: Some(bands),
+                grid_override: Some([15, 15, 9]),
+                ..options(6)
+            };
+            for (arm, sym) in [("full mesh, sym off", false), ("crystal group", true)] {
+                let p = sym.then_some((&prepared, true));
+                match fd_arm(&cell, &atoms, &pp, &base, &full, p, bands) {
+                    Err(e) => println!("{label} {bands} bands {arm}: error {e}"),
+                    Ok(r) => {
+                        println!(
+                            "{label} {bands} bands {arm}: F {:.13} Ha, converged {}, maps {}, coverage misses {}",
+                            r.thermodynamics.free_energy_ha,
+                            r.converged,
+                            r.history.len(),
+                            r.coverage_misses.len()
+                        );
+                        for b in &r.blocks[0] {
+                            let f = |v: &[f64]| {
+                                v.iter()
+                                    .map(|e| format!("{e:.5}"))
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            };
+                            println!(
+                                "    k {:?} w {:.3} eps {}\n        occ {}",
+                                b.point.fractional,
+                                b.point.weight,
+                                f(&b.eigenvalues_ha),
+                                f(&b.occupations)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Spec section 10.6 (diagnostic, #[ignore]): the P4 USPP 12-band
+/// discrepancy (symmetry off misses a partly occupied Gamma state on EC2).
+/// nbands, physical inputs, cutoffs, grid and threshold fixed. Reports:
+/// (1) both arms at 12 bands, per-map free energy, final Gamma eigenvalues,
+/// occupations and residuals; (2) the Gamma start subspace that both arms
+/// build (atomic columns, Rayleigh-Ritz, lowest `bands` kept) for the full
+/// list and for the irreducible list, at 12 and 16 bands, and whether the
+/// 12-band start is identical bit for bit between the two lists; (3) the
+/// plain-metric weight of the missing state (taken from the converged
+/// 16-band symmetry-off run) in each start subspace.
+#[test]
+#[ignore = "diagnostic: spec section 10.6, run with --ignored --nocapture"]
+fn p4_twelve_band_start_isolation() {
+    use dft_engine::refscf::symmetry::Prepared;
+    use dft_engine::refstart::start_kpoints;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 8.0;
+    let cell = Cell::from_user_rows_bohr([[a, 0., 0.], [0., a, 0.], [0., 0., 6.]]).unwrap();
+    let (x, y, z) = (0.25, 0.1, 0.5);
+    let atoms = vec![
+        Atom::new("Xx", [x, y, z]),
+        Atom::new("Xx", [1. - y, x, z]),
+        Atom::new("Xx", [1. - x, 1. - y, z]),
+        Atom::new("Xx", [y, 1. - x, z]),
+    ];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let pp = dft_upf::parse_upf_any_class(&text(Kind::UsLimit, 2., "SLA PZ", None)).unwrap();
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let opts = |bands: usize| ScfOptions {
+        cutoff_hartree: 3.0,
+        density_cutoff_hartree: Some(12.0),
+        bands: Some(bands),
+        grid_override: Some([15, 15, 9]),
+        ..options(6)
+    };
+    let fmt = |v: &[f64]| {
+        v.iter()
+            .map(|e| format!("{e:.5}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let gamma_block = |r: &electronic::Run| -> usize {
+        r.blocks[0]
+            .iter()
+            .position(|b| b.point.fractional == [0.; 3])
+            .expect("Gamma")
+    };
+    // (1) Both arms at 12 bands, and the 16-band symmetry-off control.
+    let mut target: Option<Vec<dft_physics::data::Complex64>> = None;
+    for (arm, bands, sym) in [
+        ("sym off", 12usize, false),
+        ("sym on", 12, true),
+        ("sym off (16-band control)", 16, false),
+    ] {
+        let o = opts(bands);
+        let mut r = fd_arm(
+            &cell,
+            &atoms,
+            &pp,
+            &o,
+            &full,
+            sym.then_some((&prepared, true)),
+            bands,
+        )
+        .unwrap();
+        println!(
+            "[run] {arm}, {bands} bands: F {:.13} Ha, converged {}, maps {}, coverage misses {}",
+            r.thermodynamics.free_energy_ha,
+            r.converged,
+            r.history.len(),
+            r.coverage_misses.len()
+        );
+        let trace: Vec<String> = r
+            .history
+            .iter()
+            .map(|h| format!("{:.10}", h.free_energy_ha))
+            .collect();
+        println!("    per-map F: {}", trace.join(" "));
+        let g = gamma_block(&r);
+        let b = &r.blocks[0][g];
+        println!("    Gamma eps {}", fmt(&b.eigenvalues_ha));
+        println!("    Gamma occ {}", fmt(&b.occupations));
+        println!(
+            "    Gamma res {}",
+            b.residuals_ha
+                .iter()
+                .map(|v| format!("{v:.1e}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        if bands == 16 {
+            r.materialize_orbitals().unwrap();
+            let b = &r.blocks[0][g];
+            let j = b
+                .eigenvalues_ha
+                .iter()
+                .position(|e| (e - 0.65531).abs() < 2e-4)
+                .expect("0.65531 state in the 16-band run");
+            let v = b.orbitals.column(j).to_vec();
+            let n = v.iter().map(|c| c.norm_sqr()).sum::<f64>().sqrt();
+            target = Some(v.iter().map(|c| c / n).collect());
+            println!("    target: band {j} at {:.6} Ha", b.eigenvalues_ha[j]);
+        }
+    }
+    let target = target.unwrap();
+    // (2)+(3) The start subspaces.
+    let mut twelve: Vec<(String, Vec<dft_physics::data::Complex64>)> = Vec::new();
+    for (list, points) in [
+        ("full list", full.clone()),
+        ("irreducible list", prepared.points().to_vec()),
+    ] {
+        for bands in [12usize, 16] {
+            let o = opts(bands);
+            let s = start_kpoints(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &o,
+                },
+                &points,
+                &serial(),
+            )
+            .unwrap();
+            let g = s
+                .blocks
+                .iter()
+                .position(|b| b.point.fractional == [0.; 3])
+                .expect("Gamma start");
+            let xg = &s.orbitals.0[g];
+            assert_eq!(xg.rows(), target.len(), "same Gamma basis");
+            let weight: f64 = (0..xg.cols())
+                .map(|j| {
+                    xg.column(j)
+                        .iter()
+                        .zip(&target)
+                        .map(|(a, b)| a.conj() * b)
+                        .sum::<dft_physics::data::Complex64>()
+                        .norm_sqr()
+                })
+                .sum();
+            let gram_defect = (0..xg.cols())
+                .flat_map(|i| (0..xg.cols()).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    let d: dft_physics::data::Complex64 = xg
+                        .column(i)
+                        .iter()
+                        .zip(xg.column(j))
+                        .map(|(a, b)| a.conj() * b)
+                        .sum();
+                    (d - if i == j { 1.0 } else { 0.0 }).norm()
+                })
+                .fold(0.0_f64, f64::max);
+            println!(
+                "[start] {list}, {bands} bands: atomic columns {}, Gamma start {} x {}, orthonormality defect {gram_defect:.1e}, weight of the missing state {weight:.3e}",
+                s.common.memory.atomic_columns,
+                xg.rows(),
+                xg.cols()
+            );
+            if bands == 12 {
+                let flat: Vec<_> = (0..xg.cols()).flat_map(|j| xg.column(j).to_vec()).collect();
+                twelve.push((list.to_string(), flat));
+            }
+        }
+    }
+    let (a, b) = (&twelve[0].1, &twelve[1].1);
+    let max_diff = a
+        .iter()
+        .zip(b)
+        .fold(0.0_f64, |m, (p, q)| m.max((p - q).norm()));
+    println!(
+        "[start] 12-band Gamma start, full vs irreducible list: bitwise equal {}, max |diff| {max_diff:.1e}",
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
+    );
 }

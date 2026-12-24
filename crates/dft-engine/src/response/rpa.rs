@@ -593,6 +593,10 @@ pub fn rpa_with<K: Collective, S: QStore<K>>(
     comm: &K,
     store: &mut S,
 ) -> Result<RpaResult, ScfError> {
+    super::reject_hubbard(
+        &input,
+        "hubbard: RPA is not supported with [hubbard] (no frozen-V_U response path)",
+    )?;
     let cutoff = input.options.cutoff_hartree;
     let series = &options.ecut_chi_series;
     if series.is_empty()

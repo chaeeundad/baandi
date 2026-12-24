@@ -515,6 +515,24 @@ fn every_example_validates_against_the_schema() {
         let text = std::fs::read_to_string(&file).unwrap();
         let value: toml::Value = toml::from_str(&text).unwrap();
         let json = serde_json::to_value(&value).unwrap();
+        let task_type = value
+            .get("task")
+            .and_then(|t| t.get("type"))
+            .and_then(toml::Value::as_str);
+        if task_type == Some("negf-poisson-3d-model") {
+            assert!(
+                !validator.is_valid(&json),
+                "{}: plane-wave DFT JSON schema must reject negf-poisson-3d-model",
+                file.display()
+            );
+            dft_cli::negf_poisson_3d::validate_file(&file).unwrap_or_else(|e| {
+                panic!(
+                    "{}: negf-poisson-3d-model validation failed: {e}",
+                    file.display()
+                )
+            });
+            continue;
+        }
         let errors: Vec<String> = validator
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))

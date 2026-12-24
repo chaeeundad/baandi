@@ -26,7 +26,7 @@ pub struct HubbardInput {
     pub form: Option<String>,
     /// `ortho-atomic` (default) or `atomic`.
     pub projector: Option<String>,
-    /// `joint` (default) or `lagged` (A/B only).
+    /// `joint` (default), `joint-delayed` (opt-in) or `lagged` (A/B only).
     pub mixing: Option<String>,
     #[serde(default)]
     pub site: Vec<HubbardSiteInput>,
@@ -60,9 +60,10 @@ impl HubbardInput {
     pub fn mixing(&self) -> Result<HubbardMixing, String> {
         match self.mixing.as_deref() {
             None | Some("joint") => Ok(HubbardMixing::Joint),
+            Some("joint-delayed") => Ok(HubbardMixing::JointDelayed),
             Some("lagged") => Ok(HubbardMixing::Lagged),
             Some(other) => Err(format!(
-                "hubbard.mixing = \"{other}\": expected \"joint\" or \"lagged\""
+                "hubbard.mixing = \"{other}\": expected \"joint\", \"joint-delayed\" or \"lagged\""
             )),
         }
     }
@@ -294,6 +295,7 @@ pub fn state_json(d: &HubbardDelivery) -> Result<Value, String> {
         "symmetrization_defect": d.diagnostics.symmetrization_defect,
         "occupation_residual": d.occupation_residual,
         "verification": d.verification.as_ref().map(|v| json!({
+            "passed": v.passed(),
             "per_site_frobenius": v.per_site, "tau_n": v.tau_n, "per_site_passed": v.per_site_passed,
             "energy_budget_ha": v.energy_budget_ha, "budget_limit_ha": v.budget_limit_ha,
             "budget_passed": v.budget_passed, "per_site_utilization": v.per_site_utilization, "budget_utilization": v.budget_utilization, "binding": v.binding,

@@ -1,0 +1,1 @@
+{"case":"uspp-gan","ecutwfc_ry":80,"ecutrho_ry":320,"grid":[36,36,60],"bands":28,"k_sym":4,"k_full":8,"group_order":12,"converged":[true,true],"e_sym_ha":-435.4924317295229,"e_full_ha":-435.4924317295236,"abs_de_ha":6.821e-13,"aug_sym":25.564144423248,"aug_full":25.564144434203,"wall_sym_s":25.6,"wall_full_s":16.7}

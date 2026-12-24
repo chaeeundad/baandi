@@ -1,0 +1,5 @@
+== 2026-12-13T10:08:40Z head b6df0274c51a06a184cbb075302cb0b9115c337a tree diff 3d3dfe221d343761dd09608c7e96de24b3d6c524cf09803b6cb98c89838554c9
+fmt rc=0
+clippy rc=0
+  Executable tests/uspp_paw_symmetry_derivatives_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863)
+build rc=0

@@ -1,0 +1,60 @@
+== 2026-12-13T12:08:45Z core 8: BAANDI_SYM_DERIV_CASES=uspp-si-distorted,paw-si-distorted,uspp-si-strained,paw-si-strained,uspp-mgo-distorted,paw-mgo-distorted BAANDI_SYM_DERIV_OUT=/home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/real/cases.jsonl /home/ec2-user/baandi-validation/work/claude-main-merge258-e74c2b99/target-rel/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863 --ignored --nocapture --test-threads=1 symmetry_derivatives_match_full_mesh
+
+running 1 test
+test symmetry_derivatives_match_full_mesh ... [       0.0 s] uspp-si-distorted: probe (|G| 12, k 4/8)
+[       1.2 s] uspp-si-distorted: grid [30, 30, 30]
+[       1.2 s] symmetry SCF (On)
+[       2.5 s] symmetry SCF done; derivatives
+[       4.6 s] full-mesh SCF
+[       6.1 s] full-mesh SCF done; derivatives
+{"case":"uspp-si-distorted","kind":"uspp","ecutrho_ry":160,"threshold_ry":1e-13,"grid":[30,30,30],"bands":8,"atoms":2,"mesh_group_order":12,"crystal_group_order":12,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-9.4989870387871,"e_full_ha":-9.4989870387871,"abs_de_ha":1.776e-15,"max_dbecsum":7.494e-16,"becsum_max_entry":1.677092e-1,"rel_dbecsum":4.468e-15,"full_becsum_self_asymmetry":4.718e-16,"sym_vs_avg_full_becsum":2.776e-16,"max_df_ha_bohr":3.365e-16,"max_dsigma_ha_bohr3":8.825e-17,"antisym_norm":[0.000e0,3.396e-19],"stress_error":[null,null],"max_abs_force_full":1.939118e-2,"max_abs_stress_full":3.476252e-4,"max_abs_offdiag_stress_full":8.826324e-5,"forces_full":[[1.939117713585e-2,1.939117713585e-2,1.939117713585e-2],[-1.939117713585e-2,-1.939117713585e-2,-1.939117713585e-2]],"forces_sym":[[1.939117713585e-2,1.939117713585e-2,1.939117713585e-2],[-1.939117713585e-2,-1.939117713585e-2,-1.939117713585e-2]],"stress_full":[[-3.476251993137e-4,8.826324223868e-5,8.826324223868e-5],[8.826324223868e-5,-3.476251993137e-4,8.826324223868e-5],[8.826324223868e-5,8.826324223868e-5,-3.476251993136e-4]],"stress_sym":[[-3.476251993136e-4,8.826324223868e-5,8.826324223868e-5],[8.826324223868e-5,-3.476251993136e-4,8.826324223868e-5],[8.826324223868e-5,8.826324223868e-5,-3.476251993136e-4]],"wall_sym_s":3.4,"wall_full_s":3.7,"pass":true}
+[       8.3 s] paw-si-distorted: probe (|G| 12, k 4/8)
+[      40.5 s] paw-si-distorted: grid [30, 30, 30]
+[      40.5 s] symmetry SCF (On)
+[      73.0 s] symmetry SCF done; derivatives
+[      77.0 s] full-mesh SCF
+[     107.8 s] full-mesh SCF done; derivatives
+{"case":"paw-si-distorted","kind":"paw","ecutrho_ry":160,"threshold_ry":1e-13,"grid":[30,30,30],"bands":8,"atoms":2,"mesh_group_order":12,"crystal_group_order":12,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-46.6275339680547,"e_full_ha":-46.6275339680547,"abs_de_ha":2.132e-14,"max_dbecsum":7.030e-12,"becsum_max_entry":1.371654e0,"rel_dbecsum":5.125e-12,"full_becsum_self_asymmetry":2.204e-12,"sym_vs_avg_full_becsum":5.325e-12,"max_df_ha_bohr":2.525e-14,"max_dsigma_ha_bohr3":3.635e-16,"antisym_norm":[9.583e-21,6.113e-19],"stress_error":[null,null],"max_abs_force_full":1.949482e-2,"max_abs_stress_full":3.526621e-4,"max_abs_offdiag_stress_full":8.907283e-5,"forces_full":[[1.949481679355e-2,1.949481679355e-2,1.949481679354e-2],[-1.949481679355e-2,-1.949481679355e-2,-1.949481679354e-2]],"forces_sym":[[1.949481679357e-2,1.949481679357e-2,1.949481679357e-2],[-1.949481679357e-2,-1.949481679357e-2,-1.949481679357e-2]],"stress_full":[[-3.526621365570e-4,8.907282895981e-5,8.907282895982e-5],[8.907282895981e-5,-3.526621365570e-4,8.907282895983e-5],[8.907282895982e-5,8.907282895983e-5,-3.526621365570e-4]],"stress_sym":[[-3.526621365567e-4,8.907282896018e-5,8.907282896018e-5],[8.907282896018e-5,-3.526621365567e-4,8.907282896018e-5],[8.907282896018e-5,8.907282896018e-5,-3.526621365567e-4]],"wall_sym_s":36.5,"wall_full_s":34.8,"pass":true}
+[     111.8 s] uspp-si-strained: probe (|G| 8, k 5/8)
+[     114.7 s] uspp-si-strained: grid [30, 30, 30]
+[     114.7 s] symmetry SCF (On)
+[     117.7 s] symmetry SCF done; derivatives
+[     124.5 s] full-mesh SCF
+[     127.6 s] full-mesh SCF done; derivatives
+{"case":"uspp-si-strained","kind":"uspp","ecutrho_ry":160,"threshold_ry":1e-13,"grid":[30,30,30],"bands":8,"atoms":2,"mesh_group_order":8,"crystal_group_order":8,"k_sym":5,"k_full":8,"converged":[true,true],"e_sym_ha":-9.5007706767768,"e_full_ha":-9.5007706767768,"abs_de_ha":0.000e0,"max_dbecsum":4.996e-16,"becsum_max_entry":1.674163e-1,"rel_dbecsum":2.984e-15,"full_becsum_self_asymmetry":2.498e-16,"sym_vs_avg_full_becsum":2.498e-16,"max_df_ha_bohr":4.945e-16,"max_dsigma_ha_bohr3":1.794e-17,"antisym_norm":[1.991e-20,4.897e-19],"stress_error":[null,null],"max_abs_force_full":9.106124e-3,"max_abs_stress_full":4.082716e-4,"max_abs_offdiag_stress_full":1.771054e-4,"forces_full":[[4.971780932548e-16,4.745624497267e-16,9.106124001074e-3],[-3.849908850334e-16,-4.107637357095e-16,-9.106124001074e-3]],"forces_sym":[[2.696952904058e-18,2.480112469561e-18,9.106124001074e-3],[-2.696952904058e-18,-2.480112469561e-18,-9.106124001074e-3]],"stress_full":[[-3.690236599699e-4,1.771054111558e-4,-4.403225926212e-18],[1.771054111558e-4,-3.690236599699e-4,3.246958978253e-19],[-4.403225926212e-18,3.246958978253e-19,-4.082716235131e-4]],"stress_sym":[[-3.690236599698e-4,1.771054111558e-4,-3.599890025831e-21],[1.771054111558e-4,-3.690236599698e-4,0.000000000000e0],[-3.599890025831e-21,0.000000000000e0,-4.082716235131e-4]],"wall_sym_s":9.8,"wall_full_s":10.0,"pass":true}
+[     134.5 s] paw-si-strained: probe (|G| 8, k 5/8)
+[     167.2 s] paw-si-strained: grid [30, 30, 30]
+[     167.2 s] symmetry SCF (On)
+[     200.2 s] symmetry SCF done; derivatives
+[     210.3 s] full-mesh SCF
+[     243.2 s] full-mesh SCF done; derivatives
+{"case":"paw-si-strained","kind":"paw","ecutrho_ry":160,"threshold_ry":1e-13,"grid":[30,30,30],"bands":8,"atoms":2,"mesh_group_order":8,"crystal_group_order":8,"k_sym":5,"k_full":8,"converged":[true,true],"e_sym_ha":-46.6293259269710,"e_full_ha":-46.6293259269710,"abs_de_ha":7.105e-15,"max_dbecsum":6.560e-12,"becsum_max_entry":1.370879e0,"rel_dbecsum":4.785e-12,"full_becsum_self_asymmetry":2.787e-12,"sym_vs_avg_full_becsum":5.954e-12,"max_df_ha_bohr":7.125e-13,"max_dsigma_ha_bohr3":6.541e-15,"antisym_norm":[1.086e-20,4.548e-19],"stress_error":[null,null],"max_abs_force_full":9.180523e-3,"max_abs_stress_full":4.138003e-4,"max_abs_offdiag_stress_full":1.780018e-4,"forces_full":[[-1.553009284499e-16,3.817649834702e-16,9.180522788681e-3],[-4.747249710165e-16,1.242680509045e-16,-9.180522788681e-3]],"forces_sym":[[5.366800753803e-18,5.149960319306e-18,9.180522787969e-3],[-5.366800753803e-18,-6.017322057295e-18,-9.180522787969e-3]],"stress_full":[[-3.745387254856e-4,1.780017777394e-4,-3.221078122321e-18],[1.780017777394e-4,-3.745387254856e-4,-1.001777911465e-18],[-3.221078122321e-18,-1.001777911465e-18,-4.138002935375e-4]],"stress_sym":[[-3.745387254837e-4,1.780017777329e-4,5.558653716356e-22],[1.780017777329e-4,-3.745387254837e-4,3.385423730368e-36],[5.558653716356e-22,3.385423730368e-36,-4.138002935359e-4]],"wall_sym_s":43.1,"wall_full_s":43.0,"pass":true}
+[     253.3 s] uspp-mgo-distorted: probe (|G| 6, k 4/8)
+[     255.4 s] uspp-mgo-distorted: grid [25, 25, 25]
+[     255.4 s] symmetry SCF (On)
+[     257.4 s] symmetry SCF done; derivatives
+[     260.3 s] full-mesh SCF
+[     262.7 s] full-mesh SCF done; derivatives
+{"case":"uspp-mgo-distorted","kind":"uspp","ecutrho_ry":200,"threshold_ry":1e-19,"grid":[25,25,25],"bands":12,"atoms":2,"mesh_group_order":6,"crystal_group_order":6,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-78.9032884338128,"e_full_ha":-78.9032884338131,"abs_de_ha":2.842e-13,"max_dbecsum":1.780e-12,"becsum_max_entry":1.272393e0,"rel_dbecsum":1.399e-12,"full_becsum_self_asymmetry":4.069e-13,"sym_vs_avg_full_becsum":1.686e-12,"max_df_ha_bohr":6.719e-12,"max_dsigma_ha_bohr3":2.242e-12,"antisym_norm":[0.000e0,1.369e-17],"stress_error":[null,null],"max_abs_force_full":3.847958e-3,"max_abs_stress_full":3.388011e-4,"max_abs_offdiag_stress_full":1.846710e-4,"forces_full":[[3.847957825586e-3,3.847957825586e-3,3.847957826877e-3],[-3.842188071532e-3,-3.842188071534e-3,-3.842188078659e-3]],"forces_sym":[[3.847957827283e-3,3.847957827283e-3,3.847957827283e-3],[-3.842188071941e-3,-3.842188071941e-3,-3.842188071941e-3]],"stress_full":[[-3.388011392407e-4,1.846709516932e-4,1.846709516643e-4],[1.846709516932e-4,-3.388011392403e-4,1.846709516643e-4],[1.846709516643e-4,1.846709516643e-4,-3.388011392461e-4]],"stress_sym":[[-3.388011414825e-4,1.846709516867e-4,1.846709516867e-4],[1.846709516867e-4,-3.388011414825e-4,1.846709516867e-4],[1.846709516867e-4,1.846709516867e-4,-3.388011414825e-4]],"wall_sym_s":4.9,"wall_full_s":5.4,"pass":true}
+[     265.7 s] paw-mgo-distorted: probe (|G| 6, k 4/8)
+[     356.3 s] paw-mgo-distorted: grid [25, 25, 25]
+[     356.3 s] symmetry SCF (On)
+[     447.7 s] symmetry SCF done; derivatives
+[     450.6 s] full-mesh SCF
+[     534.6 s] full-mesh SCF done; derivatives
+{"case":"paw-mgo-distorted","kind":"paw","ecutrho_ry":200,"threshold_ry":1e-19,"grid":[25,25,25],"bands":12,"atoms":2,"mesh_group_order":6,"crystal_group_order":6,"k_sym":4,"k_full":8,"converged":[true,true],"e_sym_ha":-91.6216013451566,"e_full_ha":-91.6216013451567,"abs_de_ha":1.137e-13,"max_dbecsum":2.033e-10,"becsum_max_entry":3.364051e0,"rel_dbecsum":6.042e-11,"full_becsum_self_asymmetry":8.877e-12,"sym_vs_avg_full_becsum":2.033e-10,"max_df_ha_bohr":3.243e-12,"max_dsigma_ha_bohr3":1.527e-13,"antisym_norm":[5.421e-20,3.592e-17],"stress_error":[null,null],"max_abs_force_full":3.842708e-3,"max_abs_stress_full":2.536716e-4,"max_abs_offdiag_stress_full":1.853513e-4,"forces_full":[[3.842708139083e-3,3.842708137456e-3,3.842708139210e-3],[-3.780348961651e-3,-3.780348961708e-3,-3.780348961324e-3]],"forces_sym":[[3.842708135967e-3,3.842708135967e-3,3.842708135967e-3],[-3.780348961245e-3,-3.780348961245e-3,-3.780348961245e-3]],"stress_full":[[-2.536716131870e-4,1.853512572885e-4,1.853512572658e-4],[1.853512572885e-4,-2.536716131775e-4,1.853512573072e-4],[1.853512572658e-4,1.853512573072e-4,-2.536716131921e-4]],"stress_sym":[[-2.536716133302e-4,1.853512572906e-4,1.853512572906e-4],[1.853512572906e-4,-2.536716133302e-4,1.853512572906e-4],[1.853512572906e-4,1.853512572906e-4,-2.536716133302e-4]],"wall_sym_s":94.4,"wall_full_s":86.9,"pass":false}
+
+thread 'symmetry_derivatives_match_full_mesh' (643417) panicked at crates/dft-engine/tests/uspp_paw_symmetry_derivatives_real.rs:620:5:
+["paw-mgo-distorted: converged true/true, |dE| 1.1368683772161603e-13, becsum 2.032605229962403e-10, dF 3.2433287826261203e-12, dsigma 1.5267648256767075e-13"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    symmetry_derivatives_match_full_mesh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 537.55s
+
+rc=101
+== 2026-12-13T12:17:42Z end

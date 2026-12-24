@@ -344,6 +344,13 @@ fn agree<K: Collective>(comm: &K, local: Result<(), ScfError>) -> Result<(), Scf
     }
 }
 
+pub(crate) fn reject_hubbard(input: &StartInput<'_>, msg: &'static str) -> Result<(), ScfError> {
+    if input.options.hubbard.is_some() {
+        return Err(ScfError::InvalidInput(msg));
+    }
+    Ok(())
+}
+
 /// Optical (q -> 0) dielectric response; collective (all arguments
 /// identical on every rank). `density` must be one spin-unpolarized field;
 /// `points` a time-reversal-symmetric k set (normally the full
@@ -355,6 +362,10 @@ pub fn dielectric_with<K: Collective>(
     options: DielectricOptions,
     comm: &K,
 ) -> Result<DielectricResult, ScfError> {
+    reject_hubbard(
+        &input,
+        "hubbard: dielectric response is not supported with [hubbard] (no frozen-V_U response path)",
+    )?;
     if density.len() != 1 {
         return Err(invalid(
             "dielectric: spin-polarized response is not implemented (R3)",

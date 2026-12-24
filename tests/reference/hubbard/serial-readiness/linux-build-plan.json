@@ -1,0 +1,29 @@
+{
+  "source": "2b7299140a2399ba37bba57c2fd0216783e1443b",
+  "tree": "00f053f925ca1f1c36aebf675c671568e915882c",
+  "command": [
+    "cargo",
+    "+1.99.1",
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--no-default-features",
+    "-p",
+    "dft-cli",
+    "--bin",
+    "baandi"
+  ],
+  "features": "CLI default features disabled; dependency strict-oracle remains enabled; no mpi/mkl/dftd3",
+  "toolchain": "1.99.1",
+  "target": "x86_64-unknown-linux-gnu",
+  "jobs": 1,
+  "timeout_seconds": 900,
+  "Cargo.lock_sha256": "1590ba057018d7e2ef787160d5b32c22e10167ed1b8419208ee4c6e51e1382e0",
+  "rust_toolchain_sha256": "d13306be0ecda81ce779baa290ffb417380d525928477f16200884b5169cca33",
+  "binary_sha256": null,
+  "status": "plan only; no Linux binary produced",
+  "source_archive_sha256": "d5c528c141e6ba004630b51a3480fda2e72bb7085ca524e481182f43d4624d65",
+  "source_archive_bytes": 184412160,
+  "archive_note": "Local git archive of pinned source; not uploaded. Archive lacks .git; build from a real clean pinned checkout so embedded revision is genuine."
+}

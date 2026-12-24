@@ -479,12 +479,26 @@ impl IonicSeed {
     }
 }
 
+/// Why a k seed does not fit a start (the messages of [`KSeed::inject`]).
+pub(super) enum SeedMismatch {
+    /// Cell, strain reference, cutoff, grid, k mesh or charge differ.
+    Incompatible,
+    /// An orbital block has the wrong shape (band count, basis) or a
+    /// non-finite value.
+    Orbitals,
+    Numerical(ScfError),
+}
+
 impl KSeed {
-    pub(super) fn inject(
-        self,
+    /// The seed's orbitals restricted to this rank's owned rows of every
+    /// local k block, after the compatibility checks of [`Self::inject`].
+    /// The start state is not changed (USPP-RELAX-WARM uses it to build a
+    /// candidate start and keeps the cold start on any mismatch).
+    pub(super) fn owned_orbitals(
+        &self,
         input: &StartInput<'_>,
-        state: &mut crate::refstart::KStartState,
-    ) -> Result<(), ScfError> {
+        state: &crate::refstart::KStartState,
+    ) -> Result<Vec<dft_numerics::linalg::ComplexMatrix>, SeedMismatch> {
         if self.lattice != input.cell.lattice_columns_bohr()
             || self.strain_reference.as_deref().copied()
                 != input
@@ -501,18 +515,17 @@ impl KSeed {
                 )
             || (self.charge - state.electrons).abs() > 1e-8 * state.electrons.max(1.)
         {
-            return Err(ScfError::InvalidInput(
-                "reference k ionic seed: incompatible cell, basis, grid, mesh or charge",
-            ));
+            return Err(SeedMismatch::Incompatible);
         }
         // GK9 pools: this rank's blocks are the global k points `local()`.
         let first = state.pool.as_ref().map_or(0, |p| p.local().start);
+        let mut out = Vec::with_capacity(state.blocks.len());
         for ((full, block), owned) in self
             .orbitals
             .iter()
             .skip(first)
             .zip(&state.blocks)
-            .zip(&mut state.orbitals.0)
+            .zip(&state.orbitals.0)
         {
             if full.rows() != block.basis.vectors().len()
                 || full.cols() != owned.cols()
@@ -521,17 +534,35 @@ impl KSeed {
                     .iter()
                     .any(|z| !z.re.is_finite() || !z.im.is_finite())
             {
-                return Err(ScfError::InvalidInput(
-                    "reference k ionic seed: orbital shape or values",
-                ));
+                return Err(SeedMismatch::Orbitals);
             }
             let mut seeded = dft_numerics::linalg::ComplexMatrix::zeros(owned.rows(), owned.cols())
-                .map_err(super::numerical)?;
+                .map_err(|e| SeedMismatch::Numerical(super::numerical(e).into()))?;
             for band in 0..owned.cols() {
                 for (i, &g) in block.operator.local_rows().iter().enumerate() {
                     seeded[(i, band)] = full[(g, band)];
                 }
             }
+            out.push(seeded);
+        }
+        Ok(out)
+    }
+
+    pub(super) fn inject(
+        self,
+        input: &StartInput<'_>,
+        state: &mut crate::refstart::KStartState,
+    ) -> Result<(), ScfError> {
+        let seeded = self.owned_orbitals(input, state).map_err(|e| match e {
+            SeedMismatch::Incompatible => ScfError::InvalidInput(
+                "reference k ionic seed: incompatible cell, basis, grid, mesh or charge",
+            ),
+            SeedMismatch::Orbitals => {
+                ScfError::InvalidInput("reference k ionic seed: orbital shape or values")
+            }
+            SeedMismatch::Numerical(e) => e,
+        })?;
+        for (owned, seeded) in state.orbitals.0.iter_mut().zip(seeded) {
             *owned = std::sync::Arc::new(seeded);
         }
         state.density = state
@@ -541,6 +572,50 @@ impl KSeed {
             .map(|&i| self.density[i])
             .collect();
         Ok(())
+    }
+}
+
+/// Test-only seed corruptions (USPP-RELAX-WARM bad-seed gates). Exists only
+/// with the `warm-start-test-controls` feature, which only this crate's own
+/// test builds enable (self dev-dependency); never in a production build.
+#[cfg(feature = "warm-start-test-controls")]
+#[doc(hidden)]
+pub mod seed_test_controls {
+    use super::IonicSeed;
+    use dft_physics::data::Complex64;
+    #[derive(Clone, Copy, Debug)]
+    pub enum Corruption {
+        /// One orbital coefficient becomes NaN.
+        NonFinite,
+        /// Every orbital coefficient becomes zero (S-dependent block).
+        Zero,
+        /// A deterministic relative perturbation of every coefficient.
+        Noise(f64),
+    }
+    pub fn corrupt(seed: &mut IonicSeed, corruption: Corruption) {
+        let IonicSeed::K(seed) = seed else {
+            panic!("k seed expected")
+        };
+        for block in &mut seed.orbitals {
+            let data = block.as_mut_slice();
+            match corruption {
+                Corruption::NonFinite => data[data.len() / 2] = Complex64::new(f64::NAN, 0.),
+                Corruption::Zero => data.fill(Complex64::default()),
+                Corruption::Noise(amplitude) => {
+                    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+                    for z in data.iter_mut() {
+                        let mut next = || {
+                            state ^= state << 13;
+                            state ^= state >> 7;
+                            state ^= state << 17;
+                            (state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+                        };
+                        let (a, b) = (next(), next());
+                        *z += amplitude * z.norm().max(1e-3) * Complex64::new(a, b);
+                    }
+                }
+            }
+        }
     }
 }
 

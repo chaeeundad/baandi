@@ -219,6 +219,25 @@ impl Broyden {
     pub(crate) fn append_paw_block(&mut self, count: usize) -> Result<(), Error> {
         self.append_hubbard_block(count)
     }
+    /// Restore the empty history of this configured mixer in place. Retain
+    /// screening, smooth flags, block sizes, profile and conditioning policy.
+    /// Clear inactive slots too: checkpoint exchange serializes them. Eigensolver
+    /// workspaces and batch scratch are overwritten before they can be read.
+    pub(super) fn clear_history(&mut self) {
+        self.iteration = 0;
+        self.retained = 0;
+        self.gram_metric = None;
+        self.gram.fill([0.; 25]);
+        self.gamma.fill(0.);
+        self.conditioning_diagnostics = ConditioningDiagnostics::default();
+        self.previous_x.fill(C::default());
+        self.previous_f.fill(C::default());
+        self.reduced.fill(C::default());
+        for v in self.dx.iter_mut().chain(&mut self.df) {
+            v.fill(C::default());
+        }
+    }
+
     /// Opt-in before the first update. Ordinary drivers retain rejection.
     pub fn condition_history(&mut self) {
         assert_eq!(self.iteration, 0, "configure history before mixing");
@@ -561,5 +580,69 @@ impl Broyden {
             return Err(invalid("Broyden Gram/retained history"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod history_reset_tests {
+    use super::*;
+    use crate::refscf::metric::Serial;
+
+    // Exact equality in reciprocal density units and packed occupations (electrons).
+    #[test]
+    fn reset_matches_fresh_joint_mixer_through_history_reuse() {
+        let g2 = [0., 1., 2.];
+        let smooth = [true, true, false];
+        for preconditioning in [Preconditioning::Plain, Preconditioning::ThomasFermi] {
+            for conditioned in [false, true] {
+                let mut metric = Metric::spin(&Serial, 100., &g2, &smooth, MAX_FORMS).unwrap();
+                metric.append_hubbard_block(&[0.3, 0.3]).unwrap();
+                let make = || {
+                    let profile = Profile {
+                        beta: 0.25,
+                        history: 2,
+                        preconditioning,
+                        ..Profile::default()
+                    };
+                    let mut b = Broyden::spin(profile, &g2, &smooth, 100., 46.).unwrap();
+                    b.append_hubbard_block(2).unwrap();
+                    b.incremental = true;
+                    if conditioned {
+                        b.condition_history();
+                    }
+                    b
+                };
+                let mut b = make();
+                let storage = b.previous_x.as_ptr();
+                let mut x = [0.46, 0.1, 0., 0.02, 0.3, 0., 0.7, 0.4].map(C::from);
+                for _ in 0..2 {
+                    b.clear_history();
+                    assert_eq!(storage, b.previous_x.as_ptr());
+                    assert!(b.gram_metric.is_none());
+                    let mut fresh = make();
+                    for i in 0..5 {
+                        let mut f = [C::default(); 8];
+                        f[[1, 4, 6, 7, 1][i]] = C::from(0.125);
+                        f[2] = C::from(0.25);
+                        f[7] += C::from(-0.0625);
+                        let (mut next, mut expected) = (x, x);
+                        let d = b.update(&Serial, &mut metric, &x, &f, &mut next).unwrap();
+                        fresh
+                            .update(&Serial, &mut metric, &x, &f, &mut expected)
+                            .unwrap();
+                        assert_eq!(d.occupancy, i.min(2));
+                        assert_eq!(next, expected);
+                        assert_eq!(b.reduced, fresh.reduced);
+                        assert_eq!(b.gamma, fresh.gamma);
+                        assert_eq!((next[0], next[3]), (x[0], x[3]));
+                        assert_eq!(next[2], x[2] + 0.25 * f[2]);
+                        if i == 0 {
+                            assert_eq!(next[7], x[7] + 0.25 * f[7]);
+                        }
+                        x = next;
+                    }
+                }
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
 {
   "id": "dft-augmented-derivatives",
   "category": "dft",
-  "label": "USPP/PAW forces and stress",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tickets/USPP-S4.md"
+  "label": "USPP/PAW analytic forces and stress on supported paths; matched QE 7.6 cases",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/205"
 }

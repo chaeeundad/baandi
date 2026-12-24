@@ -1,0 +1,22 @@
+S4a SCF FD USPP LDA-PZ atom 1 axis 0: analytic -1.7580153640e-2 fd -1.7580227443e-2 |diff| 7.38e-8 Ha/Bohr (nl+S -1.238e-2, aug -5.293e-4, local -1.982e-2, core +0.000e0)
+S4a SCF FD USPP PBE atom 1 axis 0: analytic -1.7190201006e-2 fd -1.7190111640e-2 |diff| 8.94e-8 Ha/Bohr (nl+S -1.171e-2, aug -5.381e-4, local -2.009e-2, core +0.000e0)
+S4a SCF FD USPP LDA-PZ atom 1 axis 1: analytic +2.9187023325e-1 fd +2.9187020536e-1 |diff| 2.79e-8 Ha/Bohr (nl+S +1.691e-1, aug -5.958e-3, local -8.405e-2, core +0.000e0)
+S4a SCF FD USPP PBE atom 1 axis 1: analytic +2.9105541426e-1 fd +2.9105543021e-1 |diff| 1.60e-8 Ha/Bohr (nl+S +1.690e-1, aug -5.975e-3, local -8.478e-2, core +0.000e0)
+S4a SCF FD USPP LDA-PZ atom 1 axis 2: analytic +2.2764091896e-1 fd +2.2764089765e-1 |diff| 2.13e-8 Ha/Bohr (nl+S +1.185e-1, aug -4.975e-3, local -8.944e-2, core +0.000e0)
+S4a SCF FD USPP LDA-PZ: max |F - F_fd| 7.38e-8 Ha/Bohr; net force max 1.73e-7 Ha/Bohr; E -4.366906797601 Ha; quantity E; verification verified
+S4a SCF FD USPP PBE atom 1 axis 2: analytic +2.2758282382e-1 fd +2.2758288618e-1 |diff| 6.24e-8 Ha/Bohr (nl+S +1.191e-1, aug -4.965e-3, local -9.014e-2, core +0.000e0)
+S4a SCF FD USPP PBE: max |F - F_fd| 8.94e-8 Ha/Bohr; net force max 1.83e-5 Ha/Bohr; E -4.366924978032 Ha; quantity E; verification verified
+S4a SCF FD USPP LDA-PZ Fermi-Dirac atom 1 axis 0: analytic -1.7501081118e-2 fd -1.7501083198e-2 |diff| 2.08e-9 Ha/Bohr (nl+S -1.956e-2, aug +2.857e-4, local -6.750e-3, core +0.000e0)
+S4a SCF FD USPP LDA-PZ Fermi-Dirac atom 1 axis 1: analytic +1.8504612938e-1 fd +1.8504606124e-1 |diff| 6.81e-8 Ha/Bohr (nl+S +8.132e-2, aug -3.981e-4, local -1.557e-2, core +0.000e0)
+S4a SCF FD USPP LDA-PZ Fermi-Dirac atom 1 axis 2: analytic +1.6350137787e-1 fd +1.6350136204e-1 |diff| 1.58e-8 Ha/Bohr (nl+S +7.431e-2, aug -1.387e-3, local -2.394e-2, core +0.000e0)
+S4a SCF FD USPP LDA-PZ Fermi-Dirac: max |F - F_fd| 6.81e-8 Ha/Bohr; net force max 3.24e-7 Ha/Bohr; E -2.233241558909 Ha; quantity F; verification verified
+S4a SCF FD PAW LDA-PZ NLCC atom 1 axis 0: analytic -1.8633390410e-2 fd -1.8633528509e-2 |diff| 1.38e-7 Ha/Bohr (nl+S -1.391e-2, aug +1.202e-4, local -1.962e-2, core -3.744e-4)
+S4a SCF FD PAW LDA-PZ NLCC atom 1 axis 1: analytic +2.9710241371e-1 fd +2.9710237651e-1 |diff| 3.72e-8 Ha/Bohr (nl+S +1.744e-1, aug -3.645e-3, local -8.468e-2, core -1.723e-3)
+S4a SCF FD PAW LDA-PZ NLCC atom 1 axis 2: analytic +2.2790617018e-1 fd +2.2790618890e-1 |diff| 1.87e-8 Ha/Bohr (nl+S +1.189e-1, aug -3.065e-3, local -9.022e-2, core -1.279e-3)
+S4a SCF FD PAW LDA-PZ NLCC: max |F - F_fd| 1.38e-7 Ha/Bohr; net force max 4.60e-5 Ha/Bohr; E -5.410169726338 Ha; quantity E; verification verified
+S4a SCF FD PAW PBE collinear FD fixed moment 2 atom 1 axis 0: analytic +2.4421578172e-3 fd +2.4421425451e-3 |diff| 1.53e-8 Ha/Bohr (nl+S +4.823e-3, aug +1.563e-4, local -1.744e-2, core -2.443e-4)
+S4a SCF FD PAW PBE collinear FD fixed moment 2 atom 1 axis 1: analytic +2.2598454963e-1 fd +2.2598455344e-1 |diff| 3.81e-9 Ha/Bohr (nl+S +1.117e-1, aug -2.618e-3, local -9.438e-2, core -1.550e-3)
+S4a SCF FD PAW PBE collinear FD fixed moment 2 atom 1 axis 2: analytic +2.1161780344e-1 fd +2.1161780769e-1 |diff| 4.25e-9 Ha/Bohr (nl+S +1.019e-1, aug -2.528e-3, local -8.995e-2, core -1.438e-3)
+S4a SCF FD PAW PBE collinear FD fixed moment 2: max |F - F_fd| 1.53e-8 Ha/Bohr; net force max 3.88e-4 Ha/Bohr; E -5.356451806294 Ha; quantity F; verification verified
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 101.08s
+EXIT 0

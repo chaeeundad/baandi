@@ -1,0 +1,32 @@
+# I6 reference: Fe bcc ferromagnet, PBE, collinear spin with a free moment
+# (Fermi-Dirac occupations, start seed 2.5 mu_B; the moment is the result, not fixed).
+[structure]
+name = "Fe bcc"
+lattice_unit = "angstrom"
+lattice = [[-1.43, 1.43, 1.43], [1.43, -1.43, 1.43], [1.43, 1.43, -1.43]]
+coordinates = "fractional"
+atoms = """
+Fe  0.0  0.0  0.0  magmom=2.5
+"""
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[basis]
+ecutwfc_ry = 90.0
+kgrid = [10, 10, 10]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = false
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[task]
+type = "scf"

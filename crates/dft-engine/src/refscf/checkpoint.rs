@@ -292,6 +292,14 @@ macro_rules! matrix {
 }
 matrix!(RealMatrix, f64);
 matrix!(ComplexMatrix, Complex64);
+impl Codec for std::sync::Arc<ComplexMatrix> {
+    fn put(&self, o: &mut Vec<u8>) -> Result<(), ScfError> {
+        (**self).put(o)
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, ScfError> {
+        Ok(Self::new(ComplexMatrix::get(r)?))
+    }
+}
 impl Codec for crate::refstart::KOrbitals {
     fn put(&self, o: &mut Vec<u8>) -> Result<(), ScfError> {
         self.0.put(o)
@@ -783,7 +791,16 @@ pub(super) fn k_state(
                 return Err(invalid("operator epoch"));
             }
         }
-        io.complex(x)?;
+        if io.loading() {
+            let mut loaded = ComplexMatrix::zeros(x.rows(), x.cols()).map_err(super::numerical)?;
+            io.complex(&mut loaded)?;
+            if !super::k_kept::exact_matrix_bits_eq(&loaded, x) {
+                *x = std::sync::Arc::new(loaded);
+            }
+        } else {
+            let mut copy = (**x).clone();
+            io.complex(&mut copy)?;
+        }
     }
     Ok(())
 }

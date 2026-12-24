@@ -1,0 +1,79 @@
+{
+  "task_id": "CES-QM-MPI",
+  "status": "FAILED",
+  "changed_files": [
+    "Validation-only integration of existing PR177 into latest main",
+    "tests/reference/ces-qm-mpi/pr177/",
+    "artifacts/{agents,sessions,tests}.json",
+    "tickets/CES-QM-MPI.md"
+  ],
+  "design_choices": [
+    "No independent production implementation; preserve collective execute/run.rs from main.",
+    "Same synthetic pure-induction QM/MM fixture for sigma0/0.4 x root/collective x np2/4.",
+    "Separate rank parity, fixed-phi unsmeared adjoint and nonzero one-sided-smearing difference.",
+    "Retain unsupported collective QM-force request as unavailable, not zero."
+  ],
+  "commands": [
+    {
+      "command": "H200 cargo build --release -p dft-cli --features mpi",
+      "exit_code": 0
+    },
+    {
+      "command": "Existing PR177 triclinic induction adjoint/force unit test",
+      "exit_code": 0
+    },
+    {
+      "command": "8 bounded actual Open MPI+LAMMPS np2/4 positive launches",
+      "exit_code": 0
+    },
+    {
+      "command": "np4 collective output.forces=true negative probe",
+      "exit_code": 1
+    },
+    {
+      "command": "Independent output readback with recorded density mixing inverted",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 MPI-feature ces_cli mocks",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 supplemental production-check",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 supplemental production-clippy",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 supplemental python",
+      "exit_code": 0
+    },
+    {
+      "command": "Initial analyzer compared mixed iteration1 density with current induction (retained diagnostic error)",
+      "exit_code": 1
+    }
+  ],
+  "numerical_outputs": [
+    "Max root/collective energy ledger delta1.5543122344752192e-15 Ha; induction3.382710778154774e-17 Ha; per-atom MM-force component5.3927906240535404e-17 Ha/Bohr; rho_mm8.881784197001252e-16 e/Bohr^3. Rank parity gates5e-9 in stated units.",
+    "Sigma0 fixed-phi adjoint max1.734723475976807e-18 Ha vs1e-13 gate. Sigma0.4 max2.853948696032631e-4 Ha, measured nonzero difference with no equality gate.",
+    "QM-force difference unavailable: all ranks reject force request, exit1; no force-support claim.",
+    "Integration [CI 47263975468](https://github.com/chaeeundad/baandi/actions/runs/47263975468): **cancelled**. Rust: 1067 passed, 0 failed, 217 ignored (129 binaries). Python QM/MM step: skipped. Lean proof build/axiom audit: skipped (scope selector; unchanged Lean inputs versus base).\n\nBuild, test, fmt and clippy pass in the CI log. The job annotation confirms the 40-minute execution limit; production checks did not finish and subsequent Python/README steps were skipped. The cancelled command has no normal exit code recorded. Separate H200 supplemental exits (same source): {'production-check': 0, 'production-clippy': 0, 'python': 0}. These do not make the CI run green. Lean proof execution was skipped by scope, not passed.\n\nActual log provenance: base `96d06ba46d0002bfd9dc16d9fb7b3706f81d674a`, head `dc78d4d43664387a7c8e06fb823d1d08bce71fa2`, checkout `ebe05544a85e570707eeae3973981e275b9fd333`. Checkout tree matches H200 source. Raw `ci.log` and `ci.json` preserve step conclusions and failures; no earlier CI is reused. Evidence-only publication may trigger a separate run, whose status is not substituted for this measured-source result.\n\nEven a successful integration CI does not supply the missing collective QM-force path or make the separate #145 MPI mock suite green. Requested coverage remains partial.\n",
+    "Separate H200 Python QM/MM: 5 passed, exit0; production-check/clippy exit0. CI remains cancelled."
+  ],
+  "reference_comparison": "Same QM structure/MM frame/grid/UPF; sigma cases separated. No material or full JACS oracle.",
+  "limitations": [
+    "Integration CI cancelled at 40-minute limit; no normal command exit code, production/Python CI incomplete. Separate H200 supplements are not CI success.",
+    "Collective QM force unsupported; requested QM/MM force comparison only partially covered.",
+    "Outer CES limited to two iterations and not converged; full ledger gap is not fixed-phi adjoint error.",
+    "Current #145 MPI mocks10pass2fail remain failed.",
+    "Positive smearing is one-sided; no exact-adjoint equality claimed.",
+    "No long MD, material, speedup, multi-node or broader physics qualification."
+  ],
+  "open_questions": [
+    "Collective QM force coverage remains unavailable; do not implement independently of PR177.",
+    "Later #180: same TiO2-water structure, compare interfacial energy terms before increasing MD."
+  ],
+  "commit": "dc78d4d43664387a7c8e06fb823d1d08bce71fa2"
+}

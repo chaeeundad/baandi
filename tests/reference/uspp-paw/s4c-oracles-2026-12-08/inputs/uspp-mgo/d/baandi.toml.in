@@ -1,0 +1,45 @@
+# BAANDI input matched to qe.in of the same directory (USPP-S4c, tools/mkcases.py)
+[structure]
+name = "uspp-mgo"
+lattice_unit = "bohr"
+lattice = [
+  [0.000000000000, 3.979763218462, 3.979763218462],
+  [3.979763218462, 0.000000000000, 3.979763218462],
+  [3.979763218462, 3.979763218462, 0.000000000000],
+]
+coordinates = "fractional"
+atoms = """
+Mg 0.000000000000000 0.000000000000000 0.000000000000000
+O 0.510000000000000 0.495000000000000 0.505000000000000
+"""
+
+[pseudopotentials]
+Mg = "<PSEUDO_DIR>/mg_pbe_v1.4.uspp.F.UPF"
+O = "<PSEUDO_DIR>/o_pbe_v1.2.uspp.F.UPF"
+
+[basis]
+ecutwfc_ry = 40.0000
+ecutrho_ry = 400.0000
+fft_grid = <FFT_GRID>
+smooth_fft_grid = <SMOOTH_GRID>
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+nbands = 12
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = true
+stress = true

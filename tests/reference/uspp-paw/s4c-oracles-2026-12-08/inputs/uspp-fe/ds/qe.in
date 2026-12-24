@@ -1,0 +1,43 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'uspp-fe'
+  outdir = './tmp_qe'
+  pseudo_dir = '<PSEUDO_DIR>'
+  verbosity = 'high'
+  disk_io = 'low'
+  tprnfor = .true.
+  tstress = .true.
+/
+&SYSTEM
+  ibrav = 0
+  nat = 2
+  ntyp = 1
+  ecutwfc = 40
+  ecutrho = 320
+  nbnd = 24
+  nosym = .true.
+  noinv = .true.
+  occupations = 'smearing'
+  smearing = 'fd'
+  degauss = 0.01
+  nspin = 2
+  starting_magnetization(1) = 0.4
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 600
+  mixing_beta = 0.3
+  mixing_mode = 'local-TF'
+  mixing_ndim = 12
+/
+ATOMIC_SPECIES
+  Fe 55.845 fe_pbe_v1.5.uspp.F.UPF
+CELL_PARAMETERS bohr
+  5.412100031883 0.021391699731 -0.016043774798
+  0.021391699731 5.310489458162 0.026739624663
+  -0.016043774798 0.026739624663 5.396056257085
+ATOMIC_POSITIONS crystal
+  Fe 0.000000000000000 0.000000000000000 0.000000000000000
+  Fe 0.510000000000000 0.495000000000000 0.505000000000000
+K_POINTS automatic
+  3 3 3 0 0 0

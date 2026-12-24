@@ -1,0 +1,24 @@
+# I6 reference, step 2 of 2: band structure along the fcc path on the relaxed structure
+# of step 1 (si-relax/POSCAR), same functional, cutoff and SCF mesh.
+[structure]
+file = "si-relax/POSCAR"
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 50.0
+kgrid = [8, 8, 8]
+
+[xc]
+functional = "pbe"
+
+[output]
+directory = "si-bands"
+
+[bands]
+preset = "fcc"
+nbands = 12
+
+[task]
+type = "bands"

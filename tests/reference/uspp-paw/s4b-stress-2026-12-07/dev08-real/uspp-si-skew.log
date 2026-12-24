@@ -1,0 +1,14 @@
+
+running 1 test
+test real_dataset_stress_matches_strain_differences ... S4b real uspp-si-skew (0,0): analytic -5.9932561369e-4 fd -5.9932658328e-4 |diff| 9.70e-10 Ha/Bohr^3; fd(2h) -5.9932847817e-4, h^2 estimate 1.89e-9, Richardson |diff| 3.38e-10
+S4b real uspp-si-skew (1,1): analytic -5.3533712316e-4 fd -5.3533827811e-4 |diff| 1.15e-9 Ha/Bohr^3
+S4b real uspp-si-skew (2,2): analytic -7.4171717199e-4 fd -7.4171861929e-4 |diff| 1.45e-9 Ha/Bohr^3
+S4b real uspp-si-skew (0,1): analytic +7.7906823669e-5 fd +7.7906359564e-5 |diff| 4.64e-10 Ha/Bohr^3
+S4b real uspp-si-skew (0,2): analytic +3.4012121437e-4 fd +3.4012056241e-4 |diff| 6.52e-10 Ha/Bohr^3
+S4b real uspp-si-skew (1,2): analytic +2.4385971473e-4 fd +2.4385901353e-4 |diff| 7.01e-10 Ha/Bohr^3
+S4b real uspp-si-skew: ecut 40/320 Ry, k [2, 2, 2], electrons 8, E -9.4895277369 Ha, pressure +6.254600e-4 Ha/Bohr^3, max |sigma - sigma_fd| 1.45e-9 Ha/Bohr^3 (gate 1e-5), h^2 estimate 1.89e-9, antisymmetric 1.46e-18, augmentation trace/3 +3.987e-4, wall 232 s
+S4b real: max |sigma - sigma_fd| 1.45e-9 Ha/Bohr^3
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 232.46s
+

@@ -1,0 +1,67 @@
+{
+  "columns": [
+    "id",
+    "type",
+    "xs",
+    "ys",
+    "zs"
+  ],
+  "atoms": [
+    [
+      1.0,
+      1.0,
+      0.12598174164171802,
+      0.12598174164171802,
+      0.12598174164171802
+    ],
+    [
+      2.0,
+      1.0,
+      0.755890449850308,
+      0.755890449850308,
+      0.755890449850308
+    ]
+  ],
+  "cases": [
+    {
+      "case": "sigma0.0-collective-np2",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.0-collective-np4",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.0-root-np2",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.0-root-np4",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.4-collective-np2",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.4-collective-np4",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.4-root-np2",
+      "frames": 6,
+      "all_coordinates_identical": true
+    },
+    {
+      "case": "sigma0.4-root-np4",
+      "frames": 6,
+      "all_coordinates_identical": true
+    }
+  ]
+}

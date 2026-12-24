@@ -10,6 +10,7 @@ use dft_physics::{
     spin::{SpinFunctional, SpinXc, SpinXcResponse},
 };
 use dft_solvers::{ref_davidson, ref_davidson_complex};
+use std::sync::Arc;
 
 /// The local LDA adapter owns spectral scratch even though LDA needs no
 /// derivatives. It also supplies G4B's local curvature proxy for PBE. Both
@@ -255,16 +256,48 @@ pub(super) struct Block {
     pub eigenvalues: Vec<f64>,
     pub occupations: Vec<f64>,
     pub residuals: Vec<f64>,
-    pub orbitals: ComplexMatrix,
-    /// FD buffer bands: the complete solved block (retained bands followed by
-    /// the buffer), kept only as the next warm start. `None` without a buffer.
-    pub solved: Option<ComplexMatrix>,
+    /// Shared immutable solved orbital block (`rows x width`, including any
+    /// trailing FD buffer columns beyond `bands`). Kept as an `Arc` so
+    /// `warm()` transfers the exact same immutable allocation into
+    /// `state.orbitals` without copying, enabling zero-copy `Weak`/`Arc::ptr_eq`
+    /// proof in `KeptHx`.
+    pub orbitals: Arc<ComplexMatrix>,
+    /// Retained band count (`<= orbitals.cols()`).
+    pub bands: usize,
+    /// Per-band nonlocal energies `<psi_b|V_nl|psi_b>` computed while this
+    /// k point's compact projectors are still hot in shared scratch.
+    pub nonlocal_bands: Vec<f64>,
     pub calls: Vec<SolveRecord>,
 }
 impl Block {
-    /// The orbitals that warm-start the next map (with the buffer, if any).
-    pub fn warm_start(&self) -> &ComplexMatrix {
-        self.solved.as_ref().unwrap_or(&self.orbitals)
+    /// Extract the leading `self.bands` retained columns as an owned
+    /// `ComplexMatrix` (moves without copying when `orbitals.cols() == bands`
+    /// and this is the sole strong reference).
+    pub fn take_retained_orbitals(&mut self) -> Result<ComplexMatrix, ScfError> {
+        let empty = Arc::new(ComplexMatrix::zeros(0, 0).map_err(numerical)?);
+        let full = std::mem::replace(&mut self.orbitals, empty);
+        if full.cols() == self.bands {
+            return Ok(Arc::try_unwrap(full).unwrap_or_else(|a| (*a).clone()));
+        }
+        let rows = full.rows();
+        let split = rows * self.bands;
+        Ok(
+            ComplexMatrix::new(rows, self.bands, full.as_slice()[..split].to_vec())
+                .map_err(numerical)?,
+        )
+    }
+
+    /// Borrow or extract the leading `self.bands` retained columns.
+    pub fn retained_orbitals_cow(&self) -> Result<std::borrow::Cow<'_, ComplexMatrix>, ScfError> {
+        if self.orbitals.cols() == self.bands {
+            return Ok(std::borrow::Cow::Borrowed(self.orbitals.as_ref()));
+        }
+        let rows = self.orbitals.rows();
+        let split = rows * self.bands;
+        Ok(std::borrow::Cow::Owned(
+            ComplexMatrix::new(rows, self.bands, self.orbitals.as_slice()[..split].to_vec())
+                .map_err(numerical)?,
+        ))
     }
 }
 /// FD buffer bands (2026-11-26): the reference Davidson solves `n + delta`
@@ -309,6 +342,58 @@ pub(super) fn occupied_threshold_count(
             .rposition(|&v| v / capacity > cut)
             .map_or(1, |i| i + 1),
     )
+}
+/// Leading band count eligible for the near-floor occupied equation-residual
+/// guard in `electronic_map`.
+///
+/// - Grand-canonical policies (`GrandCanonical`, `SpinGrandCanonical`) return `0`
+///   so variable-N / variable-band solvated SCF stays bit-identical to unguarded
+///   `main` (unqualified for the residual guard).
+/// - Canonical finite-temperature policies (`FermiDirac`, `FermiDiracCharged`,
+///   `SpinFermiDirac`) apply the perturbation-theory occupation cutoff
+///   `cut = sqrt(tau / max(5 tau, 5e-6))` (`1e-4` at the `5e-14 Ha` floor), where
+///   bands with `f / capacity <= cut` already contribute at most `sqrt(tau / gap)`
+///   to the density error even at the empty-band Ritz tolerance. Unlike
+///   `occupied_threshold_count`, returns `0` when `previous` is `None` (including
+///   the first step), non-finite, or when every band has `f / capacity <= cut`
+///   (such as an empty minority spin channel).
+/// - Fixed-spin (`FixedSpin`) guards strictly occupied bands `0..fixed_count(s)`
+///   and excludes the `+1` empty LUMO band included in `strict_bands`.
+pub(super) fn residual_guard_band_count(
+    policy: &Policy,
+    s: usize,
+    occupied: usize,
+    capacity: f64,
+    threshold_ha: f64,
+    previous: Option<&[f64]>,
+) -> usize {
+    if policy.is_grand_canonical() {
+        return 0;
+    }
+    if policy.finite().is_some() {
+        if !(threshold_ha.is_finite() && threshold_ha > 0.)
+            || !(capacity.is_finite() && capacity > 0.)
+        {
+            return 0;
+        }
+        let Some(f) = previous else {
+            return 0;
+        };
+        if f.iter().any(|v| !v.is_finite()) {
+            return 0;
+        }
+        let empty = (5.0 * threshold_ha).max(5e-6);
+        let cut = (threshold_ha / empty).sqrt();
+        if !cut.is_finite() {
+            return 0;
+        }
+        return f
+            .iter()
+            .rposition(|&v| v / capacity > cut)
+            .map_or(0, |i| i + 1)
+            .min(occupied);
+    }
+    policy.fixed_count(s).min(occupied)
 }
 pub(super) fn fd_width(bands: usize, basis: usize) -> usize {
     (bands + buffer_bands(bands)).min(basis).max(bands)
@@ -625,6 +710,7 @@ pub(super) fn evaluate<K: Collective>(
     bands: usize,
     previous_occupations: Option<&[Vec<Vec<f64>>]>,
     mut hubbard: Option<&mut super::hubbard::Hubbard>,
+    strict_occ_res_tol: Option<f64>,
 ) -> Result<Map, ScfError> {
     // DFT+U (ADR 0066): V(n_in) and the operator couplings of this map.
     if let Some(h) = hubbard.as_deref_mut().filter(|h| h.active) {
@@ -724,31 +810,36 @@ pub(super) fn evaluate<K: Collective>(
                 super::uspp::select_channel(u, s)?;
             }
             let mut channel = Vec::with_capacity(nk);
+            let mut op_potentials: [Option<Arc<[f64]>>; 3] = [None, None, None];
             for k in 0..nk {
-                let mut op_potential = Vec::new();
-                if let Some(full) = full.as_mut() {
-                    op_potential.extend_from_slice(full.for_operator(
-                        state.blocks[k].operator.first_axis(),
-                        kc.rank(),
-                        kc.size(),
-                    )?);
+                let axis = state.blocks[k].operator.first_axis();
+                let op_potential = if let Some(cached) = &op_potentials[axis] {
+                    Arc::clone(cached)
                 } else {
-                    let mut planes = crate::grid_dist::PlaneMap::new(
-                        op_dims,
-                        comm.rank(),
-                        comm.size(),
-                        op_axis,
-                        state.blocks[k].operator.first_axis(),
-                    );
-                    planes.a_to_b(comm, potential, &mut op_potential)?;
-                }
+                    let mut buf = Vec::new();
+                    if let Some(full) = full.as_mut() {
+                        buf.extend_from_slice(full.for_operator(axis, kc.rank(), kc.size())?);
+                    } else {
+                        let mut planes = crate::grid_dist::PlaneMap::new(
+                            op_dims,
+                            comm.rank(),
+                            comm.size(),
+                            op_axis,
+                            axis,
+                        );
+                        planes.a_to_b(comm, potential, &mut buf)?;
+                    }
+                    let shared: Arc<[f64]> = Arc::from(buf);
+                    op_potentials[axis] = Some(Arc::clone(&shared));
+                    shared
+                };
                 let op = &mut state.blocks[k].operator;
                 let epoch = op
                     .owned_epoch()
                     .unwrap_or(0)
                     .checked_add(1)
                     .ok_or(ScfError::InvalidInput("spin potential epoch overflow"))?;
-                op.set_owned_potential(&op_potential, epoch)
+                op.set_shared_potential(Arc::clone(&op_potential), epoch)
                     .map_err(numerical)?;
                 // USPP-S2c: the generalized operator's preconditioner diagonal.
                 let diagonal: Vec<_> = match uspp_box.as_deref_mut() {
@@ -763,22 +854,24 @@ pub(super) fn evaluate<K: Collective>(
                 // GF2 (`FD_EMPTY_THRESHOLD`): FD retained bands that were
                 // (nearly) empty in the previous map use the empty-band
                 // Ritz threshold; they stay required (`strict` below).
-                let occupied = match (policy.finite(), previous_occupations, first) {
-                    (Some(_), Some(previous), false) => previous
-                        .get(s)
-                        .and_then(|c| c.get(global_first + k))
-                        .and_then(|f| {
-                            occupied_threshold_count(
-                                empty_mode,
-                                &f[..f.len().min(bands)],
-                                capacity,
-                                ethr / 2.,
-                            )
-                        })
-                        .map_or(strict, |n| n.min(strict)),
+                let prev_occ = (!first)
+                    .then_some(previous_occupations)
+                    .flatten()
+                    .and_then(|previous| previous.get(s))
+                    .and_then(|c| c.get(global_first + k))
+                    .map(|f| &f[..f.len().min(bands)]);
+                let occupied = match (policy.finite(), prev_occ) {
+                    (Some(_), Some(f)) => {
+                        occupied_threshold_count(empty_mode, f, capacity, ethr / 2.)
+                            .map_or(strict, |n| n.min(strict))
+                    }
                     _ => strict,
                 };
                 let mut options = ref_davidson::Options::new(width, ethr / 2., occupied);
+                options.residual_guard_bands =
+                    residual_guard_band_count(policy, s, occupied, capacity, ethr / 2., prev_occ);
+                options.residual_guard_max_threshold_ha =
+                    ref_davidson::Options::OCCUPIED_RESIDUAL_GUARD_KPOINT_MAX_THRESHOLD_HA;
                 options.first_step = first;
                 options.return_hx = true;
                 options.profile = diagnostics;
@@ -852,37 +945,110 @@ pub(super) fn evaluate<K: Collective>(
                         .map_err(numerical)?
                     };
                 }
-                let hx = solution.hx.as_ref().expect("requested HX");
+                let mut hx = solution.hx.take().expect("requested HX");
                 // USPP-S2c: generalized residual H x - eps S x.
-                let metric = uspp_sx.as_ref().unwrap_or(&solution.eigenvectors);
-                let local: Vec<_> = (0..bands)
-                    .map(|j| {
-                        (0..dft_solvers::ref_davidson_complex::DistributedComplexOperator::local_rows(&*op).len())
-                            .map(|i| {
-                                (hx[(i, j)] - solution.eigenvalues[j] * metric[(i, j)]).norm_sqr()
-                            })
-                            .sum()
-                    })
-                    .collect();
-                let residuals = sum(&kc, &local)?.into_iter().map(f64::sqrt).collect();
-                kept[s].retain(k, state, &solution.eigenvectors, hx, &op_potential);
-                let mut eigenvalues = solution.eigenvalues;
-                let (orbitals, solved) = if width > bands {
-                    // Only the retained bands enter occupations, coverage,
-                    // density, energies and delivery; the buffer is dropped.
-                    eigenvalues.truncate(bands);
-                    let mut retained = solution.eigenvectors.clone();
-                    retained.resize_columns(bands).map_err(numerical)?;
-                    (retained, Some(solution.eigenvectors))
-                } else {
-                    (solution.eigenvectors, None)
+                let rows_len =
+                    dft_solvers::ref_davidson_complex::DistributedComplexOperator::local_rows(&*op)
+                        .len();
+                let mut residuals: Vec<f64> = {
+                    let metric = uspp_sx.as_ref().unwrap_or(&solution.eigenvectors);
+                    let local: Vec<_> = (0..bands)
+                        .map(|j| {
+                            (0..rows_len)
+                                .map(|i| {
+                                    (hx[(i, j)] - solution.eigenvalues[j] * metric[(i, j)])
+                                        .norm_sqr()
+                                })
+                                .sum()
+                        })
+                        .collect();
+                    sum(&kc, &local)?.into_iter().map(f64::sqrt).collect()
                 };
+                if let Some(res_tol) = strict_occ_res_tol
+                    && uspp_box.is_none()
+                    && res_tol.is_finite()
+                    && res_tol > 0.
+                {
+                    let occ_limit = if policy.finite().is_some() {
+                        bands
+                    } else {
+                        policy.fixed_count(s).clamp(1, bands)
+                    };
+                    let mut max_occ_res = residuals[..occ_limit]
+                        .iter()
+                        .copied()
+                        .fold(0.0_f64, f64::max);
+                    if max_occ_res > res_tol {
+                        // Scoped opt-in polish for ultratight staged fixed-insulator pure-PW
+                        // parity with mixed_basis.rs (`ultra_tight_std`): drive occupied
+                        // residual norms below `res_tol` using existing ref_davidson_complex
+                        // without modifying global solver logic or default callers (`None`).
+                        let mut polish_opts =
+                            ref_davidson::Options::new(width, f64::MIN_POSITIVE, occ_limit);
+                        polish_opts.first_step = false;
+                        polish_opts.return_hx = true;
+                        polish_opts.profile = diagnostics;
+                        for _ in 0..4 {
+                            let prev_max = max_occ_res;
+                            solution = ref_davidson_complex::solve_with_initial_hx(
+                                &kc,
+                                op,
+                                &solution.eigenvectors,
+                                &diagonal,
+                                polish_opts,
+                                Some(&hx),
+                            )
+                            .map_err(numerical)?;
+                            calls.push(super::k_driver::solve_record(
+                                &mut solution,
+                                k,
+                                ethr,
+                                false,
+                                diagnostics,
+                            ));
+                            hx = solution.hx.take().expect("requested HX");
+                            let local_p: Vec<_> = (0..bands)
+                                .map(|j| {
+                                    (0..rows_len)
+                                        .map(|i| {
+                                            (hx[(i, j)]
+                                                - solution.eigenvalues[j]
+                                                    * solution.eigenvectors[(i, j)])
+                                                .norm_sqr()
+                                        })
+                                        .sum()
+                                })
+                                .collect();
+                            residuals = sum(&kc, &local_p)?.into_iter().map(f64::sqrt).collect();
+                            max_occ_res = residuals[..occ_limit]
+                                .iter()
+                                .copied()
+                                .fold(0.0_f64, f64::max);
+                            if max_occ_res <= res_tol
+                                || !max_occ_res.is_finite()
+                                || max_occ_res >= prev_max * 0.99
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let solved_arc = Arc::new(solution.eigenvectors);
+                kept[s].retain(k, state, &solved_arc, hx, op_potential);
+                let mut eigenvalues = solution.eigenvalues;
+                eigenvalues.truncate(bands);
+                let mut nonlocal_bands = vec![0.; bands];
+                state.blocks[k]
+                    .operator
+                    .nonlocal_leading_band_energies(&kc, &solved_arc, &mut nonlocal_bands)
+                    .map_err(numerical)?;
                 channel.push(Block {
                     eigenvalues,
                     occupations: vec![0.; bands],
                     residuals,
-                    orbitals,
-                    solved,
+                    orbitals: solved_arc,
+                    bands,
+                    nonlocal_bands,
                     calls,
                 });
             }
@@ -940,7 +1106,7 @@ pub(super) fn evaluate<K: Collective>(
                 // GK9 pools: this rank's blocks are the global k `local()`.
                 let first = state.pool.as_ref().map_or(0, |p| p.local().start);
                 for (x, b) in state.orbitals.0.iter_mut().zip(channel.iter().skip(first)) {
-                    x.clone_from(b.warm_start());
+                    *x = Arc::clone(&b.orbitals);
                 }
             }
             return Err(ScfError::InvalidInput(COVERAGE));
@@ -954,9 +1120,10 @@ pub(super) fn evaluate<K: Collective>(
         }
         Some(evaluation)
     } else {
+        let occ_fill = if ns == 1 { 2. } else { 1. };
         for (s, channel) in blocks.iter_mut().enumerate() {
             for block in channel {
-                block.occupations[..policy.fixed_count(s)].fill(1.);
+                block.occupations[..policy.fixed_count(s)].fill(occ_fill);
             }
         }
         None
@@ -1004,12 +1171,13 @@ pub(super) fn evaluate<K: Collective>(
                 } else {
                     band_kinetic
                 };
-                let mut nl = vec![0.; bands];
-                op.nonlocal_band_energies(&kc, &block.orbitals, &mut nl)
-                    .map_err(numerical)?;
+                let nl = &block.nonlocal_bands;
                 // USPP-S2c: this (channel, k)'s becsum contribution.
                 let becsum = match uspp_box.as_deref_mut() {
-                    Some(u) => super::uspp::becsum(&kc, u, k, &block.orbitals, &f)?,
+                    Some(u) => {
+                        let retained = block.retained_orbitals_cow()?;
+                        super::uspp::becsum(&kc, u, k, retained.as_ref(), &f)?
+                    }
                     None => Vec::new(),
                 };
                 terms.push((
@@ -1025,7 +1193,7 @@ pub(super) fn evaluate<K: Collective>(
                 let pp = op.plane_points();
                 let (slab, slab_bands) =
                     kept[s].slab_sink(k, ns * nk, bands, 16 * op_points.div_ceil(kc.size()), pp);
-                op.band_density_sum_keeping(
+                op.band_density_sum_leading_keeping(
                     &kc,
                     &block.orbitals,
                     &f,
@@ -1130,7 +1298,8 @@ pub(super) fn evaluate<K: Collective>(
                     .iter()
                     .map(|f| f * weights[k] * per_spin)
                     .collect();
-                h.accumulate(&kc, k, s, &block.orbitals, &w, &mut n)?;
+                let retained = block.retained_orbitals_cow()?;
+                h.accumulate(&kc, k, s, retained.as_ref(), &w, &mut n)?;
             }
         }
         Some(h.output(n)?)
@@ -1455,8 +1624,9 @@ fn share_blocks<K: Collective>(
                     eigenvalues: record.eigenvalues,
                     occupations: vec![0.; bands],
                     residuals: record.residuals,
-                    orbitals: ComplexMatrix::zeros(0, 0).map_err(numerical)?,
-                    solved: None,
+                    orbitals: Arc::new(ComplexMatrix::zeros(0, 0).map_err(numerical)?),
+                    bands,
+                    nonlocal_bands: Vec::new(),
                     calls: record.calls,
                 }
             });
@@ -1717,5 +1887,110 @@ mod gf2_empty_threshold_tests {
         let _scope = off.enter();
         assert_eq!(fd_width(14, 1000), 14);
         assert_eq!(fd_width(131, 1000), 131);
+    }
+
+    #[test]
+    fn residual_guard_band_count_scopes_policies_and_excludes_fd_tails() {
+        use crate::model::SpinSector;
+        use dft_physics::occupations::Constraint;
+
+        let tau = 5e-14; // BAANDI SCF floor (1e-13 Ry); cut = sqrt(5e-14 / 5e-6) = 1e-4.
+        let sector = SpinSector {
+            n_up: 4,
+            n_down: 3,
+            axis_cartesian: [0.0, 0.0, 1.0],
+            initial_moment_seed: None,
+        };
+        let gc = Policy::GrandCanonical {
+            mu_ha: 0.0,
+            theta_ha: 0.025,
+            band_cap: 32,
+        };
+        let spin_gc = Policy::SpinGrandCanonical {
+            sector: sector.clone(),
+            mu_ha: 0.0,
+            theta_ha: 0.025,
+            band_cap: 32,
+        };
+        let fd = Policy::FermiDirac {
+            theta_ha: 0.005,
+            band_cap: 24,
+        };
+        let fd_charged = Policy::FermiDiracCharged {
+            target_electrons: 6.5,
+            theta_ha: 0.01,
+            band_cap: 24,
+        };
+        let spin_fd = Policy::SpinFermiDirac {
+            sector: sector.clone(),
+            theta_ha: 0.005,
+            constraint: Constraint::Total,
+            band_cap: 24,
+        };
+        let fixed_spin = Policy::FixedSpin(sector);
+        let polarized_empty_down = Policy::FixedSpin(SpinSector {
+            n_up: 1,
+            n_down: 0,
+            axis_cartesian: [0.0, 0.0, 1.0],
+            initial_moment_seed: None,
+        });
+
+        // Negative: grand-canonical policies are always disabled (0), even with occupied bands.
+        let full_occ = [2.0, 2.0, 2.0, 1.0, 1e-9];
+        assert_eq!(
+            residual_guard_band_count(&gc, 0, 5, 2.0, tau, Some(&full_occ)),
+            0
+        );
+        assert_eq!(
+            residual_guard_band_count(&spin_gc, 0, 5, 1.0, tau, Some(&[1.0, 1.0, 1e-9])),
+            0
+        );
+
+        // Negative: canonical FD without previous occupations (e.g., first step),
+        // non-finite values, or all occupations below cut (1e-4) returns 0.
+        assert_eq!(residual_guard_band_count(&fd, 0, 8, 2.0, tau, None), 0);
+        assert_eq!(
+            residual_guard_band_count(&fd, 0, 3, 2.0, tau, Some(&[2.0, f64::NAN, 0.0])),
+            0
+        );
+        assert_eq!(
+            residual_guard_band_count(&spin_fd, 1, 4, 1.0, tau, Some(&[0.0, 1e-12, 1e-30, 0.0])),
+            0
+        );
+
+        // Positive: FixedSpin guards strictly occupied bands only, excluding the +1 LUMO.
+        assert_eq!(
+            residual_guard_band_count(&fixed_spin, 0, 5, 1.0, tau, None),
+            4
+        );
+        assert_eq!(
+            residual_guard_band_count(&fixed_spin, 1, 4, 1.0, tau, None),
+            3
+        );
+        assert_eq!(
+            residual_guard_band_count(&polarized_empty_down, 1, 1, 1.0, tau, None),
+            0
+        );
+
+        // Positive: SpinFermiDirac Fe-like occupation profile (bands 0..19 occupied/Fermi,
+        // bands 19..24 empty tails 1e-10..1e-59) guards 19 bands and excludes all tails.
+        let mut fe_occ = vec![1.0; 16];
+        fe_occ.extend_from_slice(&[0.44, 0.44, 0.425, 9.4e-10, 1e-32, 1e-43, 1e-52, 5.8e-59]);
+        assert_eq!(
+            residual_guard_band_count(&spin_fd, 0, 24, 1.0, tau, Some(&fe_occ)),
+            19
+        );
+
+        // Boundary at f / capacity = cut = 1e-4 (tau = 5e-14 Ha, capacity = 2.0).
+        let boundary = [2.0, 2.0 * (1e-4 + 1e-6), 2.0 * (1e-4 - 1e-6), 2e-9];
+        assert_eq!(
+            residual_guard_band_count(&fd, 0, 4, 2.0, tau, Some(&boundary)),
+            2
+        );
+        // Clamp to `occupied` when caller narrows `occupied` below the weighted cut.
+        assert_eq!(
+            residual_guard_band_count(&fd_charged, 0, 1, 2.0, tau, Some(&boundary)),
+            1
+        );
     }
 }

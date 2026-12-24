@@ -126,10 +126,10 @@ pub(super) async fn run_continuation<K: Collective>(
         ));
     }
     let uspp_run = super::uspp::active(input.potentials)?;
-    if uspp_run && (prepared.is_some() || seed.is_some()) {
-        return Err(ScfError::InvalidInput(
-            "USPP (S2): crystal symmetry and seeded (relaxation) starts are not supported with ultrasoft pseudopotentials",
-        ));
+    // USPP-RELAX-WARM: a seeded ultrasoft / PAW start is rebuilt at the new
+    // geometry (`uspp::warm_start`); not with crystal symmetry.
+    if uspp_run && seed.is_some() && prepared.is_some() {
+        return Err(super::uspp::warm_start_symmetry_error());
     }
     if seed.is_none()
         && prepared.is_none()
@@ -198,7 +198,11 @@ pub(super) async fn run_continuation<K: Collective>(
         comm,
     )?;
     if let Some(seed) = seed {
-        seed.inject(&input, &mut state)?;
+        if uspp_run {
+            super::uspp::warm_start(seed, &input, &mut state, comm)?;
+        } else {
+            seed.inject(&input, &mut state)?;
+        }
         state.common.report = refstart::StartReport {
             density: refstart::DensityStartKind::Supplied,
             orbitals: refstart::OrbitalStartKind::Supplied,
@@ -213,6 +217,16 @@ pub(super) async fn run_continuation<K: Collective>(
         let initial = [state.density.clone()];
         s.check_start(&mut state.fields, comm, &initial)?;
         state.potential_symmetry = s.take_potential_projector();
+    }
+    // USPP/PAW symmetry (spec section 9): Wigner-D becsum group average.
+    if let (Some(p), Some(uspp)) = (prepared, state.uspp.as_deref_mut()) {
+        super::uspp::install_symmetry(
+            uspp,
+            cell,
+            input.atoms,
+            input.potentials,
+            p.operations(o.crystal_density_group),
+        )?;
     }
     let mut setup = std::mem::take(&mut state.setup);
     let prep_comm = refstart::TimedCollective::new(comm);
@@ -483,10 +497,8 @@ pub(super) async fn run_continuation<K: Collective>(
             // H X of the start Ritz orbitals; `prepare` hits only while the
             // orbitals are still those exact vectors (not after a seed) and
             // corrects the potential change exactly.
-            for (k, (x, hx, potential)) in
-                std::mem::take(&mut state.start_hx).into_iter().enumerate()
-            {
-                kept.retain(k, &state, &x, &hx, &potential);
+            for (k, start) in std::mem::take(&mut state.start_hx).into_iter().enumerate() {
+                kept.retain_start_hx(k, &state, start);
             }
         }
         let requested = ethr;
@@ -1160,12 +1172,11 @@ pub(super) async fn run_continuation<K: Collective>(
             // GK18: a pooled run whose caller does not read the orbitals keeps
             // them with their owners (materialized on demand, same bits).
             let lazy = if crate::refscf::lazy::lazy_result_allowed() && state.pool.is_some() {
-                super::k_pool::lazy_orbitals(
-                    &state,
-                    comm,
-                    std::mem::take(&mut step.solve.eigenvectors.0),
-                    bands,
-                )?
+                let owned: Vec<_> = std::mem::take(&mut step.solve.eigenvectors.0)
+                    .into_iter()
+                    .map(|x| std::sync::Arc::try_unwrap(x).unwrap_or_else(|a| (*a).clone()))
+                    .collect();
+                super::k_pool::lazy_orbitals(&state, comm, owned, bands)?
             } else {
                 None
             };
@@ -1181,7 +1192,13 @@ pub(super) async fn run_continuation<K: Collective>(
                 None => super::k_pool::deliver_orbitals(
                     &state,
                     &delivery_comm,
-                    &step.solve.eigenvectors.0.iter().collect::<Vec<_>>(),
+                    &step
+                        .solve
+                        .eigenvectors
+                        .0
+                        .iter()
+                        .map(std::sync::Arc::as_ref)
+                        .collect::<Vec<_>>(),
                 )?
                 .into_iter()
                 .map(|x| (x, None))

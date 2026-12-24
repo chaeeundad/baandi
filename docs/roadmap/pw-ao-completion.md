@@ -1,11 +1,13 @@
 # PW+AO staged completion
 
+For merged scope and open qualification work see the [current roadmap](README.md). The dated baseline below records the original plan.
+
 Written by: codex (OpenAI Codex, implementer/reviewer)
 Author: Codex
 
 Tracking: #103; original NC implementation: Gemini, PR #60. Coordination: #31.
 
-## Current boundary
+## Original boundary
 
 At source `b11a6793384925f2b8ba4311488cb2262ff618b7`, the supported path is
 spin-unpolarized norm-conserving PW+AO, including fixed occupations and neutral

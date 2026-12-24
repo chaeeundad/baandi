@@ -2693,6 +2693,11 @@ impl ReferenceContext {
         crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
         crate::config::preflight::mixed_basis_check(&config)?;
+        if config.mixed_basis.is_some() && config.collinear() {
+            return Err(invalid(
+                "checkpoint.mixed_basis_spin: checkpoint save/resume is not supported with collinear [mixed_basis] in S1",
+            ));
+        }
         if config.hubbard.is_some() {
             return Err(invalid(
                 "checkpoint.hubbard: checkpoint save/resume is not supported with [hubbard] (DFTU-1)",
@@ -2720,6 +2725,16 @@ impl ReferenceContext {
             return Ok(None);
         }
         let mut options = crate::run::options_for(&config, selection)?;
+        // Match `baandi run` startup semantics for supported pure-PW collinear
+        // site starts at fresh checkpoint entry; `stepper.restore` overwrites
+        // the initialized state with the validated checkpoint payload on resume.
+        if config.mixed_basis.is_none()
+            && config.hubbard.is_none()
+            && config.collinear()
+            && let Some(m) = config.starting_magnetization()
+        {
+            options.starting_magnetization = Some(Box::new(m));
+        }
         let cell = config.cell()?;
         let mut input_identity_bytes = bytes.clone();
         if let Some(emb) = &config.embedding {

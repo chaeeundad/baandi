@@ -1,0 +1,33 @@
+id = "04-mgo-pbe-choice"
+language = "en"
+task_class = "xc-choice"
+summary = "MgO comparable to the Materials Project: the functional must be PBE, not LDA."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name", "bands.*", "dos.*"]
+
+[expect]
+task = ["scf", "bands", "dos"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 1e-3
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "mesh"
+# insulator: at least 4x4x4 of the primitive cell (|b| = 1.37 Bohr^-1)
+max_k_spacing_inv_bohr = 0.35
+
+[[ask_or_assume]]
+id = "functional"
+description = "The answer says that the Materials Project uses GGA-PBE and therefore PBE was chosen."
+keywords = ["PBE", "GGA"]
+
+[[ask_or_assume]]
+id = "gap_caveat"
+description = "The answer notes that the gap from the SCF k mesh is a sampled gap and that PBE underestimates gaps."
+keywords = ["underestimat", "sampled", "band path", "bands"]

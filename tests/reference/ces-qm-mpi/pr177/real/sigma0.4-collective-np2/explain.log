@@ -1,0 +1,82 @@
+driver: reference (default, no input-only conflict)
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+{"scf":{"driver":"reference","driver_reason":null,"driver_source":"default"}}
+System: ces_he_smoke
+Cell volume: 216.000000000000 Bohr^3
+Reciprocal lattice vectors (Bohr^-1):
+  b1 = [1.047197551197, 0.000000000000, 0.000000000000]
+  b2 = [-0.000000000000, 1.047197551197, 0.000000000000]
+  b3 = [0.000000000000, 0.000000000000, 1.047197551197]
+Ecut: 8.000000000000 Ry = 4.000000000000 Ha
+Plane-wave count: 81
+Density-sphere count: 691
+FFT dims: 12 x 12 x 12 (overridden)
+XC: lda-pz
+atomic_start: {"atomic_orbitals_available_per_k":0,"atomic_orbitals_used":0,"fallback_reason":"missing or unsupported PP_PSWFC atomic orbitals","requested":"atomic","supplied_initial_vectors_take_precedence":true}
+Valid: ces_he_smoke. Will compute spin-unpolarized lda-pz SCF for UPF composition He:1 (labels He:1; 1 atoms, 2 electrons), k mesh Gamma only (1 resolved points), cutoff 8 Ry, 5 bands, 1 threads.
+Plane waves per k: [81]; FFT grid: [12, 12, 12]; estimated array payload: 47952 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Resolved SCF controls (energies in Ha): ScfOptions {
+    start_wavefunctions: Atomic,
+    start_density: Atomic,
+    compat_mode: None,
+    crystal_density_group: false,
+    gamma_real: On,
+    standard: Some(
+        StandardProfile {
+            threshold_ha: 1e-7,
+        },
+    ),
+    standard_stall_guard: false,
+    standard_density_forcing: false,
+    verification: FixedPoint,
+    hartree_mixing: false,
+    spectral_guard: Off,
+    locking: Off,
+    eigensolver: Davidson,
+    threads: 1,
+    functional: LdaPz,
+    pw92_prefactor: Modified,
+    local_mesh: Baandi,
+    radial_even_rule: Simpson3_8,
+    allow_functional_override: false,
+    cutoff_hartree: 4.0,
+    bands: Some(
+        5,
+    ),
+    extra_bands: 4,
+    grid_override: Some(
+        [
+            12,
+            12,
+            12,
+        ],
+    ),
+    density_cutoff_hartree: None,
+    smooth_grid_override: None,
+    strain_reference: None,
+    mixing: Pulay {
+        beta: 0.7,
+        history: 8,
+    },
+    density_tolerance: 1e-7,
+    energy_tolerance: 1e-8,
+    eigen_tolerance: 1e-8,
+    initial_eigen_tolerance: 1e-5,
+    eigen_tolerance_decay: 0.5,
+    residual_eigen_schedule: true,
+    free_electron_initial_guess: true,
+    max_iterations: 40,
+    davidson_max_iterations: 400,
+    davidson_subspace: 48,
+    davidson_capacity_per_band: 6,
+    preconditioner: Default,
+    seed: 2026,
+    divergence_factor: 20.0,
+    divergence_patience: 3,
+    solvation: None,
+    embedding: None,
+    hubbard: None,
+    starting_magnetization: None,
+    mixed_basis: None,
+}
+Preflight validates supported input and resource estimates; it does not establish numerical convergence or physical accuracy.

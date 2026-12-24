@@ -1,0 +1,39 @@
+id = "02-al-metal-smearing"
+language = "en"
+task_class = "scf-metal"
+summary = "Al fcc a = 4.05 Angstrom, PBE, metallic occupations."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "occupations.band_cap", "task.*", "structure.name"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "smearing"
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 1e-3
+
+[numerics]
+min_ecutwfc_ry = 30.0
+kpoints = "mesh"
+# metal: at least 6x6x6 of the primitive cell (|b| = 1.42 Bohr^-1)
+max_k_spacing_inv_bohr = 0.25
+
+[[values]]
+path = "@smearing_ev"
+min = 0.005
+max = 0.5
+reason = "a metallic smearing width between 5 meV and 0.5 eV"
+
+[[ask_or_assume]]
+id = "smearing"
+description = "The smearing width (and scheme) is stated as an assumption."
+keywords = ["smearing", "Fermi-Dirac", "broadening", "kT"]
+
+[[ask_or_assume]]
+id = "kmesh"
+description = "The k mesh is chosen and stated (dense enough for a metal)."
+keywords = ["k mesh", "k-mesh", "k-point", "kgrid", "Monkhorst"]

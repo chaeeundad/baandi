@@ -150,6 +150,20 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
             "remove either [mixed_basis] or [embedding]",
         ));
     }
+    if config.hubbard.is_some() && config.ces.is_some() {
+        return Err(fail(
+            "mixed_basis",
+            "[mixed_basis] with [hubbard] cannot be combined with [ces]",
+            "remove [ces] or [hubbard]",
+        ));
+    }
+    if config.hubbard.is_some() && config.symmetry.mode != crate::config::SymmetryMode::Off {
+        return Err(fail(
+            "symmetry.mode",
+            "[mixed_basis] with [hubbard] requires symmetry.mode = \"off\"",
+            "set symmetry.mode = \"off\" (or remove [symmetry])",
+        ));
+    }
     if config
         .fixed_chemical_potential_ha()
         .map_err(|e| fail("occupations.chemical_potential", e, "correct [occupations]"))?
@@ -170,11 +184,124 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
         ));
     }
     if config.collinear() {
-        return Err(fail(
-            "spin.mode",
-            "[mixed_basis] does not support collinear spin-polarized calculations in Phase 1 (ADR 0065)",
-            "use spin.mode = \"unpolarized\" (or remove [spin])",
-        ));
+        let finite = config
+            .finite_temperature()
+            .map_err(|e| fail("occupations", e, "correct [occupations]"))?;
+        let free_moment = finite.is_some()
+            && matches!(
+                config.finite_constraint(),
+                dft_physics::occupations::Constraint::Total
+            );
+        let s2_or_hubbard = free_moment || config.hubbard.is_some();
+        if config.starting_magnetization().is_some() && !s2_or_hubbard {
+            return Err(fail(
+                "spin.starting_magnetization",
+                "[mixed_basis] collinear spin S1 does not support starting_magnetization without free-moment S2 or [hubbard]",
+                "remove spin.starting_magnetization or use free-moment Fermi-Dirac spin",
+            ));
+        }
+        if config.xc.functional.engine() == dft_engine::Functional::LdaPz {
+            return Err(fail(
+                "xc.functional",
+                "[mixed_basis] collinear spin supports lda-pw and pbe only",
+                "set xc.functional = \"lda-pw\" or \"pbe\"",
+            ));
+        }
+        if config
+            .xc
+            .prefactor()
+            .map_err(|e| fail("xc.pw92_prefactor", e, "correct [xc]"))?
+            != dft_engine::Pw92Prefactor::Modified
+        {
+            return Err(fail(
+                "xc.pw92_prefactor",
+                "[mixed_basis] collinear spin requires default PW92 prefactor (modified)",
+                "set xc.pw92_prefactor = \"modified\" (or omit it)",
+            ));
+        }
+        if config.symmetry.mode != crate::config::SymmetryMode::Off {
+            return Err(fail(
+                "symmetry.mode",
+                "[mixed_basis] collinear spin requires symmetry.mode = \"off\"",
+                "set symmetry.mode = \"off\" (or remove [symmetry])",
+            ));
+        }
+        if s2_or_hubbard {
+            let verify_off = config
+                .scf
+                .as_ref()
+                .map(|s| s.verify())
+                .transpose()
+                .map_err(|e| fail("scf.verify", e, "correct [scf]"))?
+                == Some(Some(false));
+            if verify_off {
+                return Err(fail(
+                    "scf.verify",
+                    "[mixed_basis] collinear spin S2 / [hubbard] requires scf.verify = \"fixed_point\"",
+                    "set scf.verify = \"fixed_point\" (or omit it)",
+                ));
+            }
+            if config
+                .scf
+                .as_ref()
+                .and_then(|s| s.reference_preconditioning.as_deref())
+                == Some("tf")
+            {
+                return Err(fail(
+                    "scf.reference_preconditioning",
+                    "[mixed_basis] collinear spin S2 / [hubbard] does not support Thomas-Fermi preconditioning",
+                    "set scf.reference_preconditioning = \"plain\" (or omit it)",
+                ));
+            }
+        }
+        if config.output.as_ref().is_some_and(|o| o.forces) {
+            return Err(fail(
+                "output.forces",
+                "[mixed_basis] collinear spin does not support forces",
+                "set output.forces = false",
+            ));
+        }
+        if config.wants_stress() {
+            return Err(fail(
+                "output.stress",
+                "[mixed_basis] collinear spin does not support stress or variable-cell relaxation",
+                "disable output.stress and variable-cell relaxation",
+            ));
+        }
+        if config.relax.is_some() {
+            return Err(fail(
+                "relax",
+                "[mixed_basis] collinear spin does not support relaxation",
+                "remove [relax]",
+            ));
+        }
+        if config.md.is_some() {
+            return Err(fail(
+                "md",
+                "[mixed_basis] collinear spin does not support molecular dynamics",
+                "remove [md]",
+            ));
+        }
+        if config.phonon.is_some() {
+            return Err(fail(
+                "phonon",
+                "[mixed_basis] collinear spin does not support phonons",
+                "remove [phonon]",
+            ));
+        }
+        if !s2_or_hubbard {
+            let kpts = config
+                .basis
+                .resolve_kpoints()
+                .map_err(|e| fail("basis.k_points", e, "correct k-point specification"))?;
+            if kpts.len() != 1 || kpts[0].fractional.iter().any(|x| x.abs() > 1e-12) {
+                return Err(fail(
+                    "basis.k_points",
+                    "[mixed_basis] collinear spin S1 supports Gamma-only single-k calculations; general k-points are deferred",
+                    "use Gamma-only basis.kgrid = [1, 1, 1] (or kpoints = \"gamma\")",
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -521,6 +648,16 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     embedding_check(config)?;
     mixed_basis_check(config)?;
     grand_canonical_check(config)?;
+    if config.hubbard.is_some()
+        && crate::driver_select::requested(config).driver
+            == crate::driver_select::Driver::StrictOracle
+    {
+        return Err(fail(
+            "hubbard",
+            "[hubbard] is only supported on the production reference SCF path and cannot run with the strict_oracle driver (ADR 0066)",
+            "unset BAANDI_REFERENCE_STRICT or remove [hubbard]",
+        ));
+    }
     config.validate()?;
     if config.system.atoms.is_empty() {
         return Err(fail(
@@ -579,6 +716,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     let mut elements = BTreeMap::new();
     let mut atomic_counts = std::collections::BTreeMap::new();
     let mut atomic_fallback = None;
+    let mut augmented_any = false;
     for (label, path) in &config.pseudopotentials {
         let segment = if label
             .bytes()
@@ -639,6 +777,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         drop(span);
         if p.class() != dft_upf::PseudopotentialClass::NormConserving {
             config.validate_uspp_scope()?;
+            augmented_any = true;
         }
         let identity = config.species_identity.get(label);
         let element = identity.and_then(|i| i.element.as_deref()).unwrap_or(label);
@@ -761,6 +900,9 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         }
         elements.insert(label, p.element().trim().to_owned());
         charges.insert(label, p.z_valence());
+    }
+    if !augmented_any {
+        config.validate_nc_dual_grid_derivatives()?;
     }
     let electrons: f64 = config
         .system
@@ -1213,17 +1355,36 @@ impl Finding {
 /// Success preserves the legacy report; failure explicitly stops dependent checks.
 pub fn inspect(input: &Path) -> serde_json::Value {
     let mut advisory = Vec::new();
+    let mut workflow_plan = None;
     let result = std::fs::read_to_string(input)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", input.display())))
         .and_then(|text| Config::parse_unvalidated_at(&text, input))
         .and_then(|config| {
             advisory = augmented_cutoff_findings(&config, input);
-            check(&config, input)
+            let is_workflow = config.workflow.is_some()
+                || config
+                    .task
+                    .as_ref()
+                    .is_some_and(|t| t.kind == crate::task::TaskType::Workflow);
+            let report = check(&config, input)?;
+            if is_workflow {
+                crate::task::resolve(input).map_err(ConfigError::Invalid)?;
+                let plan = crate::workflow::validate_workflow(
+                    input,
+                    &crate::workflow::CliWorkflowOptions::default(),
+                )
+                .map_err(ConfigError::Invalid)?;
+                workflow_plan = Some(plan);
+            }
+            Ok(report)
         });
     let mut value = match result {
         Ok(report) => serde_json::to_value(report).expect("finite preflight report"),
         Err(error) => failure(error),
     };
+    if let Some(plan) = workflow_plan {
+        value["workflow_plan"] = serde_json::to_value(plan).expect("finite workflow plan");
+    }
     // USPP-S2a: advisory findings are reported with and without a blocker.
     if !advisory.is_empty()
         && let Some(list) = value["findings"].as_array_mut()
@@ -1260,6 +1421,14 @@ pub fn cli_check(
             println!("{}: {:?} = {}", record.key_path, record.text, record.value);
         }
         check(&config, input)?.print();
+        if let Some(plan) = report.get("workflow_plan") {
+            let pid = plan["plan_id"].as_str().unwrap_or("?");
+            let n_stages = plan["stages"].as_array().map_or(0, Vec::len);
+            let n_scf = plan["unique_scf_ids"].as_array().map_or(0, Vec::len);
+            println!(
+                "Workflow plan: {pid} ({n_stages} stage instance(s), {n_scf} unique certified SCF state(s); no compute performed)"
+            );
+        }
         if explain {
             println!(
                 "Only deterministic rules decide validity. Findings are advisory unless severity is error; no edits are applied."

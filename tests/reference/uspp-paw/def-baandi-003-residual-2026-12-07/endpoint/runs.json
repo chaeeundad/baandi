@@ -1,0 +1,938 @@
+{
+ "bd_ep_B0": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -167.31765005863429,
+  "gamma_eigs_ev": [
+   -88.70267,
+   -41.98959,
+   -41.98959,
+   -41.98959,
+   9.02715,
+   18.45943,
+   18.45943,
+   18.45943,
+   19.12576,
+   19.12576,
+   41.38046,
+   45.44364,
+   45.44364
+  ],
+  "hartree_ha": 49.96116605305781,
+  "input_file": "inputs/bd_ep_B0.toml",
+  "input_sha256": "127b73047524f25cd6d71d35f137345dc82f9bdff3f02397e6a68e6a1f140ee0",
+  "input_sha256_as_run": "127b73047524f25cd6d71d35f137345dc82f9bdff3f02397e6a68e6a1f140ee0",
+  "internal_energy_ha": -167.31753937693392,
+  "iterations": 19,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.00011068170036310221,
+  "mu_ha": 0.6665403289314443,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_B0",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.043997623
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.66212990640172
+ },
+ "bd_ep_B1": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -167.3152676388698,
+  "gamma_eigs_ev": [
+   -88.6649,
+   -41.98705,
+   -41.98705,
+   -41.98705,
+   9.03062,
+   18.46094,
+   18.46094,
+   18.46094,
+   19.1275,
+   19.1275,
+   41.38023,
+   45.44354,
+   45.44354
+  ],
+  "hartree_ha": 49.962577956863214,
+  "input_file": "inputs/bd_ep_B1.toml",
+  "input_sha256": "53d6c7fadd0969a8a1335b58422c2a707f85b5bc1a2e8510fadfb349bfb6c80d",
+  "input_sha256_as_run": "53d6c7fadd0969a8a1335b58422c2a707f85b5bc1a2e8510fadfb349bfb6c80d",
+  "internal_energy_ha": -167.3151566260065,
+  "iterations": 15,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.00011101286330017501,
+  "mu_ha": 0.6666038444209054,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_B1",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.016141743
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.662429394145054
+ },
+ "bd_ep_B2": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -167.31765005863429,
+  "gamma_eigs_ev": [
+   -88.70267,
+   -41.98959,
+   -41.98959,
+   -41.98959,
+   9.02715,
+   18.45943,
+   18.45943,
+   18.45943,
+   19.12576,
+   19.12576,
+   41.38046,
+   45.44364,
+   45.44364
+  ],
+  "hartree_ha": 49.96116605305781,
+  "input_file": "inputs/bd_ep_B2.toml",
+  "input_sha256": "c045a73fb118451e4f36a82fe1a74414def8b1c5ef746be159982930e75fecdc",
+  "input_sha256_as_run": "c045a73fb118451e4f36a82fe1a74414def8b1c5ef746be159982930e75fecdc",
+  "internal_energy_ha": -167.31753937693392,
+  "iterations": 19,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.00011068170036310221,
+  "mu_ha": 0.6665403289314443,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_B2",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.043540656
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.66212990640172
+ },
+ "bd_ep_C0": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -166.55210790675716,
+  "gamma_eigs_ev": [
+   -90.20584,
+   -43.92748,
+   -43.92748,
+   -43.92748,
+   8.98567,
+   18.38437,
+   18.38437,
+   18.38437,
+   19.604,
+   19.604,
+   41.5798,
+   45.48112,
+   45.48112
+  ],
+  "hartree_ha": 49.206339895963495,
+  "input_file": "inputs/bd_ep_C0.toml",
+  "input_sha256": "870dcff6c0f3f54d92ce672fd60d58625d42c866c60d2f77392099085d3f25b2",
+  "input_sha256_as_run": "870dcff6c0f3f54d92ce672fd60d58625d42c866c60d2f77392099085d3f25b2",
+  "internal_energy_ha": -166.54703078244773,
+  "iterations": 36,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.005077124309423198,
+  "mu_ha": 0.7357353784001999,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_C0",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.010738496
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.50276413342064
+ },
+ "bd_ep_C0_841": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -166.80787539424213,
+  "gamma_eigs_ev": [
+   -89.00174,
+   -42.63097,
+   -42.63097,
+   -42.63097,
+   8.99528,
+   18.2485,
+   18.2485,
+   18.2485,
+   19.48325,
+   19.48325,
+   41.48319,
+   45.51081,
+   45.51081
+  ],
+  "hartree_ha": 49.801347839545,
+  "input_file": "inputs/bd_ep_C0_841.toml",
+  "input_sha256": "2105018c8caaf61d0e40dd15a3a84e9caab87b910814fa2467c8f2b76d3f83be",
+  "input_sha256_as_run": "2105018c8caaf61d0e40dd15a3a84e9caab87b910814fa2467c8f2b76d3f83be",
+  "internal_energy_ha": -166.80367430903033,
+  "iterations": 16,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.0042010852118039566,
+  "mu_ha": 0.7311250915754882,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_C0_841",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.02660137
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.575291665408095
+ },
+ "bd_ep_C0_842": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -167.0483581684423,
+  "gamma_eigs_ev": [
+   -88.57013,
+   -42.11059,
+   -42.11059,
+   -42.11059,
+   9.0029,
+   17.68814,
+   17.68814,
+   17.68814,
+   18.87222,
+   18.87222,
+   41.45197,
+   45.50826,
+   45.50826
+  ],
+  "hartree_ha": 50.0015860889505,
+  "input_file": "inputs/bd_ep_C0_842.toml",
+  "input_sha256": "1e473008e4a125af8efb1c4d03056604b6db1c08a4cd0e32e73b3319572733d4",
+  "input_sha256_as_run": "1e473008e4a125af8efb1c4d03056604b6db1c08a4cd0e32e73b3319572733d4",
+  "internal_energy_ha": -167.0445188263808,
+  "iterations": 12,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.003839342061496609,
+  "mu_ha": 0.7056782008610968,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_C0_842",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.00869591
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.60492880820679
+ },
+ "bd_ep_C1": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -166.55210790675716,
+  "gamma_eigs_ev": [
+   -90.20584,
+   -43.92748,
+   -43.92748,
+   -43.92748,
+   8.98567,
+   18.38437,
+   18.38437,
+   18.38437,
+   19.604,
+   19.604,
+   41.5798,
+   45.48112,
+   45.48112
+  ],
+  "hartree_ha": 49.206339895963495,
+  "input_file": "inputs/bd_ep_C1.toml",
+  "input_sha256": "3936496cb1acdda5892962f686e535abe8d764b60af1ea9c31df55a5635a967b",
+  "input_sha256_as_run": "3936496cb1acdda5892962f686e535abe8d764b60af1ea9c31df55a5635a967b",
+  "internal_energy_ha": -166.54703078244773,
+  "iterations": 36,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.005077124309423198,
+  "mu_ha": 0.7357353784001999,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_C1",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.010728614
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.50276413342064
+ },
+ "bd_ep_O": {
+  "binary_sha256": "8a0a64fe1b623c3ea3164d30185491d2ed13662102549c11d48fb5f9b72d7f5a",
+  "code": "baandi",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 8 --map-by pe-list=32,33,34,35,36,37,38,39:ordered --bind-to core <SCR>/residual/bin/baandi_amend run input.toml --output-dir out --no-progress",
+  "converged": true,
+  "dense_grid": [
+   24,
+   24,
+   24
+  ],
+  "ewald_ha": -111.88363313248884,
+  "exit_code": 0,
+  "free_energy_ha": -167.31765005863429,
+  "gamma_eigs_ev": [
+   -88.70267,
+   -41.98959,
+   -41.98959,
+   -41.98959,
+   9.02715,
+   18.45943,
+   18.45943,
+   18.45943,
+   19.12576,
+   19.12576,
+   41.38046,
+   45.44364,
+   45.44364
+  ],
+  "hartree_ha": 49.96116605305781,
+  "input_file": "inputs/bd_ep_O.toml",
+  "input_sha256": "8d78857a6399da585de64a5ce8ccd5228958b081b899edf6bbcd356b2bb5514c",
+  "input_sha256_as_run": "8d78857a6399da585de64a5ce8ccd5228958b081b899edf6bbcd356b2bb5514c",
+  "internal_energy_ha": -167.31753937693392,
+  "iterations": 19,
+  "magnetization": {
+   "absolute_moment_mu_b": 0.0,
+   "axis_cartesian": null,
+   "constraint": {
+    "kind": "none"
+   },
+   "mode": "unpolarized",
+   "moment_mu_b": 0.0
+  },
+  "minus_ts_ha": -0.00011068170036310221,
+  "mu_ha": 0.6665403289314443,
+  "n_bands": 13,
+  "n_k": 8,
+  "paw_one_centre_hartree_ha": null,
+  "paw_one_centre_total_ha": null,
+  "paw_one_centre_xc_ha": null,
+  "run": "bd_ep_O",
+  "smooth_grid": [
+   18,
+   18,
+   18
+  ],
+  "spin_channels": 1,
+  "verification": "fixed_point",
+  "verification_record": {
+   "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+   "mode": "fixed_point",
+   "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+   "passed": true,
+   "wall_s": 0.043569855
+  },
+  "volume_bohr3": 73.14155627714344,
+  "xc_ha": -16.66212990640172
+ },
+ "qe_ep_B0": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 18.1375,
+  "free_energy_ha": -167.3176501,
+  "gamma_eigs_ev": [
+   -88.7027,
+   -41.9896,
+   -41.9896,
+   -41.9896,
+   9.0272,
+   18.4594,
+   18.4594,
+   18.4594,
+   19.1258,
+   19.1258,
+   41.3805,
+   45.4436,
+   45.4436
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 99.92233721,
+  "input_file": "inputs/qe_ep_B0.in",
+  "input_sha256": "00f84be0c2aa2e870434d6e57dab8b9df7dd27d6277a41b4133e791de24b15f6",
+  "input_sha256_as_run": "00f84be0c2aa2e870434d6e57dab8b9df7dd27d6277a41b4133e791de24b15f6",
+  "internal_energy_ha": -167.31753942,
+  "iterations": 13,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.00011068,
+  "n_k": 3,
+  "one_electron_ry_printed": -177.46588931,
+  "run": "qe_ep_B0",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.32426044
+ },
+ "qe_ep_B1": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 18.1394,
+  "free_energy_ha": -167.314708315,
+  "gamma_eigs_ev": [
+   -88.6572,
+   -41.987,
+   -41.987,
+   -41.987,
+   9.0307,
+   18.461,
+   18.461,
+   18.461,
+   19.1276,
+   19.1276,
+   41.3802,
+   45.4436,
+   45.4436
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 99.92532847,
+  "input_file": "inputs/qe_ep_B1.in",
+  "input_sha256": "b812dc79a226e0453f545c9935035d90b75646f90dd48b3b5dde2f9f56765a5a",
+  "input_sha256_as_run": "b812dc79a226e0453f545c9935035d90b75646f90dd48b3b5dde2f9f56765a5a",
+  "internal_energy_ha": -167.31459725,
+  "iterations": 13,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.000111065,
+  "n_k": 3,
+  "one_electron_ry_printed": -177.46241349,
+  "run": "qe_ep_B1",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.32484318
+ },
+ "qe_ep_B2": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 18.1375,
+  "free_energy_ha": -167.3176501,
+  "gamma_eigs_ev": [
+   -88.7027,
+   -41.9896,
+   -41.9896,
+   -41.9896,
+   9.0272,
+   18.4594,
+   18.4594,
+   18.4594,
+   19.1258,
+   19.1258,
+   41.3805,
+   45.4436,
+   45.4436
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 99.92233721,
+  "input_file": "inputs/qe_ep_B2.in",
+  "input_sha256": "a5791707402f5063ec966692a2fb7d10a0dd401661fdbb51b90d5a5bf883b676",
+  "input_sha256_as_run": "a5791707402f5063ec966692a2fb7d10a0dd401661fdbb51b90d5a5bf883b676",
+  "internal_energy_ha": -167.31753942,
+  "iterations": 13,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.00011068,
+  "n_k": 3,
+  "one_electron_ry_printed": -177.46588931,
+  "run": "qe_ep_B2",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.32426044
+ },
+ "qe_ep_C0": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 20.0209,
+  "free_energy_ha": -166.54592067,
+  "gamma_eigs_ev": [
+   -90.233,
+   -43.9532,
+   -43.9532,
+   -43.9532,
+   8.9854,
+   18.3846,
+   18.3846,
+   18.3846,
+   19.6047,
+   19.6047,
+   41.5821,
+   45.4798,
+   45.4798
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 98.38405263,
+  "input_file": "inputs/qe_ep_C0.in",
+  "input_sha256": "38a4d7a4c6dccaacaeaeeb5a641f33733271cf73748cedea723b708d44d77844",
+  "input_sha256_as_run": "38a4d7a4c6dccaacaeaeeb5a641f33733271cf73748cedea723b708d44d77844",
+  "internal_energy_ha": -166.54083924,
+  "iterations": 20,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.00508143,
+  "n_k": 3,
+  "one_electron_ry_printed": -174.69588764,
+  "run": "qe_ep_C0",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.00257718
+ },
+ "qe_ep_C0_841": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 19.8976,
+  "free_energy_ha": -166.80351616,
+  "gamma_eigs_ev": [
+   -89.0181,
+   -42.6465,
+   -42.6465,
+   -42.6465,
+   8.995,
+   18.2502,
+   18.2502,
+   18.2502,
+   19.4857,
+   19.4857,
+   41.4844,
+   45.51,
+   45.51
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 99.58521637,
+  "input_file": "inputs/qe_ep_C0_841.in",
+  "input_sha256": "7ffb006c80cfb425ab3be9d5334d1ffbf68c40ba37630cbe3c38a3ff34aa86e0",
+  "input_sha256_as_run": "7ffb006c80cfb425ab3be9d5334d1ffbf68c40ba37630cbe3c38a3ff34aa86e0",
+  "internal_energy_ha": -166.799302615,
+  "iterations": 15,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.004213545,
+  "n_k": 3,
+  "one_electron_ry_printed": -176.2677887,
+  "run": "qe_ep_C0_841",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.1487666
+ },
+ "qe_ep_C0_842": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 19.2083,
+  "free_energy_ha": -167.04549383,
+  "gamma_eigs_ev": [
+   -88.5764,
+   -42.1166,
+   -42.1166,
+   -42.1166,
+   9.0027,
+   17.6923,
+   17.6923,
+   17.6923,
+   18.8773,
+   18.8773,
+   41.4524,
+   45.5079,
+   45.5079
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 99.99638556,
+  "input_file": "inputs/qe_ep_C0_842.in",
+  "input_sha256": "dece2b01b9ef120377430825672f215bd7a5f360ae7a97d7d6738a252cbba856",
+  "input_sha256_as_run": "dece2b01b9ef120377430825672f215bd7a5f360ae7a97d7d6738a252cbba856",
+  "internal_energy_ha": -167.04165552,
+  "iterations": 9,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.00383831,
+  "n_k": 3,
+  "one_electron_ry_printed": -177.10325845,
+  "run": "qe_ep_C0_842",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.20917185
+ },
+ "qe_ep_C1": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 20.0209,
+  "free_energy_ha": -166.54592067,
+  "gamma_eigs_ev": [
+   -90.233,
+   -43.9532,
+   -43.9532,
+   -43.9532,
+   8.9854,
+   18.3846,
+   18.3846,
+   18.3846,
+   19.6047,
+   19.6047,
+   41.5821,
+   45.4798,
+   45.4798
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 98.38405263,
+  "input_file": "inputs/qe_ep_C1.in",
+  "input_sha256": "29deecfddd118308cc0dfa2637028ffdd370cbce616bb8f0d67f6e0e991faa01",
+  "input_sha256_as_run": "29deecfddd118308cc0dfa2637028ffdd370cbce616bb8f0d67f6e0e991faa01",
+  "internal_energy_ha": -166.54083924,
+  "iterations": 20,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.00508143,
+  "n_k": 3,
+  "one_electron_ry_printed": -174.69588764,
+  "run": "qe_ep_C1",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.00257718
+ },
+ "qe_ep_O": {
+  "code": "qe",
+  "command": "<DEV08_HOME>/fq/deps/bin/mpirun -np 4 --map-by pe-list=24,25,26,27:ordered --bind-to core <QE_PW> -nk 4 -in qe.in",
+  "converged": true,
+  "ewald_ry_printed": -223.7672663,
+  "exit_code": 0,
+  "fermi_ev": 18.1375,
+  "free_energy_ha": -167.3176501,
+  "gamma_eigs_ev": [
+   -88.7027,
+   -41.9896,
+   -41.9896,
+   -41.9896,
+   9.0272,
+   18.4594,
+   18.4594,
+   18.4594,
+   19.1258,
+   19.1258,
+   41.3805,
+   45.4436,
+   45.4436
+  ],
+  "grids": {
+   "Dense": [
+    24,
+    24,
+    24
+   ],
+   "Smooth": [
+    18,
+    18,
+    18
+   ]
+  },
+  "hartree_ry_printed": 99.92233721,
+  "input_file": "inputs/qe_ep_O.in",
+  "input_sha256": "5a8cd3e5d4ee79fba896eb21d962a73d51b233a8ac066c31c076bbeae959d501",
+  "input_sha256_as_run": "5a8cd3e5d4ee79fba896eb21d962a73d51b233a8ac066c31c076bbeae959d501",
+  "internal_energy_ha": -167.31753942,
+  "iterations": 13,
+  "last_negative_rho": null,
+  "minus_ts_ha": -0.00011068,
+  "n_k": 3,
+  "one_electron_ry_printed": -177.46588931,
+  "run": "qe_ep_O",
+  "volume_bohr3": 73.1416,
+  "xc_ry_printed": -33.32426044
+ }
+}

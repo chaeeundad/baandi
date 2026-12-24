@@ -1,0 +1,28 @@
+# I6 reference: free-standing graphene (a = 2.46 Angstrom), 15 Angstrom between periodic
+# sheets, PBE. Zero-gap semimetal: Fermi-Dirac smearing; 2D: k mesh 12x12x1.
+[structure]
+name = "graphene"
+lattice_unit = "angstrom"
+lattice = [[2.46, 0.0, 0.0], [-1.23, 2.130422, 0.0], [0.0, 0.0, 15.0]]
+coordinates = "fractional"
+atoms = """
+C  0.333333333  0.666666667  0.0
+C  0.666666667  0.333333333  0.0
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [12, 12, 1]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[task]
+type = "scf"

@@ -106,7 +106,7 @@ fn run(
             comm,
         )
         .unwrap();
-        let orbitals: Vec<_> = state.orbitals.0.iter().map(bits).collect();
+        let orbitals: Vec<_> = state.orbitals.0.iter().map(|x| bits(x)).collect();
         let mut hx = Vec::new();
         for (block, x) in state.blocks.iter_mut().zip(&state.orbitals.0) {
             let mut y = dft_numerics::linalg::ComplexMatrix::zeros(x.rows(), x.cols()).unwrap();

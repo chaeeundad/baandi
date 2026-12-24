@@ -189,6 +189,14 @@ pub struct Settings {
     /// C3 predictor; acts only with `warm_start` in ions mode. Default none.
     pub start_extrapolation: Extrapolation,
     pub fixed: Vec<Fixed>,
+    /// USPP-RELAX-WARM (opt-in, default false): ultrasoft / PAW steps start
+    /// from the previous step's orbitals, rebuilt at the new geometry
+    /// (`dft_engine::refscf::uspp::warm_start`); a refused seed falls back to
+    /// the cold start of the same geometry, named in the frame's
+    /// `start_fallback`. Off: every augmented step starts cold (unchanged).
+    /// Not serialized when false, so default outputs keep their bytes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub augmented_warm_start: bool,
 }
 /// Default force tolerance (ADR 0056): 0.02 eV/Angstrom on the atomic norm,
 /// 3.889e-4 Ha/Bohr. Without the energy test the force threshold alone sets
@@ -239,6 +247,7 @@ impl Default for Settings {
             fire_dt_max: optimizer::FIRE_DT_MAX,
             start_extrapolation: Extrapolation::None,
             fixed: vec![],
+            augmented_warm_start: false,
         }
     }
 }
@@ -483,6 +492,9 @@ struct Context {
     selection: crate::driver_select::Selection,
     reference_seed: std::cell::RefCell<Option<(Cell, dft_engine::refscf::delivered::IonicSeed)>>,
     external_ionic_forces: Option<ExternalIonicForces>,
+    /// USPP-RELAX-WARM: a seeded augmented step may fall back to its cold
+    /// start (set only with `relax.augmented_warm_start` on a USPP/PAW run).
+    augmented_warm: bool,
 }
 impl Context {
     fn position(&mut self, fractional: &[[f64; 3]]) {
@@ -595,8 +607,12 @@ impl Context {
             } else {
                 None
             };
+            // USPP-RELAX-WARM: an augmented cell seed that does not fit the
+            // frozen segment falls back to the cold start by name.
+            let mut cell_refusal = None;
             let mut seed = if warm.is_some() && self.opts.mixed_basis.is_none() {
-                self.reference_seed
+                let mapped = self
+                    .reference_seed
                     .borrow()
                     .clone()
                     .map(|(source, seed)| {
@@ -606,8 +622,17 @@ impl Context {
                             seed.in_cell(&source, &self.cell, &self.opts)
                         }
                     })
-                    .transpose()
-                    .map_err(|e| error(4, e))?
+                    .transpose();
+                match mapped {
+                    Err(e) if self.augmented_warm => {
+                        cell_refusal = Some(format!(
+                            "{} {e}; cold start",
+                            dft_engine::refscf::uspp::WARM_START_PREFIX
+                        ));
+                        None
+                    }
+                    other => other.map_err(|e| error(4, e))?,
+                }
             } else {
                 None
             };
@@ -616,8 +641,11 @@ impl Context {
             } else {
                 "fresh"
             };
-            let mut fallback = (warm.is_some() && seed.is_none())
-                .then(|| "reference restart has no orbital seed; fresh atomic start".to_string());
+            let mut fallback = cell_refusal.or_else(|| {
+                (warm.is_some() && seed.is_none()).then(|| {
+                    "reference restart has no orbital seed; fresh atomic start".to_string()
+                })
+            });
             let mut clipped = None;
             if let Some((bonding, kind)) = predicted
                 && let Some(current) = seed.take()
@@ -655,36 +683,51 @@ impl Context {
                     current
                 });
             }
-            let mut request = dft_engine::refscf::api::Request::new(
-                crate::run::reference_profile(&self.config)?,
-                points,
-            );
-            request.seed = seed;
-            if self.config.symmetry.mode == crate::config::SymmetryMode::Auto {
-                request.symmetry = Some(
-                    dft_engine::refscf::symmetry::Prepared::new_for_grid(
-                        &self.cell,
-                        &atoms,
-                        &self.config.symmetry_full_mesh().map_err(|e| error(1, e))?,
-                        self.config.detection_tolerance(),
-                        self.config.basis.time_reversal(),
-                        self.config.basis.fft_grid,
-                    )
-                    .map_err(|e| error(4, e))?,
-                );
-            }
-            request.derivatives.forces = true;
-            request.derivatives.deferred = true;
-            let mut delivery = crate::progress::solve(
-                dft_engine::refstart::StartInput {
-                    cell: &self.cell,
-                    atoms: &atoms,
-                    potentials: &refs,
-                    options: &self.opts,
-                },
-                request,
-            )
-            .map_err(|e| error(4, e))?;
+            let request =
+                |seed: Option<dft_engine::refscf::delivered::IonicSeed>| -> Result<_, RunError> {
+                    let mut request = dft_engine::refscf::api::Request::new(
+                        crate::run::reference_profile(&self.config)?,
+                        points.clone(),
+                    );
+                    request.seed = seed;
+                    if self.config.symmetry.mode == crate::config::SymmetryMode::Auto {
+                        request.symmetry = Some(
+                            dft_engine::refscf::symmetry::Prepared::new_for_grid(
+                                &self.cell,
+                                &atoms,
+                                &self.config.symmetry_full_mesh().map_err(|e| error(1, e))?,
+                                self.config.detection_tolerance(),
+                                self.config.basis.time_reversal(),
+                                self.config.basis.fft_grid,
+                            )
+                            .map_err(|e| error(4, e))?,
+                        );
+                    }
+                    request.derivatives.forces = true;
+                    request.derivatives.deferred = true;
+                    Ok(request)
+                };
+            let input = || dft_engine::refstart::StartInput {
+                cell: &self.cell,
+                atoms: &atoms,
+                potentials: &refs,
+                options: &self.opts,
+            };
+            let seeded = seed.is_some();
+            let mut delivery = match crate::progress::solve(input(), request(seed)?) {
+                // USPP-RELAX-WARM: a named warm-start refusal reruns this
+                // geometry from the cold start and records the reason.
+                Err(e)
+                    if self.augmented_warm
+                        && seeded
+                        && dft_engine::refscf::uspp::is_warm_start_error(&e) =>
+                {
+                    fallback = Some(format!("{e}; cold start"));
+                    provenance = "fresh";
+                    crate::progress::solve(input(), request(None)?).map_err(|e| error(4, e))?
+                }
+                other => other.map_err(|e| error(4, e))?,
+            };
             let mut run = delivery.run.into_scalar().map_err(|e| error(4, e))?;
             delivery
                 .derivatives
@@ -1101,6 +1144,12 @@ pub(crate) fn execute_with_external_forces(
     let bytes = fs::read(input)?;
     let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| error(1, e))?, input)
         .map_err(|e| error(1, e))?;
+    if config.hubbard.is_some() {
+        return Err(error(
+            1,
+            "relax: relaxation with [hubbard] is unsupported (forces/stress are DFTU-2)",
+        ));
+    }
     crate::config::preflight::embedding_check(&config).map_err(|e| error(1, e))?;
     crate::config::preflight::mixed_basis_check(&config).map_err(|e| error(1, e))?;
     if config.compat.reference() {
@@ -1172,9 +1221,24 @@ pub(crate) fn execute_with_external_forces(
         identity_bytes.extend(digest.as_bytes());
         pp_hashes.insert(label.clone(), json!(digest));
         inputs.push(fs::canonicalize(path)?);
-        let p = dft_upf::parse_upf(std::str::from_utf8(&pp_bytes).map_err(|e| error(2, e))?)
-            .map_err(|e| error(2, e))?;
+        // USPP-S4b: ultrasoft and PAW datasets take the augmented reader
+        // (norm-conserving files the NC reader, unchanged).
+        let p = crate::config::preflight::scf_upf(
+            std::str::from_utf8(&pp_bytes).map_err(|e| error(2, e))?,
+        )
+        .map_err(|e| error(2, e))?;
+        if p.class() != dft_upf::PseudopotentialClass::NormConserving {
+            config.validate_uspp_scope().map_err(|e| error(1, e))?;
+        }
         potentials.push((label.clone(), p));
+    }
+    let augmented = potentials
+        .iter()
+        .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if !augmented {
+        config
+            .validate_nc_dual_grid_derivatives()
+            .map_err(|e| error(1, e))?;
     }
     let upfs: Vec<_> = potentials.iter().map(|(_, p)| p).collect();
     let selection = crate::driver_select::select(
@@ -1193,6 +1257,44 @@ pub(crate) fn execute_with_external_forces(
         selection.reference(),
     );
     let mut opts = crate::run::options_for(&config, selection)?;
+    if augmented {
+        // USPP-S4b: as `baandi run` (ADR 0067 decision 3), ultrasoft / PAW
+        // steps run on the reference driver's complex k path. Each step
+        // starts fresh from the atomic superposition (no orbital warm
+        // transfer: the delivered orbitals are S-orthonormal for the previous
+        // positions only).
+        if !selection.reference() {
+            return Err(error(
+                1,
+                "USPP/PAW: ultrasoft and PAW pseudopotentials run on the reference driver only",
+            ));
+        }
+        opts.gamma_real = dft_engine::GammaReal::Off;
+        // USPP-RELAX-WARM: the opt-in warm start maps the previous orbitals
+        // and rebuilds every augmented quantity at the new geometry.
+        if settings.augmented_warm_start {
+            if !settings.warm_start {
+                return Err(error(
+                    1,
+                    "relax.augmented_warm_start requires relax.warm_start = true",
+                ));
+            }
+            if settings.start_extrapolation != Extrapolation::None {
+                return Err(error(
+                    1,
+                    "relax.augmented_warm_start: start_extrapolation is not supported with USPP/PAW (the start density is rebuilt from the mapped orbitals)",
+                ));
+            }
+        } else {
+            settings.warm_start = false;
+        }
+    } else if settings.augmented_warm_start {
+        return Err(error(
+            1,
+            "relax.augmented_warm_start applies to USPP/PAW runs only (norm-conserving runs use relax.warm_start)",
+        ));
+    }
+    let augmented_warm = augmented && settings.augmented_warm_start;
     if let Some(mm_grids) = embedding_override {
         let prepared = config.prepare().map_err(|e| error(1, e))?;
         let dims = config
@@ -1355,6 +1457,7 @@ pub(crate) fn execute_with_external_forces(
         scf_path,
         selection,
         reference_seed: std::cell::RefCell::new(None),
+        augmented_warm,
         external_ionic_forces,
         provenance: json!({"input_sha256":sha256(&bytes),"executable_sha256":build_sha256,"pseudopotentials_sha256":pp_hashes,"platform":std::env::consts::OS,"architecture":std::env::consts::ARCH}),
     };

@@ -1,0 +1,30 @@
+# I6 reference: MgO rock salt, PBE (Materials Project uses GGA-PBE), insulator.
+[structure]
+name = "MgO rock salt"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.105, 2.105], [2.105, 0.0, 2.105], [2.105, 2.105, 0.0]]
+coordinates = "fractional"
+atoms = """
+Mg  0.0  0.0  0.0
+O   0.5  0.5  0.5
+"""
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry = 90.0
+kgrid = [6, 6, 6]
+
+[xc]
+functional = "pbe"
+
+[scf]
+extra_bands = 4
+
+[symmetry]
+mode = "auto"
+
+[task]
+type = "scf"

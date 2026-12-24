@@ -1,0 +1,7 @@
+{
+  "id": "cli-workflow",
+  "category": "cli",
+  "label": "Shared single-rank SCF for bands and DOS with explicit named samples",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/244"
+}

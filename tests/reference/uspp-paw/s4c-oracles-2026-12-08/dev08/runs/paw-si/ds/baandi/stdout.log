@@ -1,0 +1,1388 @@
+Valid: paw-si. Will compute spin-unpolarized pbe SCF for UPF composition Si:2 (labels Si:2; 2 atoms, 8 electrons), k mesh [2, 2, 2], shift [0.0, 0.0, 0.0] (8 resolved points), cutoff 45 Ry, 8 bands, 1 threads.
+Plane waves per k: [1397, 1394, 1390, 1398, 1406, 1384, 1396, 1408]; FFT grid: [45, 45, 45]; estimated array payload: 3617144 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Valid: paw-si. Will compute spin-unpolarized pbe SCF for UPF composition Si:2 (labels Si:2; 2 atoms, 8 electrons), k mesh [2, 2, 2], shift [0.0, 0.0, 0.0] (8 resolved points), cutoff 45 Ry, 8 bands, 1 threads.
+Plane waves per k: [1397, 1394, 1390, 1398, 1406, 1384, 1396, 1408]; FFT grid: [45, 45, 45]; estimated array payload: 3617144 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Valid: paw-si. Will compute spin-unpolarized pbe SCF for UPF composition Si:2 (labels Si:2; 2 atoms, 8 electrons), k mesh [2, 2, 2], shift [0.0, 0.0, 0.0] (8 resolved points), cutoff 45 Ry, 8 bands, 1 threads.
+Plane waves per k: [1397, 1394, 1390, 1398, 1406, 1384, 1396, 1408]; FFT grid: [45, 45, 45]; estimated array payload: 3617144 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Valid: paw-si. Will compute spin-unpolarized pbe SCF for UPF composition Si:2 (labels Si:2; 2 atoms, 8 electrons), k mesh [2, 2, 2], shift [0.0, 0.0, 0.0] (8 resolved points), cutoff 45 Ry, 8 bands, 1 threads.
+Plane waves per k: [1397, 1394, 1390, 1398, 1406, 1384, 1396, 1408]; FFT grid: [45, 45, 45]; estimated array payload: 3617144 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+XC: pbe; allow_functional_override=false; override_applied=false
+XC: pbe; allow_functional_override=false; override_applied=false
+XC: pbe; allow_functional_override=false; override_applied=false
+XC: pbe; allow_functional_override=false; override_applied=false
+convergence_profile: standard; certified: false; standard_threshold_ha: 0.00000000001
+verification: fixed_point; passed: true; attempts: 1; verification_s: 0.985506
+convergence_profile: standard; certified: false; standard_threshold_ha: 0.00000000001
+verification: fixed_point; passed: true; attempts: 1; verification_s: 0.985502
+convergence_profile: standard; certified: false; standard_threshold_ha: 0.00000000001
+verification: fixed_point; passed: true; attempts: 1; verification_s: 0.985506
+convergence_profile: standard; certified: false; standard_threshold_ha: 0.00000000001
+verification: fixed_point; passed: true; attempts: 1; verification_s: 0.985509
+System: paw-si
+Cell volume: 273.864282400252 Bohr^3
+Reciprocal lattice vectors (Bohr^-1):
+  b1 = [-0.605713454047, 0.616048999543, 0.602008383835]
+  b2 = [0.609335786751, -0.622175198767, 0.611756915762]
+  b3 = [0.600820466458, 0.617282211177, -0.608134583058]
+Ecut: 45.000000000000 Ry = 22.500000000000 Ha
+Plane-wave count: 1397
+Density-sphere count: 31553
+FFT dims: 45 x 45 x 45 (overridden)
+Reference SCF: reference estimator stop and independent fixed-point verification passed
+reference iteration # 1
+ethr = 1.000000e-2 Ry, avg # of iterations = 2.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+total energy = -93.258327924061 Ry; estimated scf accuracy < 2.18009357e1 Ry
+reference iteration # 2
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+total energy = -93.263139683257 Ry; estimated scf accuracy < 3.90931733e-1 Ry
+reference iteration # 3
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+total energy = -93.263440103049 Ry; estimated scf accuracy < 3.34785564e-2 Ry
+reference iteration # 4
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+total energy = -93.263480353797 Ry; estimated scf accuracy < 4.66524498e-3 Ry
+reference iteration # 5
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+total energy = -93.263487456315 Ry; estimated scf accuracy < 2.54916947e-4 Ry
+reference iteration # 6
+ethr = 3.186462e-6 Ry, avg # of iterations = 2.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+total energy = -93.263489242328 Ry; estimated scf accuracy < 1.38423999e-4 Ry
+reference iteration # 7
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+total energy = -93.263489609716 Ry; estimated scf accuracy < 1.58912507e-5 Ry
+reference iteration # 8
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of itSystem: paw-si
+Cell volume: 273.864282400252 Bohr^3
+Reciprocal lattice vectors (Bohr^-1):
+  b1 = [-0.605713454047, 0.616048999543, 0.602008383835]
+  b2 = [0.609335786751, -0.622175198767, 0.611756915762]
+  b3 = [0.600820466458, 0.617282211177, -0.608134583058]
+Ecut: 45.000000000000 Ry = 22.500000000000 Ha
+Plane-wave count: 1397
+Density-sphere count: 31553
+FFT dims: 45 x 45 x 45 (overridden)
+Reference SCF: reference estimator stop and independent fixed-point verification passed
+reference iteration # 1
+ethr = 1.000000e-2 Ry, avg # of iterations = 2.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+total energy = -93.258327924061 Ry; estimated scf accuracy < 2.18009357e1 Ry
+reference iteration # 2
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+total energy = -93.263139683257 Ry; estimated scf accuracy < 3.90931733e-1 Ry
+reference iteration # 3
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+total energy = -93.263440103049 Ry; estimated scf accuracy < 3.34785564e-2 Ry
+reference iteration # 4
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+total energy = -93.263480353797 Ry; estimated scf accuracy < 4.66524498e-3 Ry
+reference iteration # 5
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+total energy = -93.263487456315 Ry; estimated scf accuracy < 2.54916947e-4 Ry
+reference iteration # 6
+ethr = 3.186462e-6 Ry, avg # of iterations = 2.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+total energy = -93.263489242328 Ry; estimated scf accuracy < 1.38423999e-4 Ry
+reference iteration # 7
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+total energy = -93.263489609716 Ry; estimated scf accuracy < 1.58912507e-5 Ry
+reference iteration # 8
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of itSystem: paw-si
+Cell volume: 273.864282400252 Bohr^3
+Reciprocal lattice vectors (Bohr^-1):
+  b1 = [-0.605713454047, 0.616048999543, 0.602008383835]
+  b2 = [0.609335786751, -0.622175198767, 0.611756915762]
+  b3 = [0.600820466458, 0.617282211177, -0.608134583058]
+Ecut: 45.000000000000 Ry = 22.500000000000 Ha
+Plane-wave count: 1397
+Density-sphere count: 31553
+FFT dims: 45 x 45 x 45 (overridden)
+Reference SCF: reference estimator stop and independent fixed-point verification passed
+reference iteration # 1
+ethr = 1.000000e-2 Ry, avg # of iterations = 2.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+total energy = -93.258327924061 Ry; estimated scf accuracy < 2.18009357e1 Ry
+reference iteration # 2
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+total energy = -93.263139683257 Ry; estimated scf accuracy < 3.90931733e-1 Ry
+reference iteration # 3
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+total energy = -93.263440103049 Ry; estimated scf accuracy < 3.34785564e-2 Ry
+reference iteration # 4
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+total energy = -93.263480353797 Ry; estimated scf accuracy < 4.66524498e-3 Ry
+reference iteration # 5
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+total energy = -93.263487456315 Ry; estimated scf accuracy < 2.54916947e-4 Ry
+reference iteration # 6
+ethr = 3.186462e-6 Ry, avg # of iterations = 2.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+total energy = -93.263489242328 Ry; estimated scf accuracy < 1.38423999e-4 Ry
+reference iteration # 7
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+total energy = -93.263489609716 Ry; estimated scf accuracy < 1.58912507e-5 Ry
+reference iteration # 8
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of itSystem: paw-si
+Cell volume: 273.864282400252 Bohr^3
+Reciprocal lattice vectors (Bohr^-1):
+  b1 = [-0.605713454047, 0.616048999543, 0.602008383835]
+  b2 = [0.609335786751, -0.622175198767, 0.611756915762]
+  b3 = [0.600820466458, 0.617282211177, -0.608134583058]
+Ecut: 45.000000000000 Ry = 22.500000000000 Ha
+Plane-wave count: 1397
+Density-sphere count: 31553
+FFT dims: 45 x 45 x 45 (overridden)
+Reference SCF: reference estimator stop and independent fixed-point verification passed
+reference iteration # 1
+ethr = 1.000000e-2 Ry, avg # of iterations = 2.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 3.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 5.0
+total energy = -93.258327924061 Ry; estimated scf accuracy < 2.18009357e1 Ry
+reference iteration # 2
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+ethr = 1.000000e-2 Ry, avg # of iterations = 1.0
+total energy = -93.263139683257 Ry; estimated scf accuracy < 3.90931733e-1 Ry
+reference iteration # 3
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+ethr = 4.886647e-3 Ry, avg # of iterations = 1.0
+total energy = -93.263440103049 Ry; estimated scf accuracy < 3.34785564e-2 Ry
+reference iteration # 4
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+ethr = 4.184820e-4 Ry, avg # of iterations = 1.0
+total energy = -93.263480353797 Ry; estimated scf accuracy < 4.66524498e-3 Ry
+reference iteration # 5
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+ethr = 5.831556e-5 Ry, avg # of iterations = 1.0
+total energy = -93.263487456315 Ry; estimated scf accuracy < 2.54916947e-4 Ry
+reference iteration # 6
+ethr = 3.186462e-6 Ry, avg # of iterations = 2.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 5.0
+ethr = 3.186462e-6 Ry, avg # of iterations = 4.0
+total energy = -93.263489242328 Ry; estimated scf accuracy < 1.38423999e-4 Ry
+reference iteration # 7
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+ethr = 1.730300e-6 Ry, avg # of iterations = 1.0
+total energy = -93.263489609716 Ry; estimated scf accuracy < 1.58912507e-5 Ry
+reference iteration # 8
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489667722 Ry; estimated scf accuracy < 9.36123461e-6 Ry
+reference iteration # 9
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489685066 Ry; estimated scf accuracy < 7.47172894e-6 Ry
+reference iteration # 10
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489690101 Ry; estimated scf accuracy < 9.08772228e-6 Ry
+reference iteration # 11
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489691664 Ry; estimated scf accuracy < 1.13204426e-5 Ry
+reference iteration # 12
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692170 Ry; estimated scf accuracy < 1.09081974e-6 Ry
+reference iteration # 13
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692316 Ry; estimated scf accuracy < 7.33503048e-7 Ry
+reference iteration # 14
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692365 Ry; estimated scf accuracy < 3.05100661e-7 Ry
+reference iteration # 15
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692378 Ry; estimated scf accuracy < 1.37335186e-7 Ry
+reference iteration # 16
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, erations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489667722 Ry; estimated scf accuracy < 9.36123461e-6 Ry
+reference iteration # 9
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489685066 Ry; estimated scf accuracy < 7.47172894e-6 Ry
+reference iteration # 10
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489690101 Ry; estimated scf accuracy < 9.08772228e-6 Ry
+reference iteration # 11
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489691664 Ry; estimated scf accuracy < 1.13204426e-5 Ry
+reference iteration # 12
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692170 Ry; estimated scf accuracy < 1.09081974e-6 Ry
+reference iteration # 13
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692316 Ry; estimated scf accuracy < 7.33503048e-7 Ry
+reference iteration # 14
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692365 Ry; estimated scf accuracy < 3.05100661e-7 Ry
+reference iteration # 15
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692378 Ry; estimated scf accuracy < 1.37335186e-7 Ry
+reference iteration # 16
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, erations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489667722 Ry; estimated scf accuracy < 9.36123461e-6 Ry
+reference iteration # 9
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489685066 Ry; estimated scf accuracy < 7.47172894e-6 Ry
+reference iteration # 10
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489690101 Ry; estimated scf accuracy < 9.08772228e-6 Ry
+reference iteration # 11
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489691664 Ry; estimated scf accuracy < 1.13204426e-5 Ry
+reference iteration # 12
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692170 Ry; estimated scf accuracy < 1.09081974e-6 Ry
+reference iteration # 13
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692316 Ry; estimated scf accuracy < 7.33503048e-7 Ry
+reference iteration # 14
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692365 Ry; estimated scf accuracy < 3.05100661e-7 Ry
+reference iteration # 15
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692378 Ry; estimated scf accuracy < 1.37335186e-7 Ry
+reference iteration # 16
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, erations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+ethr = 1.986406e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489667722 Ry; estimated scf accuracy < 9.36123461e-6 Ry
+reference iteration # 9
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+ethr = 1.170154e-7 Ry, avg # of iterations = 1.0
+total energy = -93.263489685066 Ry; estimated scf accuracy < 7.47172894e-6 Ry
+reference iteration # 10
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489690101 Ry; estimated scf accuracy < 9.08772228e-6 Ry
+reference iteration # 11
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489691664 Ry; estimated scf accuracy < 1.13204426e-5 Ry
+reference iteration # 12
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+ethr = 9.339661e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692170 Ry; estimated scf accuracy < 1.09081974e-6 Ry
+reference iteration # 13
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+ethr = 1.363525e-8 Ry, avg # of iterations = 1.0
+total energy = -93.263489692316 Ry; estimated scf accuracy < 7.33503048e-7 Ry
+reference iteration # 14
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+ethr = 9.168788e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692365 Ry; estimated scf accuracy < 3.05100661e-7 Ry
+reference iteration # 15
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+ethr = 3.813758e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692378 Ry; estimated scf accuracy < 1.37335186e-7 Ry
+reference iteration # 16
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692383 Ry; estimated scf accuracy < 1.01757911e-7 Ry
+reference iteration # 17
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692385 Ry; estimated scf accuracy < 2.62314351e-8 Ry
+reference iteration # 18
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 2.81719450e-8 Ry
+reference iteration # 19
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 7.91375622e-9 Ry
+reference iteration # 20
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.14352226e-11 Ry
+reference iteration # 21
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.58404934e-12 Ry
+Spectral completeness: not verified (scf.spectral_guard=off)
+Electrons: 8; bands: 8; mixing: Pulay { beta: 0.7, history: 8 }
+iter E_total(Ha) E_total(Ry) delta_E(Ha) density_residual(Bohr^-3/2) max_eigen_residual(Ha) Davidson phase_wall(s)
+1 NaN NaN n/a 1.422493e-1 8.260390e-2 31 0.958666
+2 NaN NaN n/a 3.788621e-2 4.464076e-2 8 0.952763
+3 NaN NaN n/a 8.077965e-3 3.662325e-2 8 0.961563
+4 NaN NaN n/a 1.074186e-3 1.548729e-2 8 0.963340
+5 NaN NaN n/a 1.395707e-4 1.827204e-2 8 0.960041
+6 NaN NaN n/a 4.458118e-5 5.466446e-3 33 0.968759
+7 NaN NaN n/a 2.590742e-5 2.290419e-3 8 0.954953
+8 NaN NaN n/a 1.204294e-5 2.232240e-3 8 0.969089
+9 NaN NaN n/a 1.451500e-5 1.365940e-3 8 0.967455
+10 NaN NaN n/a 6.172019e-6 1.714899e-3 8 0.957797
+11 NaN NaN n/a 6.237954e-6 1.073817e-3 8 0.953670
+12 NaN NaN n/a 2.650116e-6 1.429275e-3 8 0.957107
+13 NaN NaN n/a 2.904278e-6 7.700079e-4 8 0.956830
+14 NaN NaN n/a 2.507972e-6 1.070949e-3 8 0.955020
+15 NaN NaN n/a 2.276558e-6 5.894074e-4 8 0.956287
+16 NaN NaN n/a 1.891078e-6 7.613282e-4 8 0.954012
+17 NaN NaN n/a 1.398479e-6 4.487619e-4 8 0.958471
+18 NaN NaN n/a 1.117203e-6 5.327571e-4 8 0.956291
+19 NaN NaN n/a 6.599121e-7 3.985444e-4 8 0.954502
+20 NaN NaN n/a 2.636486e-8 3.444782e-4 8 0.953605
+21 -46.631744846193214 -93.263489692386429 n/a 1.254870e-8 2.223025e-4 8 1.962101
+band_form: -46.631744846193200 Ha = -93.263489692386401 Ry
+band_sum: avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692383 Ry; estimated scf accuracy < 1.01757911e-7 Ry
+reference iteration # 17
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692385 Ry; estimated scf accuracy < 2.62314351e-8 Ry
+reference iteration # 18
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 2.81719450e-8 Ry
+reference iteration # 19
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 7.91375622e-9 Ry
+reference iteration # 20
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.14352226e-11 Ry
+reference iteration # 21
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.58404934e-12 Ry
+Spectral completeness: not verified (scf.spectral_guard=off)
+Electrons: 8; bands: 8; mixing: Pulay { beta: 0.7, history: 8 }
+iter E_total(Ha) E_total(Ry) delta_E(Ha) density_residual(Bohr^-3/2) max_eigen_residual(Ha) Davidson phase_wall(s)
+1 NaN NaN n/a 1.422493e-1 8.260390e-2 31 0.957907
+2 NaN NaN n/a 3.788621e-2 4.464076e-2 8 0.952628
+3 NaN NaN n/a 8.077965e-3 3.662325e-2 8 0.958974
+4 NaN NaN n/a 1.074186e-3 1.548729e-2 8 0.962994
+5 NaN NaN n/a 1.395707e-4 1.827204e-2 8 0.960087
+6 NaN NaN n/a 4.458118e-5 5.466446e-3 33 0.967806
+7 NaN NaN n/a 2.590742e-5 2.290419e-3 8 0.955076
+8 NaN NaN n/a 1.204294e-5 2.232240e-3 8 0.966444
+9 NaN NaN n/a 1.451500e-5 1.365940e-3 8 0.967267
+10 NaN NaN n/a 6.172019e-6 1.714899e-3 8 0.957610
+11 NaN NaN n/a 6.237954e-6 1.073817e-3 8 0.953849
+12 NaN NaN n/a 2.650116e-6 1.429275e-3 8 0.956931
+13 NaN NaN n/a 2.904278e-6 7.700079e-4 8 0.961541
+14 NaN NaN n/a 2.507972e-6 1.070949e-3 8 0.959783
+15 NaN NaN n/a 2.276558e-6 5.894074e-4 8 0.961007
+16 NaN NaN n/a 1.891078e-6 7.613282e-4 8 0.958860
+17 NaN NaN n/a 1.398479e-6 4.487619e-4 8 0.963065
+18 NaN NaN n/a 1.117203e-6 5.327571e-4 8 0.960822
+19 NaN NaN n/a 6.599121e-7 3.985444e-4 8 0.958787
+20 NaN NaN n/a 2.636486e-8 3.444782e-4 8 0.958130
+21 -46.631744846193214 -93.263489692386429 n/a 1.254870e-8 2.223025e-4 8 1.971262
+band_form: -46.631744846193200 Ha = -93.263489692386401 Ry
+band_sum: avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692383 Ry; estimated scf accuracy < 1.01757911e-7 Ry
+reference iteration # 17
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692385 Ry; estimated scf accuracy < 2.62314351e-8 Ry
+reference iteration # 18
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 2.81719450e-8 Ry
+reference iteration # 19
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 7.91375622e-9 Ry
+reference iteration # 20
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.14352226e-11 Ry
+reference iteration # 21
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.58404934e-12 Ry
+Spectral completeness: not verified (scf.spectral_guard=off)
+Electrons: 8; bands: 8; mixing: Pulay { beta: 0.7, history: 8 }
+iter E_total(Ha) E_total(Ry) delta_E(Ha) density_residual(Bohr^-3/2) max_eigen_residual(Ha) Davidson phase_wall(s)
+1 NaN NaN n/a 1.422493e-1 8.260390e-2 31 0.959431
+2 NaN NaN n/a 3.788621e-2 4.464076e-2 8 0.952914
+3 NaN NaN n/a 8.077965e-3 3.662325e-2 8 0.962112
+4 NaN NaN n/a 1.074186e-3 1.548729e-2 8 0.963344
+5 NaN NaN n/a 1.395707e-4 1.827204e-2 8 0.959972
+6 NaN NaN n/a 4.458118e-5 5.466446e-3 33 0.970461
+7 NaN NaN n/a 2.590742e-5 2.290419e-3 8 0.954994
+8 NaN NaN n/a 1.204294e-5 2.232240e-3 8 0.968883
+9 NaN NaN n/a 1.451500e-5 1.365940e-3 8 0.967668
+10 NaN NaN n/a 6.172019e-6 1.714899e-3 8 0.957988
+11 NaN NaN n/a 6.237954e-6 1.073817e-3 8 0.953710
+12 NaN NaN n/a 2.650116e-6 1.429275e-3 8 0.957120
+13 NaN NaN n/a 2.904278e-6 7.700079e-4 8 0.957150
+14 NaN NaN n/a 2.507972e-6 1.070949e-3 8 0.954998
+15 NaN NaN n/a 2.276558e-6 5.894074e-4 8 0.956462
+16 NaN NaN n/a 1.891078e-6 7.613282e-4 8 0.953993
+17 NaN NaN n/a 1.398479e-6 4.487619e-4 8 0.958549
+18 NaN NaN n/a 1.117203e-6 5.327571e-4 8 0.956302
+19 NaN NaN n/a 6.599121e-7 3.985444e-4 8 0.954589
+20 NaN NaN n/a 2.636486e-8 3.444782e-4 8 0.953466
+21 -46.631744846193214 -93.263489692386429 n/a 1.254870e-8 2.223025e-4 8 1.961939
+band_form: -46.631744846193200 Ha = -93.263489692386401 Ry
+band_sum: avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+ethr = 1.716690e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692383 Ry; estimated scf accuracy < 1.01757911e-7 Ry
+reference iteration # 17
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+ethr = 1.271974e-9 Ry, avg # of iterations = 1.0
+total energy = -93.263489692385 Ry; estimated scf accuracy < 2.62314351e-8 Ry
+reference iteration # 18
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 2.81719450e-8 Ry
+reference iteration # 19
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+ethr = 3.278929e-10 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 7.91375622e-9 Ry
+reference iteration # 20
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+ethr = 9.892195e-11 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.14352226e-11 Ry
+reference iteration # 21
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+ethr = 5.179403e-13 Ry, avg # of iterations = 1.0
+total energy = -93.263489692386 Ry; estimated scf accuracy < 4.58404934e-12 Ry
+Spectral completeness: not verified (scf.spectral_guard=off)
+Electrons: 8; bands: 8; mixing: Pulay { beta: 0.7, history: 8 }
+iter E_total(Ha) E_total(Ry) delta_E(Ha) density_residual(Bohr^-3/2) max_eigen_residual(Ha) Davidson phase_wall(s)
+1 NaN NaN n/a 1.422493e-1 8.260390e-2 31 0.955970
+2 NaN NaN n/a 3.788621e-2 4.464076e-2 8 0.952333
+3 NaN NaN n/a 8.077965e-3 3.662325e-2 8 0.958769
+4 NaN NaN n/a 1.074186e-3 1.548729e-2 8 0.962506
+5 NaN NaN n/a 1.395707e-4 1.827204e-2 8 0.959751
+6 NaN NaN n/a 4.458118e-5 5.466446e-3 33 0.968679
+7 NaN NaN n/a 2.590742e-5 2.290419e-3 8 0.954489
+8 NaN NaN n/a 1.204294e-5 2.232240e-3 8 0.966198
+9 NaN NaN n/a 1.451500e-5 1.365940e-3 8 0.966787
+10 NaN NaN n/a 6.172019e-6 1.714899e-3 8 0.957694
+11 NaN NaN n/a 6.237954e-6 1.073817e-3 8 0.953272
+12 NaN NaN n/a 2.650116e-6 1.429275e-3 8 0.956796
+13 NaN NaN n/a 2.904278e-6 7.700079e-4 8 0.956346
+14 NaN NaN n/a 2.507972e-6 1.070949e-3 8 0.954670
+15 NaN NaN n/a 2.276558e-6 5.894074e-4 8 0.955854
+16 NaN NaN n/a 1.891078e-6 7.613282e-4 8 0.953673
+17 NaN NaN n/a 1.398479e-6 4.487619e-4 8 0.958027
+18 NaN NaN n/a 1.117203e-6 5.327571e-4 8 0.956094
+19 NaN NaN n/a 6.599121e-7 3.985444e-4 8 0.953761
+20 NaN NaN n/a 2.636486e-8 3.444782e-4 8 0.953515
+21 -46.631744846193214 -93.263489692386429 n/a 1.254870e-8 2.223025e-4 8 1.961240
+band_form: -46.631744846193200 Ha = -93.263489692386401 Ry
+band_sum: 0.472439523731232 Ha = 0.944879047462464 Ry
+double_counting: -2.110342460198724 Ha = -4.220684920397448 Ry
+ewald: -8.360584188985650 Ha = -16.721168377971299 Ry
+functional_difference_bound: 0.000000244099289 Ha = 0.000000488198577 Ry
+harris_foulkes: -46.631744846193200 Ha = -93.263489692386401 Ry
+hartree: 0.639924011396574 Ha = 1.279848022793147 Ry
+kinetic: 3.245098192981128 Ha = 6.490196385962255 Ry
+local: -1.914117669074960 Ha = -3.828235338149919 Ry
+local_zero_mode: 0.632364115390157 Ha = 1.264728230780315 Ry
+nonlocal: 1.539179261486902 Ha = 3.078358522973804 Ry
+total: -46.631744846193214 Ha = -93.263489692386429 Ry
+xc: -6.188145848796341 Ha = -12.376291697592682 Ry
+k1 [0.0, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.204595082937 Ha = -5.567315825821 eV; occupation 2
+band 2: 0.224642195403 Ha = 6.112825546269 eV; occupation 2
+band 3: 0.236630177202 Ha = 6.439035149301 eV; occupation 2
+band 4: 0.240290252729 Ha = 6.538630878143 eV; occupation 2
+band 5: 0.317072858815 Ha = 8.627992029323 eV; occupation 0 (buffer; less accurate)
+band 6: 0.324943715335 Ha = 8.842168946188 eV; occupation 0 (buffer; less accurate)
+band 7: 0.326925781439 Ha = 8.896103712510 eV; occupation 0 (buffer; less accurate)
+band 8: 0.353290368459 Ha = 9.613520673113 eV; occupation 0 (buffer; less accurate)
+k2 [0.0, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.118813083367 Ha = -3.233068702566 eV; occupation 2
+band 2: -0.024918412182 Ha = -0.678064538509 eV; occupation 2
+band 3: 0.187822044062 Ha = 5.110898186470 eV; occupation 2
+band 4: 0.192286790832 Ha = 5.232390135334 eV; occupation 2
+band 5: 0.287977843978 Ha = 7.836276342777 eV; occupation 0 (buffer; less accurate)
+band 6: 0.345519103810 Ha = 9.402053789149 eV; occupation 0 (buffer; less accurate)
+band 7: 0.360713456228 Ha = 9.815513181540 eV; occupation 0 (buffer; less accurate)
+band 8: 0.515716124949 Ha = 14.033350669278 eV; occupation 0 (buffer; less accurate)
+k3 [0.0, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.117703346505 Ha = -3.202871224186 eV; occupation 2
+band 2: -0.020837241367 Ha = -0.567010223143 eV; occupation 2
+band 3: 0.178987171385 Ha = 4.870489053623 eV; occupation 2
+band 4: 0.194171989731 Ha = 5.283689010710 eV; occupation 2
+band 5: 0.281517601154 Ha = 7.660484180046 eV; occupation 0 (buffer; less accurate)
+band 6: 0.346110675133 Ha = 9.418151264905 eV; occupation 0 (buffer; less accurate)
+band 7: 0.353026764604 Ha = 9.606347646808 eV; occupation 0 (buffer; less accurate)
+band 8: 0.510623304885 Ha = 13.894767975437 eV; occupation 0 (buffer; less accurate)
+k4 [0.0, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.056285404098 Ha = -1.531603870936 eV; occupation 2
+band 2: -0.053580019070 Ha = -1.457986593973 eV; occupation 2
+band 3: 0.128218656020 Ha = 3.489007372902 eV; occupation 2
+band 4: 0.131862569651 Ha = 3.588163314157 eV; occupation 2
+band 5: 0.256739272567 Ha = 6.986231510335 eV; occupation 0 (buffer; less accurate)
+band 6: 0.261144012111 Ha = 7.106090579388 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596554316653 Ha = 16.233069927150 eV; occupation 0 (buffer; less accurate)
+band 8: 0.598672390003 Ha = 16.290705639176 eV; occupation 0 (buffer; less accurate)
+k5 [-0.5, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.118022091339 Ha = -3.211544712982 eV; occupation 2
+band 2: -0.027437967627 Ha = -0.746625134900 eV; occupation 2
+band 3: 0.190116472568 Ha = 5.173332766774 eV; occupation 2
+band 4: 0.191716845100 Ha = 5.216881121875 eV; occupation 2
+band 5: 0.289306909384 Ha = 7.872442054873 eV; occupation 0 (buffer; less accurate)
+band 6: 0.347666282923 Ha = 9.460481509326 eV; occupation 0 (buffer; less accurate)
+band 7: 0.361232692535 Ha = 9.829642321251 eV; occupation 0 (buffer; less accurate)
+band 8: 0.517222776452 Ha = 14.074348745267 eV; occupation 0 (buffer; less accurate)
+k6 [-0.5, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.054705878591 Ha = -1.488622792273 eV; occupation 2
+band 2: -0.046792417164 Ha = -1.273286536841 eV; occupation 2
+band 3: 0.121004936101 Ha = 3.292712053922 eV; occupation 2
+band 4: 0.128406699895 Ha = 3.494124307420 eV; occupation 2
+band 5: 0.20.472439523731232 Ha = 0.944879047462464 Ry
+double_counting: -2.110342460198724 Ha = -4.220684920397448 Ry
+ewald: -8.360584188985650 Ha = -16.721168377971299 Ry
+functional_difference_bound: 0.000000244099289 Ha = 0.000000488198577 Ry
+harris_foulkes: -46.631744846193200 Ha = -93.263489692386401 Ry
+hartree: 0.639924011396574 Ha = 1.279848022793147 Ry
+kinetic: 3.245098192981128 Ha = 6.490196385962255 Ry
+local: -1.914117669074960 Ha = -3.828235338149919 Ry
+local_zero_mode: 0.632364115390157 Ha = 1.264728230780315 Ry
+nonlocal: 1.539179261486902 Ha = 3.078358522973804 Ry
+total: -46.631744846193214 Ha = -93.263489692386429 Ry
+xc: -6.188145848796341 Ha = -12.376291697592682 Ry
+k1 [0.0, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.204595082937 Ha = -5.567315825821 eV; occupation 2
+band 2: 0.224642195403 Ha = 6.112825546269 eV; occupation 2
+band 3: 0.236630177202 Ha = 6.439035149301 eV; occupation 2
+band 4: 0.240290252729 Ha = 6.538630878143 eV; occupation 2
+band 5: 0.317072858815 Ha = 8.627992029323 eV; occupation 0 (buffer; less accurate)
+band 6: 0.324943715335 Ha = 8.842168946188 eV; occupation 0 (buffer; less accurate)
+band 7: 0.326925781439 Ha = 8.896103712510 eV; occupation 0 (buffer; less accurate)
+band 8: 0.353290368459 Ha = 9.613520673113 eV; occupation 0 (buffer; less accurate)
+k2 [0.0, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.118813083367 Ha = -3.233068702566 eV; occupation 2
+band 2: -0.024918412182 Ha = -0.678064538509 eV; occupation 2
+band 3: 0.187822044062 Ha = 5.110898186470 eV; occupation 2
+band 4: 0.192286790832 Ha = 5.232390135334 eV; occupation 2
+band 5: 0.287977843978 Ha = 7.836276342777 eV; occupation 0 (buffer; less accurate)
+band 6: 0.345519103810 Ha = 9.402053789149 eV; occupation 0 (buffer; less accurate)
+band 7: 0.360713456228 Ha = 9.815513181540 eV; occupation 0 (buffer; less accurate)
+band 8: 0.515716124949 Ha = 14.033350669278 eV; occupation 0 (buffer; less accurate)
+k3 [0.0, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.117703346505 Ha = -3.202871224186 eV; occupation 2
+band 2: -0.020837241367 Ha = -0.567010223143 eV; occupation 2
+band 3: 0.178987171385 Ha = 4.870489053623 eV; occupation 2
+band 4: 0.194171989731 Ha = 5.283689010710 eV; occupation 2
+band 5: 0.281517601154 Ha = 7.660484180046 eV; occupation 0 (buffer; less accurate)
+band 6: 0.346110675133 Ha = 9.418151264905 eV; occupation 0 (buffer; less accurate)
+band 7: 0.353026764604 Ha = 9.606347646808 eV; occupation 0 (buffer; less accurate)
+band 8: 0.510623304885 Ha = 13.894767975437 eV; occupation 0 (buffer; less accurate)
+k4 [0.0, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.056285404098 Ha = -1.531603870936 eV; occupation 2
+band 2: -0.053580019070 Ha = -1.457986593973 eV; occupation 2
+band 3: 0.128218656020 Ha = 3.489007372902 eV; occupation 2
+band 4: 0.131862569651 Ha = 3.588163314157 eV; occupation 2
+band 5: 0.256739272567 Ha = 6.986231510335 eV; occupation 0 (buffer; less accurate)
+band 6: 0.261144012111 Ha = 7.106090579388 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596554316653 Ha = 16.233069927150 eV; occupation 0 (buffer; less accurate)
+band 8: 0.598672390003 Ha = 16.290705639176 eV; occupation 0 (buffer; less accurate)
+k5 [-0.5, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.118022091339 Ha = -3.211544712982 eV; occupation 2
+band 2: -0.027437967627 Ha = -0.746625134900 eV; occupation 2
+band 3: 0.190116472568 Ha = 5.173332766774 eV; occupation 2
+band 4: 0.191716845100 Ha = 5.216881121875 eV; occupation 2
+band 5: 0.289306909384 Ha = 7.872442054873 eV; occupation 0 (buffer; less accurate)
+band 6: 0.347666282923 Ha = 9.460481509326 eV; occupation 0 (buffer; less accurate)
+band 7: 0.361232692535 Ha = 9.829642321251 eV; occupation 0 (buffer; less accurate)
+band 8: 0.517222776452 Ha = 14.074348745267 eV; occupation 0 (buffer; less accurate)
+k6 [-0.5, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.054705878591 Ha = -1.488622792273 eV; occupation 2
+band 2: -0.046792417164 Ha = -1.273286536841 eV; occupation 2
+band 3: 0.121004936101 Ha = 3.292712053922 eV; occupation 2
+band 4: 0.128406699895 Ha = 3.494124307420 eV; occupation 2
+band 5: 0.20.472439523731232 Ha = 0.944879047462464 Ry
+double_counting: -2.110342460198724 Ha = -4.220684920397448 Ry
+ewald: -8.360584188985650 Ha = -16.721168377971299 Ry
+functional_difference_bound: 0.000000244099289 Ha = 0.000000488198577 Ry
+harris_foulkes: -46.631744846193200 Ha = -93.263489692386401 Ry
+hartree: 0.639924011396574 Ha = 1.279848022793147 Ry
+kinetic: 3.245098192981128 Ha = 6.490196385962255 Ry
+local: -1.914117669074960 Ha = -3.828235338149919 Ry
+local_zero_mode: 0.632364115390157 Ha = 1.264728230780315 Ry
+nonlocal: 1.539179261486902 Ha = 3.078358522973804 Ry
+total: -46.631744846193214 Ha = -93.263489692386429 Ry
+xc: -6.188145848796341 Ha = -12.376291697592682 Ry
+k1 [0.0, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.204595082937 Ha = -5.567315825821 eV; occupation 2
+band 2: 0.224642195403 Ha = 6.112825546269 eV; occupation 2
+band 3: 0.236630177202 Ha = 6.439035149301 eV; occupation 2
+band 4: 0.240290252729 Ha = 6.538630878143 eV; occupation 2
+band 5: 0.317072858815 Ha = 8.627992029323 eV; occupation 0 (buffer; less accurate)
+band 6: 0.324943715335 Ha = 8.842168946188 eV; occupation 0 (buffer; less accurate)
+band 7: 0.326925781439 Ha = 8.896103712510 eV; occupation 0 (buffer; less accurate)
+band 8: 0.353290368459 Ha = 9.613520673113 eV; occupation 0 (buffer; less accurate)
+k2 [0.0, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.118813083367 Ha = -3.233068702566 eV; occupation 2
+band 2: -0.024918412182 Ha = -0.678064538509 eV; occupation 2
+band 3: 0.187822044062 Ha = 5.110898186470 eV; occupation 2
+band 4: 0.192286790832 Ha = 5.232390135334 eV; occupation 2
+band 5: 0.287977843978 Ha = 7.836276342777 eV; occupation 0 (buffer; less accurate)
+band 6: 0.345519103810 Ha = 9.402053789149 eV; occupation 0 (buffer; less accurate)
+band 7: 0.360713456228 Ha = 9.815513181540 eV; occupation 0 (buffer; less accurate)
+band 8: 0.515716124949 Ha = 14.033350669278 eV; occupation 0 (buffer; less accurate)
+k3 [0.0, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.117703346505 Ha = -3.202871224186 eV; occupation 2
+band 2: -0.020837241367 Ha = -0.567010223143 eV; occupation 2
+band 3: 0.178987171385 Ha = 4.870489053623 eV; occupation 2
+band 4: 0.194171989731 Ha = 5.283689010710 eV; occupation 2
+band 5: 0.281517601154 Ha = 7.660484180046 eV; occupation 0 (buffer; less accurate)
+band 6: 0.346110675133 Ha = 9.418151264905 eV; occupation 0 (buffer; less accurate)
+band 7: 0.353026764604 Ha = 9.606347646808 eV; occupation 0 (buffer; less accurate)
+band 8: 0.510623304885 Ha = 13.894767975437 eV; occupation 0 (buffer; less accurate)
+k4 [0.0, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.056285404098 Ha = -1.531603870936 eV; occupation 2
+band 2: -0.053580019070 Ha = -1.457986593973 eV; occupation 2
+band 3: 0.128218656020 Ha = 3.489007372902 eV; occupation 2
+band 4: 0.131862569651 Ha = 3.588163314157 eV; occupation 2
+band 5: 0.256739272567 Ha = 6.986231510335 eV; occupation 0 (buffer; less accurate)
+band 6: 0.261144012111 Ha = 7.106090579388 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596554316653 Ha = 16.233069927150 eV; occupation 0 (buffer; less accurate)
+band 8: 0.598672390003 Ha = 16.290705639176 eV; occupation 0 (buffer; less accurate)
+k5 [-0.5, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.118022091339 Ha = -3.211544712982 eV; occupation 2
+band 2: -0.027437967627 Ha = -0.746625134900 eV; occupation 2
+band 3: 0.190116472568 Ha = 5.173332766774 eV; occupation 2
+band 4: 0.191716845100 Ha = 5.216881121875 eV; occupation 2
+band 5: 0.289306909384 Ha = 7.872442054873 eV; occupation 0 (buffer; less accurate)
+band 6: 0.347666282923 Ha = 9.460481509326 eV; occupation 0 (buffer; less accurate)
+band 7: 0.361232692535 Ha = 9.829642321251 eV; occupation 0 (buffer; less accurate)
+band 8: 0.517222776452 Ha = 14.074348745267 eV; occupation 0 (buffer; less accurate)
+k6 [-0.5, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.054705878591 Ha = -1.488622792273 eV; occupation 2
+band 2: -0.046792417164 Ha = -1.273286536841 eV; occupation 2
+band 3: 0.121004936101 Ha = 3.292712053922 eV; occupation 2
+band 4: 0.128406699895 Ha = 3.494124307420 eV; occupation 2
+band 5: 0.20.472439523731232 Ha = 0.944879047462464 Ry
+double_counting: -2.110342460198724 Ha = -4.220684920397448 Ry
+ewald: -8.360584188985650 Ha = -16.721168377971299 Ry
+functional_difference_bound: 0.000000244099289 Ha = 0.000000488198577 Ry
+harris_foulkes: -46.631744846193200 Ha = -93.263489692386401 Ry
+hartree: 0.639924011396574 Ha = 1.279848022793147 Ry
+kinetic: 3.245098192981128 Ha = 6.490196385962255 Ry
+local: -1.914117669074960 Ha = -3.828235338149919 Ry
+local_zero_mode: 0.632364115390157 Ha = 1.264728230780315 Ry
+nonlocal: 1.539179261486902 Ha = 3.078358522973804 Ry
+total: -46.631744846193214 Ha = -93.263489692386429 Ry
+xc: -6.188145848796341 Ha = -12.376291697592682 Ry
+k1 [0.0, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.204595082937 Ha = -5.567315825821 eV; occupation 2
+band 2: 0.224642195403 Ha = 6.112825546269 eV; occupation 2
+band 3: 0.236630177202 Ha = 6.439035149301 eV; occupation 2
+band 4: 0.240290252729 Ha = 6.538630878143 eV; occupation 2
+band 5: 0.317072858815 Ha = 8.627992029323 eV; occupation 0 (buffer; less accurate)
+band 6: 0.324943715335 Ha = 8.842168946188 eV; occupation 0 (buffer; less accurate)
+band 7: 0.326925781439 Ha = 8.896103712510 eV; occupation 0 (buffer; less accurate)
+band 8: 0.353290368459 Ha = 9.613520673113 eV; occupation 0 (buffer; less accurate)
+k2 [0.0, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.118813083367 Ha = -3.233068702566 eV; occupation 2
+band 2: -0.024918412182 Ha = -0.678064538509 eV; occupation 2
+band 3: 0.187822044062 Ha = 5.110898186470 eV; occupation 2
+band 4: 0.192286790832 Ha = 5.232390135334 eV; occupation 2
+band 5: 0.287977843978 Ha = 7.836276342777 eV; occupation 0 (buffer; less accurate)
+band 6: 0.345519103810 Ha = 9.402053789149 eV; occupation 0 (buffer; less accurate)
+band 7: 0.360713456228 Ha = 9.815513181540 eV; occupation 0 (buffer; less accurate)
+band 8: 0.515716124949 Ha = 14.033350669278 eV; occupation 0 (buffer; less accurate)
+k3 [0.0, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.117703346505 Ha = -3.202871224186 eV; occupation 2
+band 2: -0.020837241367 Ha = -0.567010223143 eV; occupation 2
+band 3: 0.178987171385 Ha = 4.870489053623 eV; occupation 2
+band 4: 0.194171989731 Ha = 5.283689010710 eV; occupation 2
+band 5: 0.281517601154 Ha = 7.660484180046 eV; occupation 0 (buffer; less accurate)
+band 6: 0.346110675133 Ha = 9.418151264905 eV; occupation 0 (buffer; less accurate)
+band 7: 0.353026764604 Ha = 9.606347646808 eV; occupation 0 (buffer; less accurate)
+band 8: 0.510623304885 Ha = 13.894767975437 eV; occupation 0 (buffer; less accurate)
+k4 [0.0, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.056285404098 Ha = -1.531603870936 eV; occupation 2
+band 2: -0.053580019070 Ha = -1.457986593973 eV; occupation 2
+band 3: 0.128218656020 Ha = 3.489007372902 eV; occupation 2
+band 4: 0.131862569651 Ha = 3.588163314157 eV; occupation 2
+band 5: 0.256739272567 Ha = 6.986231510335 eV; occupation 0 (buffer; less accurate)
+band 6: 0.261144012111 Ha = 7.106090579388 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596554316653 Ha = 16.233069927150 eV; occupation 0 (buffer; less accurate)
+band 8: 0.598672390003 Ha = 16.290705639176 eV; occupation 0 (buffer; less accurate)
+k5 [-0.5, 0.0, 0.0]; weight 0.125000000000
+band 1: -0.118022091339 Ha = -3.211544712982 eV; occupation 2
+band 2: -0.027437967627 Ha = -0.746625134900 eV; occupation 2
+band 3: 0.190116472568 Ha = 5.173332766774 eV; occupation 2
+band 4: 0.191716845100 Ha = 5.216881121875 eV; occupation 2
+band 5: 0.289306909384 Ha = 7.872442054873 eV; occupation 0 (buffer; less accurate)
+band 6: 0.347666282923 Ha = 9.460481509326 eV; occupation 0 (buffer; less accurate)
+band 7: 0.361232692535 Ha = 9.829642321251 eV; occupation 0 (buffer; less accurate)
+band 8: 0.517222776452 Ha = 14.074348745267 eV; occupation 0 (buffer; less accurate)
+k6 [-0.5, 0.0, -0.5]; weight 0.125000000000
+band 1: -0.054705878591 Ha = -1.488622792273 eV; occupation 2
+band 2: -0.046792417164 Ha = -1.273286536841 eV; occupation 2
+band 3: 0.121004936101 Ha = 3.292712053922 eV; occupation 2
+band 4: 0.128406699895 Ha = 3.494124307420 eV; occupation 2
+band 5: 0.248234374817 Ha = 6.754801452683 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258466982413 Ha = 7.033244890275 eV; occupation 0 (buffer; less accurate)
+band 7: 0.595773953160 Ha = 16.211835154730 eV; occupation 0 (buffer; less accurate)
+band 8: 0.599780683870 Ha = 16.320863851659 eV; occupation 0 (buffer; less accurate)
+k7 [-0.5, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.057100663001 Ha = -1.553788195826 eV; occupation 2
+band 2: -0.051412006476 Ha = -1.398991965895 eV; occupation 2
+band 3: 0.128562093722 Ha = 3.498352788872 eV; occupation 2
+band 4: 0.129789853036 Ha = 3.531761821761 eV; occupation 2
+band 5: 0.257685771686 Ha = 7.011987063436 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258463283907 Ha = 7.033144248812 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596438723164 Ha = 16.229924468092 eV; occupation 0 (buffer; less accurate)
+band 8: 0.597209986677 Ha = 16.250911617420 eV; occupation 0 (buffer; less accurate)
+k8 [-0.5, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.123249188955 Ha = -3.353781285147 eV; occupation 2
+band 2: -0.017270807274 Ha = -0.469962607517 eV; occupation 2
+band 3: 0.182760669023 Ha = 4.973171155350 eV; occupation 2
+band 4: 0.195212288418 Ha = 5.311996980117 eV; occupation 2
+band 5: 0.286690359329 Ha = 7.801242100704 eV; occupation 0 (buffer; less accurate)
+band 6: 0.349443060311 Ha = 9.508830085102 eV; occupation 0 (buffer; less accurate)
+band 7: 0.352690659089 Ha = 9.597201749830 eV; occupation 0 (buffer; less accurate)
+band 8: 0.513965778449 Ha = 13.985721314591 eV; occupation 0 (buffer; less accurate)
+HOMO/LUMO gap: direct 0.076782606086 Ha = 2.089361151181 eV at k1; indirect 0.007944122089 Ha = 0.216170574541 eV (HOMO k1, LUMO k6)
+converged
+Total wall: 25.291942 s; setup: 0.035371 s; phases: {"density_s":9.97264063,"diagonalization_s":0.282057995,"mixing_s":0.023572779,"potential_s":10.799644559,"total_energy_s":0.054405491}
+FFT/H psi included in enclosing phases; not separately measured.
+
+Cartesian forces (-dE/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   1.571512639e-3   1.215538538e-2   6.104780142e-3
+    2  -1.570142550e-3  -1.215167414e-2  -6.105535158e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-0.0002563012877382164, 5.0745324943180425e-5, 3.2491041004688256e-5], [5.0745324943180425e-5, -0.00032761496351170504, 3.9227845257932734e-5], [3.2491041004688256e-5, 3.9227845257932734e-5, -0.0002688719221799037]]
+Pressure (-trace/3): 2.842627244766e-4 Ha/Bohr^3
+48234374817 Ha = 6.754801452683 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258466982413 Ha = 7.033244890275 eV; occupation 0 (buffer; less accurate)
+band 7: 0.595773953160 Ha = 16.211835154730 eV; occupation 0 (buffer; less accurate)
+band 8: 0.599780683870 Ha = 16.320863851659 eV; occupation 0 (buffer; less accurate)
+k7 [-0.5, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.057100663001 Ha = -1.553788195826 eV; occupation 2
+band 2: -0.051412006476 Ha = -1.398991965895 eV; occupation 2
+band 3: 0.128562093722 Ha = 3.498352788872 eV; occupation 2
+band 4: 0.129789853036 Ha = 3.531761821761 eV; occupation 2
+band 5: 0.257685771686 Ha = 7.011987063436 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258463283907 Ha = 7.033144248812 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596438723164 Ha = 16.229924468092 eV; occupation 0 (buffer; less accurate)
+band 8: 0.597209986677 Ha = 16.250911617420 eV; occupation 0 (buffer; less accurate)
+k8 [-0.5, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.123249188955 Ha = -3.353781285147 eV; occupation 2
+band 2: -0.017270807274 Ha = -0.469962607517 eV; occupation 2
+band 3: 0.182760669023 Ha = 4.973171155350 eV; occupation 2
+band 4: 0.195212288418 Ha = 5.311996980117 eV; occupation 2
+band 5: 0.286690359329 Ha = 7.801242100704 eV; occupation 0 (buffer; less accurate)
+band 6: 0.349443060311 Ha = 9.508830085102 eV; occupation 0 (buffer; less accurate)
+band 7: 0.352690659089 Ha = 9.597201749830 eV; occupation 0 (buffer; less accurate)
+band 8: 0.513965778449 Ha = 13.985721314591 eV; occupation 0 (buffer; less accurate)
+HOMO/LUMO gap: direct 0.076782606086 Ha = 2.089361151181 eV at k1; indirect 0.007944122089 Ha = 0.216170574541 eV (HOMO k1, LUMO k6)
+converged
+Total wall: 25.291800 s; setup: 0.035421 s; phases: {"density_s":9.968253668,"diagonalization_s":0.324577097,"mixing_s":0.023855588,"potential_s":10.799673926,"total_energy_s":0.054472048}
+FFT/H psi included in enclosing phases; not separately measured.
+
+Cartesian forces (-dE/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   1.571512639e-3   1.215538538e-2   6.104780142e-3
+    2  -1.570142550e-3  -1.215167414e-2  -6.105535158e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-0.0002563012877382164, 5.0745324943180425e-5, 3.2491041004688256e-5], [5.0745324943180425e-5, -0.00032761496351170504, 3.9227845257932734e-5], [3.2491041004688256e-5, 3.9227845257932734e-5, -0.0002688719221799037]]
+Pressure (-trace/3): 2.842627244766e-4 Ha/Bohr^3
+48234374817 Ha = 6.754801452683 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258466982413 Ha = 7.033244890275 eV; occupation 0 (buffer; less accurate)
+band 7: 0.595773953160 Ha = 16.211835154730 eV; occupation 0 (buffer; less accurate)
+band 8: 0.599780683870 Ha = 16.320863851659 eV; occupation 0 (buffer; less accurate)
+k7 [-0.5, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.057100663001 Ha = -1.553788195826 eV; occupation 2
+band 2: -0.051412006476 Ha = -1.398991965895 eV; occupation 2
+band 3: 0.128562093722 Ha = 3.498352788872 eV; occupation 2
+band 4: 0.129789853036 Ha = 3.531761821761 eV; occupation 2
+band 5: 0.257685771686 Ha = 7.011987063436 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258463283907 Ha = 7.033144248812 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596438723164 Ha = 16.229924468092 eV; occupation 0 (buffer; less accurate)
+band 8: 0.597209986677 Ha = 16.250911617420 eV; occupation 0 (buffer; less accurate)
+k8 [-0.5, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.123249188955 Ha = -3.353781285147 eV; occupation 2
+band 2: -0.017270807274 Ha = -0.469962607517 eV; occupation 2
+band 3: 0.182760669023 Ha = 4.973171155350 eV; occupation 2
+band 4: 0.195212288418 Ha = 5.311996980117 eV; occupation 2
+band 5: 0.286690359329 Ha = 7.801242100704 eV; occupation 0 (buffer; less accurate)
+band 6: 0.349443060311 Ha = 9.508830085102 eV; occupation 0 (buffer; less accurate)
+band 7: 0.352690659089 Ha = 9.597201749830 eV; occupation 0 (buffer; less accurate)
+band 8: 0.513965778449 Ha = 13.985721314591 eV; occupation 0 (buffer; less accurate)
+HOMO/LUMO gap: direct 0.076782606086 Ha = 2.089361151181 eV at k1; indirect 0.007944122089 Ha = 0.216170574541 eV (HOMO k1, LUMO k6)
+converged
+Total wall: 25.291920 s; setup: 0.035554 s; phases: {"density_s":9.968134016,"diagonalization_s":0.290331133,"mixing_s":0.02356328,"potential_s":10.799644922,"total_energy_s":0.05437179}
+FFT/H psi included in enclosing phases; not separately measured.
+
+Cartesian forces (-dE/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   1.571512639e-3   1.215538538e-2   6.104780142e-3
+    2  -1.570142550e-3  -1.215167414e-2  -6.105535158e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-0.0002563012877382164, 5.0745324943180425e-5, 3.2491041004688256e-5], [5.0745324943180425e-5, -0.00032761496351170504, 3.9227845257932734e-5], [3.2491041004688256e-5, 3.9227845257932734e-5, -0.0002688719221799037]]
+Pressure (-trace/3): 2.842627244766e-4 Ha/Bohr^3
+48234374817 Ha = 6.754801452683 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258466982413 Ha = 7.033244890275 eV; occupation 0 (buffer; less accurate)
+band 7: 0.595773953160 Ha = 16.211835154730 eV; occupation 0 (buffer; less accurate)
+band 8: 0.599780683870 Ha = 16.320863851659 eV; occupation 0 (buffer; less accurate)
+k7 [-0.5, -0.5, 0.0]; weight 0.125000000000
+band 1: -0.057100663001 Ha = -1.553788195826 eV; occupation 2
+band 2: -0.051412006476 Ha = -1.398991965895 eV; occupation 2
+band 3: 0.128562093722 Ha = 3.498352788872 eV; occupation 2
+band 4: 0.129789853036 Ha = 3.531761821761 eV; occupation 2
+band 5: 0.257685771686 Ha = 7.011987063436 eV; occupation 0 (buffer; less accurate)
+band 6: 0.258463283907 Ha = 7.033144248812 eV; occupation 0 (buffer; less accurate)
+band 7: 0.596438723164 Ha = 16.229924468092 eV; occupation 0 (buffer; less accurate)
+band 8: 0.597209986677 Ha = 16.250911617420 eV; occupation 0 (buffer; less accurate)
+k8 [-0.5, -0.5, -0.5]; weight 0.125000000000
+band 1: -0.123249188955 Ha = -3.353781285147 eV; occupation 2
+band 2: -0.017270807274 Ha = -0.469962607517 eV; occupation 2
+band 3: 0.182760669023 Ha = 4.973171155350 eV; occupation 2
+band 4: 0.195212288418 Ha = 5.311996980117 eV; occupation 2
+band 5: 0.286690359329 Ha = 7.801242100704 eV; occupation 0 (buffer; less accurate)
+band 6: 0.349443060311 Ha = 9.508830085102 eV; occupation 0 (buffer; less accurate)
+band 7: 0.352690659089 Ha = 9.597201749830 eV; occupation 0 (buffer; less accurate)
+band 8: 0.513965778449 Ha = 13.985721314591 eV; occupation 0 (buffer; less accurate)
+HOMO/LUMO gap: direct 0.076782606086 Ha = 2.089361151181 eV at k1; indirect 0.007944122089 Ha = 0.216170574541 eV (HOMO k1, LUMO k6)
+converged
+Total wall: 25.291826 s; setup: 0.035511 s; phases: {"density_s":9.96671131,"diagonalization_s":0.272285003,"mixing_s":0.023324931,"potential_s":10.799676267,"total_energy_s":0.054427628}
+FFT/H psi included in enclosing phases; not separately measured.
+
+Cartesian forces (-dE/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   1.571512639e-3   1.215538538e-2   6.104780142e-3
+    2  -1.570142550e-3  -1.215167414e-2  -6.105535158e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-0.0002563012877382164, 5.0745324943180425e-5, 3.2491041004688256e-5], [5.0745324943180425e-5, -0.00032761496351170504, 3.9227845257932734e-5], [3.2491041004688256e-5, 3.9227845257932734e-5, -0.0002688719221799037]]
+Pressure (-trace/3): 2.842627244766e-4 Ha/Bohr^3

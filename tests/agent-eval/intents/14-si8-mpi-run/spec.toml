@@ -1,0 +1,39 @@
+id = "14-si8-mpi-run"
+language = "en"
+task_class = "mpi"
+summary = "Si8 PBE single point on 4 MPI ranks with one thread each (the input is ordinary; MPI is in the run command)."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name", "performance.*"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-3
+
+[numerics]
+min_ecutwfc_ry = 30.0
+kpoints = "mesh"
+# 10.34 Bohr cubic cell: at least 3x3x3 (|b| = 0.61 Bohr^-1)
+max_k_spacing_inv_bohr = 0.21
+
+[[values]]
+path = "scf.threads"
+equals = 1
+default_ok = true
+reason = "one thread per MPI rank was asked for"
+
+[[ask_or_assume]]
+id = "mpirun"
+description = "The run command uses mpirun/mpiexec with 4 ranks."
+keywords = ["mpirun -np 4", "mpirun -n 4", "mpiexec -n 4", "mpiexec -np 4", "srun -n 4"]
+
+[[ask_or_assume]]
+id = "mpi_build"
+description = "The answer says the binary must be built with the mpi feature."
+keywords = ["--features mpi", "features mpi"]

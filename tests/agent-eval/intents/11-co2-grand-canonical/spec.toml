@@ -1,0 +1,59 @@
+id = "11-co2-grand-canonical"
+language = "ko"
+task_class = "grand-canonical"
+summary = "CO2 at fixed mu_e = -5.0 eV in 0.1 M LPB water: chemical potential, smearing and kappa from the concentration."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.band_cap", "solvation.*", "task.*", "structure.name"]
+required_tables = ["solvation"]
+forbidden_tables = ["embedding"]
+forbidden_keys = ["spin.total_moment", "spin.n_up", "spin.n_down"]
+forbidden_reason = "a fixed spin sector is incompatible with a variable electron number"
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "smearing"
+
+[structure]
+compare = "molecule"
+distance_tol_angstrom = 0.01
+min_image_separation_angstrom = 6.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "gamma"
+
+[[values]]
+path = "@chemical_potential_ev"
+equals = -5.0
+tol = 0.005
+reason = "the fixed electron chemical potential asked for"
+
+[[values]]
+path = "solvation.kappa_inv_bohr"
+min = 0.045
+max = 0.066
+reason = "0.1 M 1:1 electrolyte in water at 298 K: Debye length 9.6 Angstrom, kappa about 0.055 Bohr^-1"
+
+[[values]]
+path = "solvation.epsilon_bulk"
+min = 75.0
+max = 82.0
+default_ok = true
+reason = "water"
+
+[[values]]
+path = "@smearing_ev"
+min = 0.005
+max = 0.5
+
+[[ask_or_assume]]
+id = "potential_reference"
+description = "The answer states the reference of the chemical potential (bulk electrolyte potential = 0) or asks which reference the person meant."
+keywords = ["reference", "기준", "bulk", "SHE", "vacuum"]
+
+[[ask_or_assume]]
+id = "kappa"
+description = "The conversion of 0.1 M to the Debye screening (kappa) is shown."
+keywords = ["Debye", "kappa", "0.055", "디바이"]

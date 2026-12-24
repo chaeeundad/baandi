@@ -1,0 +1,242 @@
+[
+  {
+    "case": "sigma0.0-root-np2",
+    "sigma_bohr": 0.0,
+    "mode": "root",
+    "ranks": 2,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "2",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.0-root-np2",
+    "exit_code": 0,
+    "elapsed_s": 4.32176408264786,
+    "hashes": {
+      "input.toml": "22bc48d693745a50bb22f7f9cd284983843c58c5765923f31df7409286354fcf",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.0-collective-np2",
+    "sigma_bohr": 0.0,
+    "mode": "collective",
+    "ranks": 2,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "2",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.0-collective-np2",
+    "exit_code": 0,
+    "elapsed_s": 7.320065401494503,
+    "hashes": {
+      "input.toml": "9c189603aea5aaf5d0b8a875aab8879cce0d13a64481e3a69ed2553646e9e16d",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.0-root-np4",
+    "sigma_bohr": 0.0,
+    "mode": "root",
+    "ranks": 4,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "4",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.0-root-np4",
+    "exit_code": 0,
+    "elapsed_s": 4.924883174709976,
+    "hashes": {
+      "input.toml": "22bc48d693745a50bb22f7f9cd284983843c58c5765923f31df7409286354fcf",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.0-collective-np4",
+    "sigma_bohr": 0.0,
+    "mode": "collective",
+    "ranks": 4,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "4",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.0-collective-np4",
+    "exit_code": 0,
+    "elapsed_s": 4.344380700960755,
+    "hashes": {
+      "input.toml": "9c189603aea5aaf5d0b8a875aab8879cce0d13a64481e3a69ed2553646e9e16d",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.4-root-np2",
+    "sigma_bohr": 0.4,
+    "mode": "root",
+    "ranks": 2,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "2",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.4-root-np2",
+    "exit_code": 0,
+    "elapsed_s": 3.239514105953276,
+    "hashes": {
+      "input.toml": "546d6bfefdf34d93520e978bdc1f09478bd63403814cfd4a37e12ead0cf8e313",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.4-collective-np2",
+    "sigma_bohr": 0.4,
+    "mode": "collective",
+    "ranks": 2,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "2",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.4-collective-np2",
+    "exit_code": 0,
+    "elapsed_s": 2.945925321429968,
+    "hashes": {
+      "input.toml": "cd7f634107f56ad1057c06fb698d63ddb71b6b2cc0230273ddca923b38259910",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.4-root-np4",
+    "sigma_bohr": 0.4,
+    "mode": "root",
+    "ranks": 4,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "4",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.4-root-np4",
+    "exit_code": 0,
+    "elapsed_s": 3.4387566978111863,
+    "hashes": {
+      "input.toml": "546d6bfefdf34d93520e978bdc1f09478bd63403814cfd4a37e12ead0cf8e313",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  },
+  {
+    "case": "sigma0.4-collective-np4",
+    "sigma_bohr": 0.4,
+    "mode": "collective",
+    "ranks": 4,
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "4",
+      "/home/work/test/cq177-validation/baandi",
+      "ces",
+      "input.toml",
+      "--output-dir",
+      "out"
+    ],
+    "cwd": "/home/work/test/cq177-validation/real/sigma0.4-collective-np4",
+    "exit_code": 0,
+    "elapsed_s": 3.6189029114320874,
+    "hashes": {
+      "input.toml": "cd7f634107f56ad1057c06fb698d63ddb71b6b2cc0230273ddca923b38259910",
+      "He.xml": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+      "solvent.in": "7b4f2ff87bdabc3e4aef0c0bd7ccc3fadaeafe595e50e96dc90f528c87606573"
+    }
+  }
+]

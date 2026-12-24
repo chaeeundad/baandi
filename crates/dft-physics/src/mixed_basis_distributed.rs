@@ -293,44 +293,52 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
     pool: Arc<WorkerPool>,
 ) -> Result<ForcePair, MixedBasisError> {
     let nb_total = psi_aug.cols();
-    if psi_aug.rows() != space.n_aug()
-        || basis_aug.momenta().len() != space.n_aug()
-        || eigenvalues.len() != nb_total
-        || occupations.len() != nb_total
-        || aug_range.end > space.n_aug()
-        || aug_range.start > aug_range.end
-    {
-        return Err(MixedBasisError::Shape(format!(
-            "nonlocal_and_pulay_forces_at_k_distributed shape mismatch: psi={}x{}, n_aug={}, evals={}, occ={}, range={:?}",
-            psi_aug.rows(),
-            nb_total,
-            space.n_aug(),
-            eigenvalues.len(),
-            occupations.len(),
-            aug_range,
-        )));
-    }
-    if let Some(u) = u_mixed
-        && (u.rows() != space.n_mixed() || u.cols() != nb_total)
-    {
-        return Err(MixedBasisError::Shape(format!(
-            "nonlocal_and_pulay_forces_at_k_distributed u_mixed shape mismatch: {}x{}, expected {}x{}",
-            u.rows(),
-            u.cols(),
-            space.n_mixed(),
-            nb_total,
-        )));
-    }
-    if !weight_k.is_finite()
-        || weight_k < 0.0
-        || eigenvalues.iter().any(|x| !x.is_finite())
-        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
-    {
-        return Err(MixedBasisError::NonFinite(
-            "nonlocal_and_pulay_forces_at_k_distributed received invalid weight, eigenvalue, or occupation"
-                .into(),
-        ));
-    }
+    let local_validation: Result<(), MixedBasisError> = (|| {
+        if psi_aug.rows() != space.n_aug()
+            || basis_aug.momenta().len() != space.n_aug()
+            || eigenvalues.len() != nb_total
+            || occupations.len() != nb_total
+            || aug_range.end > space.n_aug()
+            || aug_range.start > aug_range.end
+        {
+            return Err(MixedBasisError::Shape(format!(
+                "nonlocal_and_pulay_forces_at_k_distributed shape mismatch: psi={}x{}, n_aug={}, evals={}, occ={}, range={:?}",
+                psi_aug.rows(),
+                nb_total,
+                space.n_aug(),
+                eigenvalues.len(),
+                occupations.len(),
+                aug_range,
+            )));
+        }
+        if let Some(u) = u_mixed
+            && (u.rows() != space.n_mixed() || u.cols() != nb_total)
+        {
+            return Err(MixedBasisError::Shape(format!(
+                "nonlocal_and_pulay_forces_at_k_distributed u_mixed shape mismatch: {}x{}, expected {}x{}",
+                u.rows(),
+                u.cols(),
+                space.n_mixed(),
+                nb_total,
+            )));
+        }
+        if !weight_k.is_finite()
+            || weight_k < 0.0
+            || eigenvalues.iter().any(|x| !x.is_finite())
+            || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+        {
+            return Err(MixedBasisError::NonFinite(
+                "nonlocal_and_pulay_forces_at_k_distributed received invalid weight, eigenvalue, or occupation"
+                    .into(),
+            ));
+        }
+        Ok(())
+    })();
+    agree_mb_result(
+        comm,
+        local_validation,
+        "nonlocal_and_pulay_forces_at_k_distributed validation",
+    )?;
 
     let n_atoms_grouped = nl_aug_owned.atoms().len();
     let n_atoms_space = space.n_atoms();

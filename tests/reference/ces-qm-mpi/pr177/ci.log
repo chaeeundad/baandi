@@ -1,0 +1,754 @@
+Lean proof and axiom audit	Set up job	﻿2026-12-04T04:05:45.4999045Z Current runner version: '2.338.2'
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5024967Z ##[group]Runner Image Provisioner
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5025851Z Hosted Compute Agent
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5027000Z Version: 20261111.635
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5027876Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5028685Z Build Date: 2026-11-11T01:49:01Z
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5029414Z Worker ID: {55d4d11f-3638-4787-b00f-6a2c79cab025}
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5030147Z Region: northcentralus
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5030826Z Cloud: Azure
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5031417Z ##[endgroup]
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5033407Z ##[group]Operating System
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5034096Z Ubuntu
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5034657Z 24.04.5
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5035307Z LTS
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5035846Z ##[endgroup]
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5036445Z ##[group]Runner Image
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5037330Z Image: ubuntu-24.04
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5038018Z Version: 20261129.29.1
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5039210Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5041136Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5042137Z ##[endgroup]
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5043338Z ##[group]GITHUB_TOKEN Permissions
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5045525Z Contents: read
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5046276Z Metadata: read
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5046887Z ##[endgroup]
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5049352Z Secret source: Actions
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5050462Z Cache mode: write
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5051237Z Prepare workflow directory
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5589636Z Prepare all required actions
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.5663112Z Getting action download info
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:45.8210953Z Download action repository 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683' (SHA:11bd71901bbe5b1630ceea73d27597364c9af683)
+Lean proof and axiom audit	Set up job	2026-12-04T04:05:46.0173417Z Complete job name: Lean proof and axiom audit
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	﻿2026-12-04T04:05:46.1023238Z ##[group]Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1024345Z with:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1024791Z   fetch-depth: 0
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1025263Z   persist-credentials: false
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1025796Z   repository: chaeeundad/baandi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1029895Z   token: ***
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1030350Z   ssh-strict: true
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1030787Z   ssh-user: git
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1031217Z   clean: true
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1031673Z   sparse-checkout-cone-mode: true
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1032196Z   fetch-tags: false
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1032636Z   show-progress: true
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1033081Z   lfs: false
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1033488Z   submodules: false
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1033937Z   set-safe-directory: true
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1034661Z env:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1035157Z   PR_BASE: 96d06ba46d0002bfd9dc16d9fb7b3706f81d674a
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1035826Z   PR_HEAD: dc78d4d43664387a7c8e06fb823d1d08bce71fa2
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.1036420Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3984537Z Syncing repository: chaeeundad/baandi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3987722Z ##[group]Getting Git version info
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3989093Z Working directory is '/home/runner/work/baandi/baandi'
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3990926Z [command]/usr/bin/git version
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4084246Z git version 2.56.1
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4115213Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4122909Z Temporarily overriding HOME='/home/runner/work/_temp/e58b1213-581f-44f3-ae24-cf4518308e8e' before making global git config changes
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4125435Z Adding repository directory to the temporary git global config as a safe directory
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4127881Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/baandi/baandi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4183440Z Deleting the contents of '/home/runner/work/baandi/baandi'
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4188406Z ##[group]Initializing the repository
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4192769Z [command]/usr/bin/git init /home/runner/work/baandi/baandi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4323377Z hint: Using 'master' as the name for the initial branch. This default branch name
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4333122Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4335218Z hint: to use in all of your new repositories, which will suppress this warning,
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4336159Z hint: call:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4336784Z hint:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4337958Z hint: 	git config --global init.defaultBranch <name>
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4339253Z hint:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4339998Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4341130Z hint: 'development'. The just-created branch can be renamed via this command:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4342063Z hint:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4342666Z hint: 	git branch -m <name>
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4343380Z hint:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4344504Z hint: Disable this message with "git config set advice.defaultBranchName false"
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4345683Z Initialized empty Git repository in /home/runner/work/baandi/baandi/.git/
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4348540Z [command]/usr/bin/git remote add origin https://github.com/chaeeundad/baandi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4421916Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4423408Z ##[group]Disabling automatic garbage collection
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4424449Z [command]/usr/bin/git config --local gc.auto 0
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4460340Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4461941Z ##[group]Setting up auth
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4468354Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4517022Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.4991273Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.5041899Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.5311144Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.5369570Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.5371030Z ##[group]Fetching the repository
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.5385191Z [command]/usr/bin/git -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +ebe05544a85e570707eeae3973981e275b9fd333:refs/remotes/pull/184/merge
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2912132Z From https://github.com/chaeeundad/baandi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2915524Z  * [new branch]        bisect/267ee73e                          -> origin/bisect/267ee73e
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2918259Z  * [new branch]        bisect/a5ce9cf4                          -> origin/bisect/a5ce9cf4
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2920088Z  * [new branch]        bisect/b0e5c674                          -> origin/bisect/b0e5c674
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2922083Z  * [new branch]        cand-davidson-bench                      -> origin/cand-davidson-bench
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2924292Z  * [new branch]        cand-harden2                             -> origin/cand-harden2
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2926512Z  * [new branch]        cand-verify-half                         -> origin/cand-verify-half
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2929253Z  * [new branch]        claude-main/i165-mpi-single-entry        -> origin/claude-main/i165-mpi-single-entry
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2931828Z  * [new branch]        claude-main/i176-hi-mcp-race             -> origin/claude-main/i176-hi-mcp-race
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2934208Z  * [new branch]        codex/ces-qm-mpi                         -> origin/codex/ces-qm-mpi
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2936952Z  * [new branch]        codex/crpa-reuse-nscf                    -> origin/codex/crpa-reuse-nscf
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2939285Z  * [new branch]        codex/paw-need                           -> origin/codex/paw-need
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2941498Z  * [new branch]        codex/pw-gamma-rss-142                   -> origin/codex/pw-gamma-rss-142
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2944007Z  * [new branch]        codex/pwao-audit-repro                   -> origin/codex/pwao-audit-repro
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2946798Z  * [new branch]        codex/pwao-baseline                      -> origin/codex/pwao-baseline
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2949938Z  * [new branch]        codex/pwao-fixed-spin                    -> origin/codex/pwao-fixed-spin
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2952874Z  * [new branch]        codex/validate-177-collective            -> origin/codex/validate-177-collective
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2955913Z  * [new branch]        dev08/acwf-smoke2-records                -> origin/dev08/acwf-smoke2-records
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2958927Z  * [new branch]        dev08/kslab-ab-records                   -> origin/dev08/kslab-ab-records
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2961817Z  * [new branch]        dev08/nc-xc-perf-2026-12-02              -> origin/dev08/nc-xc-perf-2026-12-02
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2964881Z  * [new branch]        dev08/paw-s3-scf-vs-qe76                 -> origin/dev08/paw-s3-scf-vs-qe76
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2968236Z  * [new branch]        dev08/paw-speed-perf-2026-12-02          -> origin/dev08/paw-speed-perf-2026-12-02
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2971737Z  * [new branch]        dev08/qe76-uspp-paw-reference            -> origin/dev08/qe76-uspp-paw-reference
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2975067Z  * [new branch]        dev08/srvo3-crpa-followups               -> origin/dev08/srvo3-crpa-followups
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2978636Z  * [new branch]        dev08/uspp-paw-qe-conventions            -> origin/dev08/uspp-paw-qe-conventions
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2981993Z  * [new branch]        dev08/uspp-s1-sweep-records              -> origin/dev08/uspp-s1-sweep-records
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2985244Z  * [new branch]        dev08/uspp-s2d-baandi-vs-qe76            -> origin/dev08/uspp-s2d-baandi-vs-qe76
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2988796Z  * [new branch]        docs/ces2-jacs-au-2025-artifact          -> origin/docs/ces2-jacs-au-2025-artifact
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2991950Z  * [new branch]        docs/mcp-3d-viz-and-skill                -> origin/docs/mcp-3d-viz-and-skill
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2995505Z  * [new branch]        docs/readme-multiscale-status            -> origin/docs/readme-multiscale-status
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.2999212Z  * [new branch]        docs/roadmap-capability-milestones       -> origin/docs/roadmap-capability-milestones
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3004332Z  * [new branch]        dot/artifact-report-notebooks            -> origin/dot/artifact-report-notebooks
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3008514Z  * [new branch]        dot/artifacts-verification-notebook      -> origin/dot/artifacts-verification-notebook
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3012612Z  * [new branch]        dot/community-status-2026-12-03          -> origin/dot/community-status-2026-12-03
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3015857Z  * [new branch]        dot/paw-measure-ticket                   -> origin/dot/paw-measure-ticket
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3019334Z  * [new branch]        dot/readme-ces-development-status        -> origin/dot/readme-ces-development-status
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3022930Z  * [new branch]        dot/readme-roadmap-progress              -> origin/dot/readme-roadmap-progress
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3026122Z  * [new branch]        dot/source-comment-cleanup               -> origin/dot/source-comment-cleanup
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3029335Z  * [new branch]        exp/tabpfn-scf                           -> origin/exp/tabpfn-scf
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3032154Z  * [new branch]        feat/pwao-s3-hubbard                     -> origin/feat/pwao-s3-hubbard
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3035377Z  * [new branch]        feat/pwao-s4a-postscf-workflows          -> origin/feat/pwao-s4a-postscf-workflows
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3039003Z  * [new branch]        feat/pwao-s4b-checkpoint-restart         -> origin/feat/pwao-s4b-checkpoint-restart
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3042215Z  * [new branch]        feat/pwao-s4c-symmetry                   -> origin/feat/pwao-s4c-symmetry
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3045125Z  * [new branch]        feat/pwao-s5-stress                      -> origin/feat/pwao-s5-stress
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3048674Z  * [new branch]        fix/ces2-bj-r0-and-finite-t-volumetric   -> origin/fix/ces2-bj-r0-and-finite-t-volumetric
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3052559Z  * [new branch]        fix/ces2-validation-bugs                 -> origin/fix/ces2-validation-bugs
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3056025Z  * [new branch]        fix/nc-dual-grid-forces-nlcc-hint        -> origin/fix/nc-dual-grid-forces-nlcc-hint
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3059879Z  * [new branch]        gate/dftu-main-080690b2                  -> origin/gate/dftu-main-080690b2
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3062549Z  * [new branch]        gate/g2b                                 -> origin/gate/g2b
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3064881Z  * [new branch]        gate/gen                                 -> origin/gate/gen
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3067380Z  * [new branch]        gate/gen10                               -> origin/gate/gen10
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3070010Z  * [new branch]        gate/gen11                               -> origin/gate/gen11
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3072432Z  * [new branch]        gate/gen12                               -> origin/gate/gen12
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3074869Z  * [new branch]        gate/gen13                               -> origin/gate/gen13
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3077419Z  * [new branch]        gate/gen14                               -> origin/gate/gen14
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3079892Z  * [new branch]        gate/gen15                               -> origin/gate/gen15
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3082296Z  * [new branch]        gate/gen16                               -> origin/gate/gen16
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3085193Z  * [new branch]        gate/gen17                               -> origin/gate/gen17
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3089014Z  * [new branch]        gate/gen18                               -> origin/gate/gen18
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3092666Z  * [new branch]        gate/gen19                               -> origin/gate/gen19
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3095325Z  * [new branch]        gate/gen2                                -> origin/gate/gen2
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3098039Z  * [new branch]        gate/gen20                               -> origin/gate/gen20
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3100786Z  * [new branch]        gate/gen21                               -> origin/gate/gen21
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3103162Z  * [new branch]        gate/gen22                               -> origin/gate/gen22
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3105545Z  * [new branch]        gate/gen23                               -> origin/gate/gen23
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3108248Z  * [new branch]        gate/gen24                               -> origin/gate/gen24
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3110748Z  * [new branch]        gate/gen25                               -> origin/gate/gen25
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3113115Z  * [new branch]        gate/gen26                               -> origin/gate/gen26
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3115491Z  * [new branch]        gate/gen27                               -> origin/gate/gen27
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3118068Z  * [new branch]        gate/gen28                               -> origin/gate/gen28
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3120480Z  * [new branch]        gate/gen28b                              -> origin/gate/gen28b
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3122906Z  * [new branch]        gate/gen29                               -> origin/gate/gen29
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3125305Z  * [new branch]        gate/gen3                                -> origin/gate/gen3
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3127857Z  * [new branch]        gate/gen30                               -> origin/gate/gen30
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3130252Z  * [new branch]        gate/gen31                               -> origin/gate/gen31
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3132674Z  * [new branch]        gate/gen31b                              -> origin/gate/gen31b
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3135065Z  * [new branch]        gate/gen32                               -> origin/gate/gen32
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3137696Z  * [new branch]        gate/gen33                               -> origin/gate/gen33
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3140135Z  * [new branch]        gate/gen34                               -> origin/gate/gen34
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3142522Z  * [new branch]        gate/gen35                               -> origin/gate/gen35
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3145120Z  * [new branch]        gate/gen36                               -> origin/gate/gen36
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3147699Z  * [new branch]        gate/gen37                               -> origin/gate/gen37
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3150071Z  * [new branch]        gate/gen38                               -> origin/gate/gen38
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3152448Z  * [new branch]        gate/gen39                               -> origin/gate/gen39
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3154775Z  * [new branch]        gate/gen4                                -> origin/gate/gen4
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3157176Z  * [new branch]        gate/gen40                               -> origin/gate/gen40
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3159616Z  * [new branch]        gate/gen41                               -> origin/gate/gen41
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3161916Z  * [new branch]        gate/gen42                               -> origin/gate/gen42
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3164387Z  * [new branch]        gate/gen43                               -> origin/gate/gen43
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3166747Z  * [new branch]        gate/gen44                               -> origin/gate/gen44
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3169285Z  * [new branch]        gate/gen45                               -> origin/gate/gen45
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3171606Z  * [new branch]        gate/gen46                               -> origin/gate/gen46
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3173912Z  * [new branch]        gate/gen46b                              -> origin/gate/gen46b
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3176198Z  * [new branch]        gate/gen47                               -> origin/gate/gen47
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3178655Z  * [new branch]        gate/gen48                               -> origin/gate/gen48
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3180936Z  * [new branch]        gate/gen49                               -> origin/gate/gen49
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3183169Z  * [new branch]        gate/gen5                                -> origin/gate/gen5
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3185410Z  * [new branch]        gate/gen50                               -> origin/gate/gen50
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3188184Z  * [new branch]        gate/gen51                               -> origin/gate/gen51
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3190449Z  * [new branch]        gate/gen52                               -> origin/gate/gen52
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3192684Z  * [new branch]        gate/gen53                               -> origin/gate/gen53
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3194929Z  * [new branch]        gate/gen54                               -> origin/gate/gen54
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3197286Z  * [new branch]        gate/gen55                               -> origin/gate/gen55
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3199516Z  * [new branch]        gate/gen56                               -> origin/gate/gen56
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3201728Z  * [new branch]        gate/gen57                               -> origin/gate/gen57
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3203973Z  * [new branch]        gate/gen58                               -> origin/gate/gen58
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3206234Z  * [new branch]        gate/gen59                               -> origin/gate/gen59
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3208587Z  * [new branch]        gate/gen6                                -> origin/gate/gen6
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3210815Z  * [new branch]        gate/gen60                               -> origin/gate/gen60
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3213067Z  * [new branch]        gate/gen61                               -> origin/gate/gen61
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3215288Z  * [new branch]        gate/gen62                               -> origin/gate/gen62
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3217741Z  * [new branch]        gate/gen63                               -> origin/gate/gen63
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3220028Z  * [new branch]        gate/gen64                               -> origin/gate/gen64
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3222252Z  * [new branch]        gate/gen65                               -> origin/gate/gen65
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3224501Z  * [new branch]        gate/gen66                               -> origin/gate/gen66
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3226735Z  * [new branch]        gate/gen67                               -> origin/gate/gen67
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3229428Z  * [new branch]        gate/gen68                               -> origin/gate/gen68
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3231688Z  * [new branch]        gate/gen69                               -> origin/gate/gen69
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3233923Z  * [new branch]        gate/gen7                                -> origin/gate/gen7
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3236139Z  * [new branch]        gate/gen70                               -> origin/gate/gen70
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3238670Z  * [new branch]        gate/gen70-r1inputs                      -> origin/gate/gen70-r1inputs
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3241076Z  * [new branch]        gate/gen71                               -> origin/gate/gen71
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3243310Z  * [new branch]        gate/gen72                               -> origin/gate/gen72
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3245532Z  * [new branch]        gate/gen73                               -> origin/gate/gen73
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3247903Z  * [new branch]        gate/gen74                               -> origin/gate/gen74
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3250141Z  * [new branch]        gate/gen75                               -> origin/gate/gen75
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3252363Z  * [new branch]        gate/gen76                               -> origin/gate/gen76
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3254577Z  * [new branch]        gate/gen77                               -> origin/gate/gen77
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3256765Z  * [new branch]        gate/gen78                               -> origin/gate/gen78
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3259077Z  * [new branch]        gate/gen79                               -> origin/gate/gen79
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3261243Z  * [new branch]        gate/gen8                                -> origin/gate/gen8
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3263419Z  * [new branch]        gate/gen80                               -> origin/gate/gen80
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3265589Z  * [new branch]        gate/gen81                               -> origin/gate/gen81
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3268107Z  * [new branch]        gate/gen82                               -> origin/gate/gen82
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3270314Z  * [new branch]        gate/gen83                               -> origin/gate/gen83
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3272518Z  * [new branch]        gate/gen84                               -> origin/gate/gen84
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3274682Z  * [new branch]        gate/gen85                               -> origin/gate/gen85
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3276861Z  * [new branch]        gate/gen86                               -> origin/gate/gen86
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3279151Z  * [new branch]        gate/gen87                               -> origin/gate/gen87
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3281335Z  * [new branch]        gate/gen88                               -> origin/gate/gen88
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3283506Z  * [new branch]        gate/gen89                               -> origin/gate/gen89
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3285663Z  * [new branch]        gate/gen9                                -> origin/gate/gen9
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3288098Z  * [new branch]        gate/integ-2026-12-03                    -> origin/gate/integ-2026-12-03
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3290561Z  * [new branch]        gate/prelax-p1                           -> origin/gate/prelax-p1
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3292931Z  * [new branch]        gate/r2-velcheck                         -> origin/gate/r2-velcheck
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3295230Z  * [new branch]        gate/rpa-r3                              -> origin/gate/rpa-r3
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3297464Z  * [new branch]        main                                     -> origin/main
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3299811Z  * [new branch]        orch/author-attribution                  -> origin/orch/author-attribution
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3302433Z  * [new branch]        orch/codex-handoff-c4                    -> origin/orch/codex-handoff-c4
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3305067Z  * [new branch]        orch/dev08-toolchain-doc                 -> origin/orch/dev08-toolchain-doc
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3307815Z  * [new branch]        orch/hi-env-switches                     -> origin/orch/hi-env-switches
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3310362Z  * [new branch]        orch/intent-i2-guide                     -> origin/orch/intent-i2-guide
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3313029Z  * [new branch]        orch/intent-i6-eval                      -> origin/orch/intent-i6-eval
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3315726Z  * [new branch]        orch/nc-xc-polarized-default             -> origin/orch/nc-xc-polarized-default
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3318454Z  * [new branch]        orch/nc-xc-unpol                         -> origin/orch/nc-xc-unpol
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3321013Z  * [new branch]        orch/paw-onecentre-speed                 -> origin/orch/paw-onecentre-speed
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3323664Z  * [new branch]        orch/paw-s3-onecentre                    -> origin/orch/paw-s3-onecentre
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3326083Z  * [new branch]        orch/paw-s3-scf                          -> origin/orch/paw-s3-scf
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3328614Z  * [new branch]        orch/paw-speed-onmain                    -> origin/orch/paw-speed-onmain
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3331310Z  * [new branch]        orch/qe-compare-conventions              -> origin/orch/qe-compare-conventions
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3334094Z  * [new branch]        orch/readme-owner-session                -> origin/orch/readme-owner-session
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3336694Z  * [new branch]        orch/trackc-oracles                      -> origin/orch/trackc-oracles
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3339279Z  * [new branch]        orch/uspp-qij-diag                       -> origin/orch/uspp-qij-diag
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3341636Z  * [new branch]        orch/uspp-s2a                            -> origin/orch/uspp-s2a
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3343894Z  * [new branch]        orch/uspp-s2b                            -> origin/orch/uspp-s2b
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3346155Z  * [new branch]        orch/uspp-s2c                            -> origin/orch/uspp-s2c
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3349030Z  * [new branch]        perf/pwao-block-operator-and-solver      -> origin/perf/pwao-block-operator-and-solver
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3352220Z  * [new branch]        perf/pwao-forces-nl-dist-141             -> origin/perf/pwao-forces-nl-dist-141
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3354894Z  * [new branch]        perf/pwao-mpi-161                        -> origin/perf/pwao-mpi-161
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3357447Z  * [new branch]        r1-protocol-fix                          -> origin/r1-protocol-fix
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3360103Z  * [new branch]        research/track-b-gate2-proto             -> origin/research/track-b-gate2-proto
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3362914Z  * [new branch]        research/track-b-gate4-scf               -> origin/research/track-b-gate4-scf
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3365772Z  * [new branch]        research/track-b-phase-b2-gcdft          -> origin/research/track-b-phase-b2-gcdft
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3368586Z  * [new branch]        roadmap-progress                         -> origin/roadmap-progress
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3371190Z  * [new branch]        task/P10J-PERSISTENT-POOL                -> origin/task/P10J-PERSISTENT-POOL
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3373856Z  * [new branch]        task/P10K-SYNC-AND-GLUE                  -> origin/task/P10K-SYNC-AND-GLUE
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3376585Z  * [new branch]        task/P10L-WORKER-UTILIZATION             -> origin/task/P10L-WORKER-UTILIZATION
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3379472Z  * [new branch]        task/P10M-ORTHONORMALIZE                 -> origin/task/P10M-ORTHONORMALIZE
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3382192Z  * [new branch]        task/P14B-GEMM-ACCOUNTING                -> origin/task/P14B-GEMM-ACCOUNTING
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3384860Z  * [new branch]        task/P15B-NONLOCAL-BLOCK                 -> origin/task/P15B-NONLOCAL-BLOCK
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3387939Z  * [new branch]        task/P33A-REAL-WORKSPACE-PARALLEL        -> origin/task/P33A-REAL-WORKSPACE-PARALLEL
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3390732Z  * [new branch]        task/README-REFRESH                      -> origin/task/README-REFRESH
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3393077Z  * [new branch]        task/rpa-r4a                             -> origin/task/rpa-r4a
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3395308Z  * [new branch]        task/rpa-r4b                             -> origin/task/rpa-r4b
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3398046Z  * [new branch]        trackb/kreduce-setup                     -> origin/trackb/kreduce-setup
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3400669Z  * [new branch]        trackc/ces-memory-session                -> origin/trackc/ces-memory-session
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3403438Z  * [new branch]        trackc/ces-mpi-and-ase-backend           -> origin/trackc/ces-mpi-and-ase-backend
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3406190Z  * [new branch]        trackc/ces-session-reuse                 -> origin/trackc/ces-session-reuse
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3408901Z  * [new branch]        trackc/rust-ces-lammps                   -> origin/trackc/rust-ces-lammps
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3411357Z  * [new branch]        ux/baandi-hi-mcp                         -> origin/ux/baandi-hi-mcp
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3413630Z  * [new ref]           ebe05544a85e570707eeae3973981e275b9fd333 -> pull/184/merge
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3418317Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3420111Z ##[group]Determining the checkout info
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3422123Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3423202Z [command]/usr/bin/git sparse-checkout disable
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3426606Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3504596Z ##[group]Checking out the ref
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3507683Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/184/merge
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9430349Z Note: switching to 'refs/remotes/pull/184/merge'.
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9430653Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9431197Z You are in 'detached HEAD' state. You can look around, make experimental
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9431688Z changes and commit them, and you can discard any commits you make in this
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9432159Z state without impacting any branches by switching back to a branch.
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9432435Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9432614Z If you want to create a new branch to retain commits you create, you may
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9433052Z do so (now or later) by using -c with the switch command. Example:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9433613Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9433742Z   git switch -c <new-branch-name>
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9433910Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9434032Z Or undo this operation with:
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9434187Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9434298Z   git switch -
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9434414Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9434622Z Turn off this advice by setting config variable advice.detachedHead to false
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9434928Z 
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9435268Z HEAD is now at ebe05544 Merge dc78d4d43664387a7c8e06fb823d1d08bce71fa2 into 96d06ba46d0002bfd9dc16d9fb7b3706f81d674a
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9496747Z ##[endgroup]
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9552018Z [command]/usr/bin/git log -1 --format=%H
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9589500Z ebe05544a85e570707eeae3973981e275b9fd333
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9600505Z ##[group]Removing auth
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9604884Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9647073Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9899370Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9939023Z http.https://github.com/.extraheader
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9949770Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9994885Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Lean proof and axiom audit	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.0241836Z ##[endgroup]
+Lean proof and axiom audit	Determine whether the Lean inputs changed	﻿2026-12-04T04:05:50.0458233Z ##[group]Run needed=true
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0458563Z ^[[36;1mneeded=true^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0458800Z ^[[36;1mif [[ -n "$PR_BASE" ]]; then^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0459366Z ^[[36;1m  if git diff --quiet "$PR_BASE" HEAD -- formal/ scripts/check_lean.sh .github/workflows/baandi-pr-checks.yml; then^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0460105Z ^[[36;1m    needed=false^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0460320Z ^[[36;1m  else^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0460501Z ^[[36;1m    rc=$?^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0460738Z ^[[36;1m    if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0461016Z ^[[36;1m  fi^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0461194Z ^[[36;1mfi^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0461408Z ^[[36;1mecho "needed=$needed" >> "$GITHUB_OUTPUT"^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0461705Z ^[[36;1mif [[ "$needed" = false ]]; then^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0462110Z ^[[36;1m  echo "Lean inputs unchanged; no Lean audit was run." >> "$GITHUB_STEP_SUMMARY"^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0462512Z ^[[36;1mfi^[[0m
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0508871Z shell: /usr/bin/bash -e {0}
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0509181Z env:
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0509415Z   PR_BASE: 96d06ba46d0002bfd9dc16d9fb7b3706f81d674a
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0509762Z   PR_HEAD: dc78d4d43664387a7c8e06fb823d1d08bce71fa2
+Lean proof and axiom audit	Determine whether the Lean inputs changed	2026-12-04T04:05:50.0510052Z ##[endgroup]
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	﻿2026-12-04T04:05:50.0799459Z Post job cleanup.
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1669752Z [command]/usr/bin/git version
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1715559Z git version 2.56.1
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1791960Z Temporarily overriding HOME='/home/runner/work/_temp/c8fc387c-103f-42c3-a2f5-92b452740386' before making global git config changes
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1793386Z Adding repository directory to the temporary git global config as a safe directory
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1798558Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/baandi/baandi
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1848198Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.1891857Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.2192801Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Lean proof and axiom audit	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:50.2245207Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Lean proof and axiom audit	Complete job	﻿2026-12-04T04:05:50.2704620Z Cleaning up orphan processes
+Lean proof and axiom audit	Complete job	2026-12-04T04:05:50.3132366Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+Rust and Python regressions	Set up job	﻿2026-12-04T04:05:45.4197204Z Current runner version: '2.338.2'
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4222049Z ##[group]Runner Image Provisioner
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4222916Z Hosted Compute Agent
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4223466Z Version: 20261111.635
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4224386Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4225136Z Build Date: 2026-11-11T01:49:01Z
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4225771Z Worker ID: {9fa2e293-de6b-4ea3-8cfa-817602adcf87}
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4226404Z Region: eastus3
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4226943Z Cloud: Azure
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4227454Z ##[endgroup]
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4228969Z ##[group]Operating System
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4229547Z Ubuntu
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4229996Z 24.04.5
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4230500Z LTS
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4230971Z ##[endgroup]
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4231495Z ##[group]Runner Image
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4232069Z Image: ubuntu-24.04
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4232581Z Version: 20261129.29.1
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4233547Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4235434Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4236328Z ##[endgroup]
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4237365Z ##[group]GITHUB_TOKEN Permissions
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4239493Z Contents: read
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4240072Z Metadata: read
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4240674Z ##[endgroup]
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4242714Z Secret source: Actions
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4243613Z Cache mode: write
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4244413Z Prepare workflow directory
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4748085Z Prepare all required actions
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.4820917Z Getting action download info
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.7308970Z Download action repository 'actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683' (SHA:11bd71901bbe5b1630ceea73d27597364c9af683)
+Rust and Python regressions	Set up job	2026-12-04T04:05:45.9426932Z Complete job name: Rust and Python regressions
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	﻿2026-12-04T04:05:46.0171905Z ##[group]Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0173079Z with:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0173631Z   fetch-depth: 0
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0174356Z   persist-credentials: false
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0174916Z   repository: chaeeundad/baandi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0178576Z   token: ***
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0179105Z   ssh-strict: true
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0179615Z   ssh-user: git
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0180106Z   clean: true
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0180657Z   sparse-checkout-cone-mode: true
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0181201Z   fetch-tags: false
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0181725Z   show-progress: true
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0182240Z   lfs: false
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0182706Z   submodules: false
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0183216Z   set-safe-directory: true
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0184458Z env:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0185042Z   PR_BASE: 96d06ba46d0002bfd9dc16d9fb7b3706f81d674a
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0185757Z   PR_HEAD: dc78d4d43664387a7c8e06fb823d1d08bce71fa2
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.0186429Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2608852Z Syncing repository: chaeeundad/baandi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2612833Z ##[group]Getting Git version info
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2614808Z Working directory is '/home/runner/work/baandi/baandi'
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2617146Z [command]/usr/bin/git version
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2662016Z git version 2.56.1
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2683292Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2698967Z Temporarily overriding HOME='/home/runner/work/_temp/9ffda673-784a-436f-a853-b5df6a90b0db' before making global git config changes
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2702026Z Adding repository directory to the temporary git global config as a safe directory
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2704649Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/baandi/baandi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2756173Z Deleting the contents of '/home/runner/work/baandi/baandi'
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2760107Z ##[group]Initializing the repository
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2765725Z [command]/usr/bin/git init /home/runner/work/baandi/baandi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2868530Z hint: Using 'master' as the name for the initial branch. This default branch name
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2871376Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2874183Z hint: to use in all of your new repositories, which will suppress this warning,
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2875889Z hint: call:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2876809Z hint:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2878003Z hint: 	git config --global init.defaultBranch <name>
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2879319Z hint:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2880606Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2882655Z hint: 'development'. The just-created branch can be renamed via this command:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2884419Z hint:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2885408Z hint: 	git branch -m <name>
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2886475Z hint:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2887874Z hint: Disable this message with "git config set advice.defaultBranchName false"
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2889464Z Initialized empty Git repository in /home/runner/work/baandi/baandi/.git/
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2893407Z [command]/usr/bin/git remote add origin https://github.com/chaeeundad/baandi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2939893Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2942054Z ##[group]Disabling automatic garbage collection
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2944400Z [command]/usr/bin/git config --local gc.auto 0
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2984828Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2986991Z ##[group]Setting up auth
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.2989326Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3028927Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3389034Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3429881Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3680091Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3725080Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3726215Z ##[group]Fetching the repository
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:46.3738322Z [command]/usr/bin/git -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +ebe05544a85e570707eeae3973981e275b9fd333:refs/remotes/pull/184/merge
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3370019Z From https://github.com/chaeeundad/baandi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3373028Z  * [new branch]        bisect/267ee73e                          -> origin/bisect/267ee73e
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3376102Z  * [new branch]        bisect/a5ce9cf4                          -> origin/bisect/a5ce9cf4
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3379071Z  * [new branch]        bisect/b0e5c674                          -> origin/bisect/b0e5c674
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3382292Z  * [new branch]        cand-davidson-bench                      -> origin/cand-davidson-bench
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3386000Z  * [new branch]        cand-harden2                             -> origin/cand-harden2
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3388985Z  * [new branch]        cand-verify-half                         -> origin/cand-verify-half
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3392820Z  * [new branch]        claude-main/i165-mpi-single-entry        -> origin/claude-main/i165-mpi-single-entry
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3397218Z  * [new branch]        claude-main/i176-hi-mcp-race             -> origin/claude-main/i176-hi-mcp-race
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3400926Z  * [new branch]        codex/ces-qm-mpi                         -> origin/codex/ces-qm-mpi
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3403082Z  * [new branch]        codex/crpa-reuse-nscf                    -> origin/codex/crpa-reuse-nscf
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3405436Z  * [new branch]        codex/paw-need                           -> origin/codex/paw-need
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3407752Z  * [new branch]        codex/pw-gamma-rss-142                   -> origin/codex/pw-gamma-rss-142
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3411064Z  * [new branch]        codex/pwao-audit-repro                   -> origin/codex/pwao-audit-repro
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3414106Z  * [new branch]        codex/pwao-baseline                      -> origin/codex/pwao-baseline
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3416722Z  * [new branch]        codex/pwao-fixed-spin                    -> origin/codex/pwao-fixed-spin
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3419529Z  * [new branch]        codex/validate-177-collective            -> origin/codex/validate-177-collective
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3422422Z  * [new branch]        dev08/acwf-smoke2-records                -> origin/dev08/acwf-smoke2-records
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3425284Z  * [new branch]        dev08/kslab-ab-records                   -> origin/dev08/kslab-ab-records
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3427963Z  * [new branch]        dev08/nc-xc-perf-2026-12-02              -> origin/dev08/nc-xc-perf-2026-12-02
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3430635Z  * [new branch]        dev08/paw-s3-scf-vs-qe76                 -> origin/dev08/paw-s3-scf-vs-qe76
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3433517Z  * [new branch]        dev08/paw-speed-perf-2026-12-02          -> origin/dev08/paw-speed-perf-2026-12-02
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3436921Z  * [new branch]        dev08/qe76-uspp-paw-reference            -> origin/dev08/qe76-uspp-paw-reference
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3440981Z  * [new branch]        dev08/srvo3-crpa-followups               -> origin/dev08/srvo3-crpa-followups
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3445416Z  * [new branch]        dev08/uspp-paw-qe-conventions            -> origin/dev08/uspp-paw-qe-conventions
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3450193Z  * [new branch]        dev08/uspp-s1-sweep-records              -> origin/dev08/uspp-s1-sweep-records
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3454371Z  * [new branch]        dev08/uspp-s2d-baandi-vs-qe76            -> origin/dev08/uspp-s2d-baandi-vs-qe76
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3457591Z  * [new branch]        docs/ces2-jacs-au-2025-artifact          -> origin/docs/ces2-jacs-au-2025-artifact
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3460523Z  * [new branch]        docs/mcp-3d-viz-and-skill                -> origin/docs/mcp-3d-viz-and-skill
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3464489Z  * [new branch]        docs/readme-multiscale-status            -> origin/docs/readme-multiscale-status
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3468128Z  * [new branch]        docs/roadmap-capability-milestones       -> origin/docs/roadmap-capability-milestones
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3471364Z  * [new branch]        dot/artifact-report-notebooks            -> origin/dot/artifact-report-notebooks
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3474795Z  * [new branch]        dot/artifacts-verification-notebook      -> origin/dot/artifacts-verification-notebook
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3478014Z  * [new branch]        dot/community-status-2026-12-03          -> origin/dot/community-status-2026-12-03
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3480891Z  * [new branch]        dot/paw-measure-ticket                   -> origin/dot/paw-measure-ticket
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3484152Z  * [new branch]        dot/readme-ces-development-status        -> origin/dot/readme-ces-development-status
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3487826Z  * [new branch]        dot/readme-roadmap-progress              -> origin/dot/readme-roadmap-progress
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3491496Z  * [new branch]        dot/source-comment-cleanup               -> origin/dot/source-comment-cleanup
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3494680Z  * [new branch]        exp/tabpfn-scf                           -> origin/exp/tabpfn-scf
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3497326Z  * [new branch]        feat/pwao-s3-hubbard                     -> origin/feat/pwao-s3-hubbard
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3500248Z  * [new branch]        feat/pwao-s4a-postscf-workflows          -> origin/feat/pwao-s4a-postscf-workflows
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3503576Z  * [new branch]        feat/pwao-s4b-checkpoint-restart         -> origin/feat/pwao-s4b-checkpoint-restart
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3506573Z  * [new branch]        feat/pwao-s4c-symmetry                   -> origin/feat/pwao-s4c-symmetry
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3509132Z  * [new branch]        feat/pwao-s5-stress                      -> origin/feat/pwao-s5-stress
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3512125Z  * [new branch]        fix/ces2-bj-r0-and-finite-t-volumetric   -> origin/fix/ces2-bj-r0-and-finite-t-volumetric
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3517162Z  * [new branch]        fix/ces2-validation-bugs                 -> origin/fix/ces2-validation-bugs
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3521558Z  * [new branch]        fix/nc-dual-grid-forces-nlcc-hint        -> origin/fix/nc-dual-grid-forces-nlcc-hint
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3524789Z  * [new branch]        gate/dftu-main-080690b2                  -> origin/gate/dftu-main-080690b2
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3527173Z  * [new branch]        gate/g2b                                 -> origin/gate/g2b
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3529243Z  * [new branch]        gate/gen                                 -> origin/gate/gen
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3531332Z  * [new branch]        gate/gen10                               -> origin/gate/gen10
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3533471Z  * [new branch]        gate/gen11                               -> origin/gate/gen11
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3535750Z  * [new branch]        gate/gen12                               -> origin/gate/gen12
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3537970Z  * [new branch]        gate/gen13                               -> origin/gate/gen13
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3540120Z  * [new branch]        gate/gen14                               -> origin/gate/gen14
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3542215Z  * [new branch]        gate/gen15                               -> origin/gate/gen15
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3544514Z  * [new branch]        gate/gen16                               -> origin/gate/gen16
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3546619Z  * [new branch]        gate/gen17                               -> origin/gate/gen17
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3548727Z  * [new branch]        gate/gen18                               -> origin/gate/gen18
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3550836Z  * [new branch]        gate/gen19                               -> origin/gate/gen19
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3552907Z  * [new branch]        gate/gen2                                -> origin/gate/gen2
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3555347Z  * [new branch]        gate/gen20                               -> origin/gate/gen20
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3557872Z  * [new branch]        gate/gen21                               -> origin/gate/gen21
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3559950Z  * [new branch]        gate/gen22                               -> origin/gate/gen22
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3562033Z  * [new branch]        gate/gen23                               -> origin/gate/gen23
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3564325Z  * [new branch]        gate/gen24                               -> origin/gate/gen24
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3566521Z  * [new branch]        gate/gen25                               -> origin/gate/gen25
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3568608Z  * [new branch]        gate/gen26                               -> origin/gate/gen26
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3570700Z  * [new branch]        gate/gen27                               -> origin/gate/gen27
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3572778Z  * [new branch]        gate/gen28                               -> origin/gate/gen28
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3575011Z  * [new branch]        gate/gen28b                              -> origin/gate/gen28b
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3577140Z  * [new branch]        gate/gen29                               -> origin/gate/gen29
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3579229Z  * [new branch]        gate/gen3                                -> origin/gate/gen3
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3581306Z  * [new branch]        gate/gen30                               -> origin/gate/gen30
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3583409Z  * [new branch]        gate/gen31                               -> origin/gate/gen31
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3585612Z  * [new branch]        gate/gen31b                              -> origin/gate/gen31b
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3587711Z  * [new branch]        gate/gen32                               -> origin/gate/gen32
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3589794Z  * [new branch]        gate/gen33                               -> origin/gate/gen33
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3591881Z  * [new branch]        gate/gen34                               -> origin/gate/gen34
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3594042Z  * [new branch]        gate/gen35                               -> origin/gate/gen35
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3596372Z  * [new branch]        gate/gen36                               -> origin/gate/gen36
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3598453Z  * [new branch]        gate/gen37                               -> origin/gate/gen37
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3600523Z  * [new branch]        gate/gen38                               -> origin/gate/gen38
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3602598Z  * [new branch]        gate/gen39                               -> origin/gate/gen39
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3604745Z  * [new branch]        gate/gen4                                -> origin/gate/gen4
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3606774Z  * [new branch]        gate/gen40                               -> origin/gate/gen40
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3608781Z  * [new branch]        gate/gen41                               -> origin/gate/gen41
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3610776Z  * [new branch]        gate/gen42                               -> origin/gate/gen42
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3612777Z  * [new branch]        gate/gen43                               -> origin/gate/gen43
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3614904Z  * [new branch]        gate/gen44                               -> origin/gate/gen44
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3616886Z  * [new branch]        gate/gen45                               -> origin/gate/gen45
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3618850Z  * [new branch]        gate/gen46                               -> origin/gate/gen46
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3620807Z  * [new branch]        gate/gen46b                              -> origin/gate/gen46b
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3622781Z  * [new branch]        gate/gen47                               -> origin/gate/gen47
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3624853Z  * [new branch]        gate/gen48                               -> origin/gate/gen48
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3626803Z  * [new branch]        gate/gen49                               -> origin/gate/gen49
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3628826Z  * [new branch]        gate/gen5                                -> origin/gate/gen5
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3631133Z  * [new branch]        gate/gen50                               -> origin/gate/gen50
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3633279Z  * [new branch]        gate/gen51                               -> origin/gate/gen51
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3635285Z  * [new branch]        gate/gen52                               -> origin/gate/gen52
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3637189Z  * [new branch]        gate/gen53                               -> origin/gate/gen53
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3639081Z  * [new branch]        gate/gen54                               -> origin/gate/gen54
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3640971Z  * [new branch]        gate/gen55                               -> origin/gate/gen55
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3642860Z  * [new branch]        gate/gen56                               -> origin/gate/gen56
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3644869Z  * [new branch]        gate/gen57                               -> origin/gate/gen57
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3646746Z  * [new branch]        gate/gen58                               -> origin/gate/gen58
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3648647Z  * [new branch]        gate/gen59                               -> origin/gate/gen59
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3650548Z  * [new branch]        gate/gen6                                -> origin/gate/gen6
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3652442Z  * [new branch]        gate/gen60                               -> origin/gate/gen60
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3654452Z  * [new branch]        gate/gen61                               -> origin/gate/gen61
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3656328Z  * [new branch]        gate/gen62                               -> origin/gate/gen62
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3658229Z  * [new branch]        gate/gen63                               -> origin/gate/gen63
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3660127Z  * [new branch]        gate/gen64                               -> origin/gate/gen64
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3662022Z  * [new branch]        gate/gen65                               -> origin/gate/gen65
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3664018Z  * [new branch]        gate/gen66                               -> origin/gate/gen66
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3665923Z  * [new branch]        gate/gen67                               -> origin/gate/gen67
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3668063Z  * [new branch]        gate/gen68                               -> origin/gate/gen68
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3669969Z  * [new branch]        gate/gen69                               -> origin/gate/gen69
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3671866Z  * [new branch]        gate/gen7                                -> origin/gate/gen7
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3673763Z  * [new branch]        gate/gen70                               -> origin/gate/gen70
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3675929Z  * [new branch]        gate/gen70-r1inputs                      -> origin/gate/gen70-r1inputs
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3677975Z  * [new branch]        gate/gen71                               -> origin/gate/gen71
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3679880Z  * [new branch]        gate/gen72                               -> origin/gate/gen72
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3681772Z  * [new branch]        gate/gen73                               -> origin/gate/gen73
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3683681Z  * [new branch]        gate/gen74                               -> origin/gate/gen74
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3685676Z  * [new branch]        gate/gen75                               -> origin/gate/gen75
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3687585Z  * [new branch]        gate/gen76                               -> origin/gate/gen76
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3689472Z  * [new branch]        gate/gen77                               -> origin/gate/gen77
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3691346Z  * [new branch]        gate/gen78                               -> origin/gate/gen78
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3693223Z  * [new branch]        gate/gen79                               -> origin/gate/gen79
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3695172Z  * [new branch]        gate/gen8                                -> origin/gate/gen8
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3697012Z  * [new branch]        gate/gen80                               -> origin/gate/gen80
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3698873Z  * [new branch]        gate/gen81                               -> origin/gate/gen81
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3700944Z  * [new branch]        gate/gen82                               -> origin/gate/gen82
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3702827Z  * [new branch]        gate/gen83                               -> origin/gate/gen83
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3704766Z  * [new branch]        gate/gen84                               -> origin/gate/gen84
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3706614Z  * [new branch]        gate/gen85                               -> origin/gate/gen85
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3708495Z  * [new branch]        gate/gen86                               -> origin/gate/gen86
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3710372Z  * [new branch]        gate/gen87                               -> origin/gate/gen87
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3712235Z  * [new branch]        gate/gen88                               -> origin/gate/gen88
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3714197Z  * [new branch]        gate/gen89                               -> origin/gate/gen89
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3716054Z  * [new branch]        gate/gen9                                -> origin/gate/gen9
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3718332Z  * [new branch]        gate/integ-2026-12-03                    -> origin/gate/integ-2026-12-03
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3720466Z  * [new branch]        gate/prelax-p1                           -> origin/gate/prelax-p1
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3722482Z  * [new branch]        gate/r2-velcheck                         -> origin/gate/r2-velcheck
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3724650Z  * [new branch]        gate/rpa-r3                              -> origin/gate/rpa-r3
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3726458Z  * [new branch]        main                                     -> origin/main
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3728479Z  * [new branch]        orch/author-attribution                  -> origin/orch/author-attribution
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3730743Z  * [new branch]        orch/codex-handoff-c4                    -> origin/orch/codex-handoff-c4
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3733011Z  * [new branch]        orch/dev08-toolchain-doc                 -> origin/orch/dev08-toolchain-doc
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3735374Z  * [new branch]        orch/hi-env-switches                     -> origin/orch/hi-env-switches
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3737546Z  * [new branch]        orch/intent-i2-guide                     -> origin/orch/intent-i2-guide
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3739928Z  * [new branch]        orch/intent-i6-eval                      -> origin/orch/intent-i6-eval
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3742220Z  * [new branch]        orch/nc-xc-polarized-default             -> origin/orch/nc-xc-polarized-default
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3744547Z  * [new branch]        orch/nc-xc-unpol                         -> origin/orch/nc-xc-unpol
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3746731Z  * [new branch]        orch/paw-onecentre-speed                 -> origin/orch/paw-onecentre-speed
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3748983Z  * [new branch]        orch/paw-s3-onecentre                    -> origin/orch/paw-s3-onecentre
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3751086Z  * [new branch]        orch/paw-s3-scf                          -> origin/orch/paw-s3-scf
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3753181Z  * [new branch]        orch/paw-speed-onmain                    -> origin/orch/paw-speed-onmain
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3755611Z  * [new branch]        orch/qe-compare-conventions              -> origin/orch/qe-compare-conventions
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3757981Z  * [new branch]        orch/readme-owner-session                -> origin/orch/readme-owner-session
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3760202Z  * [new branch]        orch/trackc-oracles                      -> origin/orch/trackc-oracles
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3762326Z  * [new branch]        orch/uspp-qij-diag                       -> origin/orch/uspp-qij-diag
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3764425Z  * [new branch]        orch/uspp-s2a                            -> origin/orch/uspp-s2a
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3766365Z  * [new branch]        orch/uspp-s2b                            -> origin/orch/uspp-s2b
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3768296Z  * [new branch]        orch/uspp-s2c                            -> origin/orch/uspp-s2c
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3770659Z  * [new branch]        perf/pwao-block-operator-and-solver      -> origin/perf/pwao-block-operator-and-solver
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3773459Z  * [new branch]        perf/pwao-forces-nl-dist-141             -> origin/perf/pwao-forces-nl-dist-141
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3775860Z  * [new branch]        perf/pwao-mpi-161                        -> origin/perf/pwao-mpi-161
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3777947Z  * [new branch]        r1-protocol-fix                          -> origin/r1-protocol-fix
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3780202Z  * [new branch]        research/track-b-gate2-proto             -> origin/research/track-b-gate2-proto
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3782628Z  * [new branch]        research/track-b-gate4-scf               -> origin/research/track-b-gate4-scf
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3785126Z  * [new branch]        research/track-b-phase-b2-gcdft          -> origin/research/track-b-phase-b2-gcdft
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3787399Z  * [new branch]        roadmap-progress                         -> origin/roadmap-progress
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3789626Z  * [new branch]        task/P10J-PERSISTENT-POOL                -> origin/task/P10J-PERSISTENT-POOL
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3791887Z  * [new branch]        task/P10K-SYNC-AND-GLUE                  -> origin/task/P10K-SYNC-AND-GLUE
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3794667Z  * [new branch]        task/P10L-WORKER-UTILIZATION             -> origin/task/P10L-WORKER-UTILIZATION
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3797045Z  * [new branch]        task/P10M-ORTHONORMALIZE                 -> origin/task/P10M-ORTHONORMALIZE
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3799334Z  * [new branch]        task/P14B-GEMM-ACCOUNTING                -> origin/task/P14B-GEMM-ACCOUNTING
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3801606Z  * [new branch]        task/P15B-NONLOCAL-BLOCK                 -> origin/task/P15B-NONLOCAL-BLOCK
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3804219Z  * [new branch]        task/P33A-REAL-WORKSPACE-PARALLEL        -> origin/task/P33A-REAL-WORKSPACE-PARALLEL
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3806580Z  * [new branch]        task/README-REFRESH                      -> origin/task/README-REFRESH
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3808569Z  * [new branch]        task/rpa-r4a                             -> origin/task/rpa-r4a
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3810462Z  * [new branch]        task/rpa-r4b                             -> origin/task/rpa-r4b
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3812703Z  * [new branch]        trackb/kreduce-setup                     -> origin/trackb/kreduce-setup
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3815027Z  * [new branch]        trackc/ces-memory-session                -> origin/trackc/ces-memory-session
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3817398Z  * [new branch]        trackc/ces-mpi-and-ase-backend           -> origin/trackc/ces-mpi-and-ase-backend
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3819728Z  * [new branch]        trackc/ces-session-reuse                 -> origin/trackc/ces-session-reuse
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3821918Z  * [new branch]        trackc/rust-ces-lammps                   -> origin/trackc/rust-ces-lammps
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3824093Z  * [new branch]        ux/baandi-hi-mcp                         -> origin/ux/baandi-hi-mcp
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3826020Z  * [new ref]           ebe05544a85e570707eeae3973981e275b9fd333 -> pull/184/merge
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3829783Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3831309Z ##[group]Determining the checkout info
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3833006Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3834096Z [command]/usr/bin/git sparse-checkout disable
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3836804Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3840102Z ##[group]Checking out the ref
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.3841585Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/184/merge
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8909387Z Note: switching to 'refs/remotes/pull/184/merge'.
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8909685Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8909994Z You are in 'detached HEAD' state. You can look around, make experimental
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8910455Z changes and commit them, and you can discard any commits you make in this
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8910910Z state without impacting any branches by switching back to a branch.
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8911174Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8911356Z If you want to create a new branch to retain commits you create, you may
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8911799Z do so (now or later) by using -c with the switch command. Example:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8912363Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8912496Z   git switch -c <new-branch-name>
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8912664Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8912789Z Or undo this operation with:
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8912948Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8942704Z   git switch -
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8942917Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8943286Z Turn off this advice by setting config variable advice.detachedHead to false
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8943625Z 
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8944198Z HEAD is now at ebe05544 Merge dc78d4d43664387a7c8e06fb823d1d08bce71fa2 into 96d06ba46d0002bfd9dc16d9fb7b3706f81d674a
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8945467Z ##[endgroup]
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.8986299Z [command]/usr/bin/git log -1 --format=%H
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9012018Z ebe05544a85e570707eeae3973981e275b9fd333
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9020840Z ##[group]Removing auth
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9025243Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9054887Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9252869Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9282374Z http.https://github.com/.extraheader
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9291607Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9324812Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Rust and Python regressions	Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:05:49.9525410Z ##[endgroup]
+Rust and Python regressions	Run repository Rust checks	﻿2026-12-04T04:05:49.9744120Z ##[group]Run rustup show
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9744566Z ^[[36;1mrustup show^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9745004Z ^[[36;1mprintf 'base=%s head=%s tested=%s\n' "$PR_BASE" "$PR_HEAD" "$(git rev-parse HEAD)"^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9745454Z ^[[36;1mif [[ -z "$PR_BASE" ]]; then^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9745726Z ^[[36;1m  bash scripts/check.sh full^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9746134Z ^[[36;1melse^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9746384Z ^[[36;1m  git cat-file -e "$PR_BASE^{commit}"^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9746970Z ^[[36;1m  ci_inputs=(.github/workflows/baandi-pr-checks.yml scripts/check.sh scripts/changed_crates.py scripts/run_test_binaries.py)^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9747611Z ^[[36;1m  if git diff --quiet "$PR_BASE" HEAD -- "${ci_inputs[@]}"; then^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9748079Z ^[[36;1m    # A selector error must not look like a docs-only format check.^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9748568Z ^[[36;1m    CHECK_BASE="$PR_BASE" python3 -I scripts/changed_crates.py --explain^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9749012Z ^[[36;1m    CHECK_BASE="$PR_BASE" bash scripts/check.sh fast^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9749371Z ^[[36;1m  else^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9749571Z ^[[36;1m    rc=$?^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9749812Z ^[[36;1m    if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9750114Z ^[[36;1m    bash scripts/check.sh full^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9750367Z ^[[36;1m  fi^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9750567Z ^[[36;1mfi^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9781933Z shell: /usr/bin/bash -e {0}
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9782231Z env:
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9782506Z   PR_BASE: 96d06ba46d0002bfd9dc16d9fb7b3706f81d674a
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9782857Z   PR_HEAD: dc78d4d43664387a7c8e06fb823d1d08bce71fa2
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9783207Z   BAANDI_TEST_TMP: /home/runner/work/_temp/baandi-tests
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9783517Z   CHECK_SCCACHE: 0
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9783735Z   CHECK_NICE: 0
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9784121Z   CHECK_TEST_JOBS: 2
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:49.9784335Z ##[endgroup]
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:50.0159530Z Default host: x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:50.0160013Z rustup home:  /home/runner/.rustup
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:50.0160237Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:50.0178102Z info: syncing channel updates for 1.99.1-x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:50.1116639Z info: latest update on 2026-10-15 for version 1.99.1 (58cf8f9c3 2026-10-13)
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:50.1118708Z info: downloading 5 components
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3916294Z warn: the missing active toolchain `1.99.1-x86_64-unknown-linux-gnu` has been auto-installed
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3916897Z installed toolchains
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3917118Z --------------------
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3917370Z stable-x86_64-unknown-linux-gnu (default)
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3917557Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3917671Z active toolchain
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3917940Z ----------------
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3918168Z name: 1.99.1-x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3918578Z active because: overridden by '/home/runner/work/baandi/baandi/rust-toolchain.toml'
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3918985Z installed targets:
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3919545Z warn: auto-installation is deprecated for most `rustup` commands
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3920327Z warn: scripts relying on this behavior in `rustup` may stop working in the future
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3920945Z warn: to install the active toolchain, use `rustup install` instead
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.3921572Z warn: see <https://github.com/rust-lang/rustup/issues/4836> for more info
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.4139821Z   x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:05:59.4226782Z base=96d06ba46d0002bfd9dc16d9fb7b3706f81d674a head=dc78d4d43664387a7c8e06fb823d1d08bce71fa2 tested=ebe05544a85e570707eeae3973981e275b9fd333
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0273057Z base 96d06ba46d00; 5 changed paths
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0832668Z   dft-cli: changed (crates/dft-cli/src/ces.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0833321Z   dft-engine: direct dependent of dft-physics
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0834423Z   dft-physics: changed (crates/dft-physics/src/ces.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0835281Z dft-cli
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0835893Z   dft-response: direct dependent of dft-physics
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0836333Z dft-engine
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0836604Z dft-physics
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.0837342Z dft-response
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.7478850Z   base 96d06ba46d00; 5 changed paths
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.7479428Z     dft-cli: changed (crates/dft-cli/src/ces.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.7479948Z     dft-engine: direct dependent of dft-physics
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.7480474Z     dft-physics: changed (crates/dft-physics/src/ces.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.7481469Z     dft-response: direct dependent of dft-physics
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:06:00.7774095Z LOAD 0.5 0.1 0.0 on 4 cpus; 0 cargo/rustc processes running; tier fast: -p dft-cli -p dft-engine -p dft-physics -p dft-response
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:13:40.9071577Z PASS build
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:45:16.5313919Z PASS test
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:45:16.5320414Z   129 binaries, 1067 passed, 0 failed, 217 ignored, 1046 s wall with 2 jobs; slowest: dft-engine test gc_dft_scf 728 s, dft-engine test solvation_scf 402 s, dft-engine test paw_scf 181 s
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:45:19.9321419Z PASS fmt
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:45:19.9326066Z PASS clippy
+Rust and Python regressions	Run repository Rust checks	2026-12-04T04:45:57.7775287Z ##[error]The operation was canceled.
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	﻿2026-12-04T04:45:57.9589208Z Post job cleanup.
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.5725440Z [command]/usr/bin/git version
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.5914912Z git version 2.56.1
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.6045176Z Temporarily overriding HOME='/home/runner/work/_temp/09016e8c-d9f9-4ef6-b3f4-0eb23590adc6' before making global git config changes
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.6075037Z Adding repository directory to the temporary git global config as a safe directory
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.6076168Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/baandi/baandi
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.6214946Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.6335615Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.7855318Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Rust and Python regressions	Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683	2026-12-04T04:45:58.8009175Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Rust and Python regressions	Complete job	﻿2026-12-04T04:45:58.9677900Z Cleaning up orphan processes
+Rust and Python regressions	Complete job	2026-12-04T04:45:59.0789585Z Terminate orphan process: pid (2368) (bash)
+Rust and Python regressions	Complete job	2026-12-04T04:45:59.2059771Z Terminate orphan process: pid (115194) (cargo)
+Rust and Python regressions	Complete job	2026-12-04T04:45:59.2547569Z Terminate orphan process: pid (115761) (rustc)
+Rust and Python regressions	Complete job	2026-12-04T04:45:59.2923634Z Terminate orphan process: pid (116165) (rustc)
+Rust and Python regressions	Complete job	2026-12-04T04:45:59.3092391Z Terminate orphan process: pid (116190) (rustc)
+Rust and Python regressions	Complete job	2026-12-04T04:45:59.3329241Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

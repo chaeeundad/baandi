@@ -1,4 +1,24 @@
-# GPU roadmap and acceptance gates (proposal)
+# GPU roadmap and acceptance gates
+
+## Active pilot (2026-12-13)
+
+The owner activated optional GPU acceleration in [#163](https://github.com/chaeeundad/baandi/issues/163).
+The CPU remains the default and numerical reference. The first target is an
+end-to-end reference SCF run on a single NVIDIA H200 using Linux CUDA,
+FP64 and complex FP64. The scope is unpolarized norm-conserving PBE,
+pure plane waves, fixed occupations, one rank and the complex k-point path.
+
+Acceptance requires evidence of device work during both SCF and fixed-point
+verification, agreement with a matched CPU run under the existing numerical
+gates, and timings that include transfers and verification. The initial design
+keeps control flow, small reduced eigensolves and pointwise XC on the CPU.
+No supported GPU runtime or GPU benchmark result is available yet.
+
+## Original proposal (2026-11-03)
+
+The active pilot supersedes the earlier deferral. The original proposal below
+records the technical rationale and proposed gates. Numerical and licensing
+requirements still apply.
 
 Date: 2026-11-03. Task: P10E-GPU-ARCH. This is a sequence of future tickets,
 not authorization to acquire machines, install SDKs or implement GPU code.

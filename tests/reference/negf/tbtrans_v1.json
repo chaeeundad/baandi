@@ -1,0 +1,929 @@
+{
+ "generator": "scripts/negf/tbtrans_oracle.py",
+ "sisl_version": "0.20.0",
+ "python": "3.12.16",
+ "tbtrans": "tbtrans",
+ "conventions": "docs/research/negf-phase1-design.md",
+ "fixtures": [
+  {
+   "name": "impurity_chain_real",
+   "kwant_fixture_index": 0,
+   "points": [
+    {
+     "energy": -1.9012500000000003,
+     "transmission": 0.08785099536180496,
+     "transmission_reverse": 0.08785099536180496,
+     "holdout": false
+    },
+    {
+     "energy": -1.8037500000000002,
+     "transmission": 0.15727128088474274,
+     "transmission_reverse": 0.15727128088474274,
+     "holdout": false
+    },
+    {
+     "energy": -1.70625,
+     "transmission": 0.21394631266593933,
+     "transmission_reverse": 0.21394631266593933,
+     "holdout": false
+    },
+    {
+     "energy": -1.6087500000000001,
+     "transmission": 0.26089122891426086,
+     "transmission_reverse": 0.26089122891426086,
+     "holdout": true
+    },
+    {
+     "energy": -1.5112500000000002,
+     "transmission": 0.30022504925727844,
+     "transmission_reverse": 0.30022504925727844,
+     "holdout": false
+    },
+    {
+     "energy": -1.41375,
+     "transmission": 0.3334789574146271,
+     "transmission_reverse": 0.3334789574146271,
+     "holdout": false
+    },
+    {
+     "energy": -1.3162500000000001,
+     "transmission": 0.36178556084632874,
+     "transmission_reverse": 0.36178556084632874,
+     "holdout": false
+    },
+    {
+     "energy": -1.2187500000000002,
+     "transmission": 0.3859991133213043,
+     "transmission_reverse": 0.3859991133213043,
+     "holdout": false
+    },
+    {
+     "energy": -1.12125,
+     "transmission": 0.40677449107170105,
+     "transmission_reverse": 0.40677449107170105,
+     "holdout": false
+    },
+    {
+     "energy": -1.0237500000000002,
+     "transmission": 0.42462071776390076,
+     "transmission_reverse": 0.42462071776390076,
+     "holdout": false
+    },
+    {
+     "energy": -0.9262500000000002,
+     "transmission": 0.439937561750412,
+     "transmission_reverse": 0.439937561750412,
+     "holdout": true
+    },
+    {
+     "energy": -0.8287500000000001,
+     "transmission": 0.45304182171821594,
+     "transmission_reverse": 0.45304182171821594,
+     "holdout": false
+    },
+    {
+     "energy": -0.7312500000000002,
+     "transmission": 0.4641857445240021,
+     "transmission_reverse": 0.4641857445240021,
+     "holdout": false
+    },
+    {
+     "energy": -0.6337500000000001,
+     "transmission": 0.47357067465782166,
+     "transmission_reverse": 0.47357067465782166,
+     "holdout": false
+    },
+    {
+     "energy": -0.5362500000000001,
+     "transmission": 0.4813571274280548,
+     "transmission_reverse": 0.4813571274280548,
+     "holdout": false
+    },
+    {
+     "energy": -0.4387500000000001,
+     "transmission": 0.48767200112342834,
+     "transmission_reverse": 0.48767200112342834,
+     "holdout": false
+    },
+    {
+     "energy": -0.3412500000000001,
+     "transmission": 0.4926142692565918,
+     "transmission_reverse": 0.4926142692565918,
+     "holdout": false
+    },
+    {
+     "energy": -0.24375000000000013,
+     "transmission": 0.49625882506370544,
+     "transmission_reverse": 0.49625882506370544,
+     "holdout": true
+    },
+    {
+     "energy": -0.1462500000000001,
+     "transmission": 0.498659610748291,
+     "transmission_reverse": 0.498659610748291,
+     "holdout": false
+    },
+    {
+     "energy": -0.0487500000000001,
+     "transmission": 0.49985143542289734,
+     "transmission_reverse": 0.49985143542289734,
+     "holdout": false
+    },
+    {
+     "energy": 0.04874999999999991,
+     "transmission": 0.49985143542289734,
+     "transmission_reverse": 0.49985143542289734,
+     "holdout": false
+    },
+    {
+     "energy": 0.1462499999999999,
+     "transmission": 0.498659610748291,
+     "transmission_reverse": 0.498659610748291,
+     "holdout": false
+    },
+    {
+     "energy": 0.24374999999999994,
+     "transmission": 0.49625882506370544,
+     "transmission_reverse": 0.49625882506370544,
+     "holdout": false
+    },
+    {
+     "energy": 0.34124999999999994,
+     "transmission": 0.4926142692565918,
+     "transmission_reverse": 0.4926142692565918,
+     "holdout": false
+    },
+    {
+     "energy": 0.4387499999999999,
+     "transmission": 0.48767200112342834,
+     "transmission_reverse": 0.48767200112342834,
+     "holdout": true
+    },
+    {
+     "energy": 0.5362499999999999,
+     "transmission": 0.4813571274280548,
+     "transmission_reverse": 0.4813571274280548,
+     "holdout": false
+    },
+    {
+     "energy": 0.6337499999999999,
+     "transmission": 0.47357067465782166,
+     "transmission_reverse": 0.47357067465782166,
+     "holdout": false
+    },
+    {
+     "energy": 0.73125,
+     "transmission": 0.4641857445240021,
+     "transmission_reverse": 0.4641857445240021,
+     "holdout": false
+    },
+    {
+     "energy": 0.8287499999999999,
+     "transmission": 0.45304182171821594,
+     "transmission_reverse": 0.45304182171821594,
+     "holdout": false
+    },
+    {
+     "energy": 0.92625,
+     "transmission": 0.439937561750412,
+     "transmission_reverse": 0.439937561750412,
+     "holdout": false
+    },
+    {
+     "energy": 1.02375,
+     "transmission": 0.42462071776390076,
+     "transmission_reverse": 0.42462071776390076,
+     "holdout": false
+    },
+    {
+     "energy": 1.1212499999999999,
+     "transmission": 0.40677449107170105,
+     "transmission_reverse": 0.40677449107170105,
+     "holdout": true
+    },
+    {
+     "energy": 1.21875,
+     "transmission": 0.3859991133213043,
+     "transmission_reverse": 0.3859991133213043,
+     "holdout": false
+    },
+    {
+     "energy": 1.31625,
+     "transmission": 0.36178556084632874,
+     "transmission_reverse": 0.36178556084632874,
+     "holdout": false
+    },
+    {
+     "energy": 1.4137499999999998,
+     "transmission": 0.3334789574146271,
+     "transmission_reverse": 0.3334789574146271,
+     "holdout": false
+    },
+    {
+     "energy": 1.51125,
+     "transmission": 0.30022504925727844,
+     "transmission_reverse": 0.30022504925727844,
+     "holdout": false
+    },
+    {
+     "energy": 1.60875,
+     "transmission": 0.26089122891426086,
+     "transmission_reverse": 0.26089122891426086,
+     "holdout": false
+    },
+    {
+     "energy": 1.70625,
+     "transmission": 0.21394631266593933,
+     "transmission_reverse": 0.21394631266593933,
+     "holdout": false
+    },
+    {
+     "energy": 1.8037499999999997,
+     "transmission": 0.15727128088474274,
+     "transmission_reverse": 0.15727128088474274,
+     "holdout": true
+    },
+    {
+     "energy": 1.9012499999999999,
+     "transmission": 0.08785099536180496,
+     "transmission_reverse": 0.08785099536180496,
+     "holdout": false
+    }
+   ]
+  },
+  {
+   "name": "ladder_pl0.37_pr-0.21_pd0.55_real",
+   "kwant_fixture_index": 1,
+   "points": [
+    {
+     "energy": -2.5509090909090912,
+     "transmission": 1.0628435309835596e-22,
+     "transmission_reverse": 1.0628435309835596e-22,
+     "holdout": false
+    },
+    {
+     "energy": -2.452727272727273,
+     "transmission": 3.2174336992115075e-22,
+     "transmission_reverse": 3.2174336992115075e-22,
+     "holdout": false
+    },
+    {
+     "energy": -2.354545454545455,
+     "transmission": 1.178618473995125e-21,
+     "transmission_reverse": 1.178618473995125e-21,
+     "holdout": false
+    },
+    {
+     "energy": -2.256363636363637,
+     "transmission": 5.95843681108983e-21,
+     "transmission_reverse": 5.95843681108983e-21,
+     "holdout": true
+    },
+    {
+     "energy": -2.1581818181818186,
+     "transmission": 6.757890474912922e-20,
+     "transmission_reverse": 6.757890474912922e-20,
+     "holdout": false
+    },
+    {
+     "energy": -2.06,
+     "transmission": 7.825069064937296e-11,
+     "transmission_reverse": 7.825069064937296e-11,
+     "holdout": false
+    },
+    {
+     "energy": -1.961818181818182,
+     "transmission": 4.0088171671115447e-10,
+     "transmission_reverse": 4.0088171671115447e-10,
+     "holdout": false
+    },
+    {
+     "energy": -1.863636363636364,
+     "transmission": 1.9309580601145626e-09,
+     "transmission_reverse": 1.9309580601145626e-09,
+     "holdout": false
+    },
+    {
+     "energy": -1.7654545454545458,
+     "transmission": 2.7659307733074456e-08,
+     "transmission_reverse": 2.7659307733074456e-08,
+     "holdout": false
+    },
+    {
+     "energy": -1.6672727272727275,
+     "transmission": 0.8440914750099182,
+     "transmission_reverse": 0.8440914750099182,
+     "holdout": false
+    },
+    {
+     "energy": -1.5690909090909095,
+     "transmission": 0.8352648615837097,
+     "transmission_reverse": 0.8352648615837097,
+     "holdout": true
+    },
+    {
+     "energy": -1.4709090909090912,
+     "transmission": 0.5468079447746277,
+     "transmission_reverse": 0.5468079447746277,
+     "holdout": false
+    },
+    {
+     "energy": -1.372727272727273,
+     "transmission": 0.46257802844047546,
+     "transmission_reverse": 0.46257802844047546,
+     "holdout": false
+    },
+    {
+     "energy": -1.2745454545454549,
+     "transmission": 0.9404624104499817,
+     "transmission_reverse": 0.9404624104499817,
+     "holdout": false
+    },
+    {
+     "energy": -1.1763636363636365,
+     "transmission": 0.9856900572776794,
+     "transmission_reverse": 0.9856900572776794,
+     "holdout": false
+    },
+    {
+     "energy": -1.0781818181818186,
+     "transmission": 0.9944868683815002,
+     "transmission_reverse": 0.9944868683815002,
+     "holdout": false
+    },
+    {
+     "energy": -0.9800000000000002,
+     "transmission": 1.1509053707122803,
+     "transmission_reverse": 1.1509053707122803,
+     "holdout": false
+    },
+    {
+     "energy": -0.8818181818181822,
+     "transmission": 1.4049791097640991,
+     "transmission_reverse": 1.4049791097640991,
+     "holdout": true
+    },
+    {
+     "energy": -0.7836363636363639,
+     "transmission": 1.5849764347076416,
+     "transmission_reverse": 1.5849764347076416,
+     "holdout": false
+    },
+    {
+     "energy": -0.6854545454545458,
+     "transmission": 1.715434193611145,
+     "transmission_reverse": 1.715434193611145,
+     "holdout": false
+    },
+    {
+     "energy": -0.5872727272727276,
+     "transmission": 1.805539846420288,
+     "transmission_reverse": 1.805539846420288,
+     "holdout": false
+    },
+    {
+     "energy": -0.4890909090909094,
+     "transmission": 1.861283779144287,
+     "transmission_reverse": 1.861283779144287,
+     "holdout": false
+    },
+    {
+     "energy": -0.3909090909090912,
+     "transmission": 1.8883849382400513,
+     "transmission_reverse": 1.8883849382400513,
+     "holdout": false
+    },
+    {
+     "energy": -0.292727272727273,
+     "transmission": 1.892921805381775,
+     "transmission_reverse": 1.892921805381775,
+     "holdout": false
+    },
+    {
+     "energy": -0.19454545454545483,
+     "transmission": 1.8810266256332397,
+     "transmission_reverse": 1.8810266256332397,
+     "holdout": true
+    },
+    {
+     "energy": -0.09636363636363664,
+     "transmission": 1.8583403825759888,
+     "transmission_reverse": 1.8583403825759888,
+     "holdout": false
+    },
+    {
+     "energy": 0.0018181818181815328,
+     "transmission": 1.829593300819397,
+     "transmission_reverse": 1.829593300819397,
+     "holdout": false
+    },
+    {
+     "energy": 0.09999999999999971,
+     "transmission": 1.7984247207641602,
+     "transmission_reverse": 1.7984247207641602,
+     "holdout": false
+    },
+    {
+     "energy": 0.1981818181818179,
+     "transmission": 1.767395257949829,
+     "transmission_reverse": 1.767395257949829,
+     "holdout": false
+    },
+    {
+     "energy": 0.29636363636363605,
+     "transmission": 1.7380892038345337,
+     "transmission_reverse": 1.7380892038345337,
+     "holdout": false
+    },
+    {
+     "energy": 0.39454545454545425,
+     "transmission": 1.711203932762146,
+     "transmission_reverse": 1.711203932762146,
+     "holdout": false
+    },
+    {
+     "energy": 0.4927272727272724,
+     "transmission": 1.6865179538726807,
+     "transmission_reverse": 1.6865179538726807,
+     "holdout": true
+    },
+    {
+     "energy": 0.5909090909090907,
+     "transmission": 1.6625761985778809,
+     "transmission_reverse": 1.6625761985778809,
+     "holdout": false
+    },
+    {
+     "energy": 0.6890909090909089,
+     "transmission": 1.635702133178711,
+     "transmission_reverse": 1.635702133178711,
+     "holdout": false
+    },
+    {
+     "energy": 0.787272727272727,
+     "transmission": 1.5970757007598877,
+     "transmission_reverse": 1.5970757007598877,
+     "holdout": false
+    },
+    {
+     "energy": 0.885454545454545,
+     "transmission": 1.5222740173339844,
+     "transmission_reverse": 1.5222740173339844,
+     "holdout": false
+    },
+    {
+     "energy": 0.9836363636363633,
+     "transmission": 1.3029289245605469,
+     "transmission_reverse": 1.3029289245605469,
+     "holdout": false
+    },
+    {
+     "energy": 1.0818181818181816,
+     "transmission": 0.7515519261360168,
+     "transmission_reverse": 0.7515519261360168,
+     "holdout": false
+    },
+    {
+     "energy": 1.1799999999999997,
+     "transmission": 0.7660625576972961,
+     "transmission_reverse": 0.7660625576972961,
+     "holdout": true
+    },
+    {
+     "energy": 1.2781818181818179,
+     "transmission": 0.82044517993927,
+     "transmission_reverse": 0.82044517993927,
+     "holdout": false
+    },
+    {
+     "energy": 1.376363636363636,
+     "transmission": 0.7759377956390381,
+     "transmission_reverse": 0.7759377956390381,
+     "holdout": false
+    },
+    {
+     "energy": 1.4745454545454544,
+     "transmission": 0.7510874271392822,
+     "transmission_reverse": 0.7510874271392822,
+     "holdout": false
+    },
+    {
+     "energy": 1.5727272727272723,
+     "transmission": 0.6819239258766174,
+     "transmission_reverse": 0.6819239258766174,
+     "holdout": false
+    },
+    {
+     "energy": 1.6709090909090907,
+     "transmission": 0.5681862831115723,
+     "transmission_reverse": 0.5681862831115723,
+     "holdout": false
+    },
+    {
+     "energy": 1.7690909090909086,
+     "transmission": 0.42983779311180115,
+     "transmission_reverse": 0.42983779311180115,
+     "holdout": false
+    },
+    {
+     "energy": 1.867272727272727,
+     "transmission": 0.2967355251312256,
+     "transmission_reverse": 0.2967355251312256,
+     "holdout": true
+    },
+    {
+     "energy": 1.9654545454545453,
+     "transmission": 0.18924348056316376,
+     "transmission_reverse": 0.18924348056316376,
+     "holdout": false
+    },
+    {
+     "energy": 2.0636363636363635,
+     "transmission": 0.11200382560491562,
+     "transmission_reverse": 0.11200382560491562,
+     "holdout": false
+    },
+    {
+     "energy": 2.161818181818181,
+     "transmission": 0.060151148587465286,
+     "transmission_reverse": 0.060151148587465286,
+     "holdout": false
+    },
+    {
+     "energy": 2.26,
+     "transmission": 0.026062358170747757,
+     "transmission_reverse": 0.026062358170747757,
+     "holdout": false
+    },
+    {
+     "energy": 2.358181818181818,
+     "transmission": 1.1605350708210338e-10,
+     "transmission_reverse": 1.1605350708210338e-10,
+     "holdout": false
+    },
+    {
+     "energy": 2.456363636363636,
+     "transmission": 9.76632229948704e-12,
+     "transmission_reverse": 9.76632229948704e-12,
+     "holdout": false
+    },
+    {
+     "energy": 2.5545454545454547,
+     "transmission": 2.121619881942062e-20,
+     "transmission_reverse": 2.121619881942062e-20,
+     "holdout": true
+    },
+    {
+     "energy": 2.6527272727272724,
+     "transmission": 1.6042646953615291e-21,
+     "transmission_reverse": 1.6042646953615291e-21,
+     "holdout": false
+    },
+    {
+     "energy": 2.7509090909090905,
+     "transmission": 3.504746938312587e-22,
+     "transmission_reverse": 3.504746938312587e-22,
+     "holdout": false
+    }
+   ]
+  },
+  {
+   "name": "ladder_pl1.13_pr0.48_pd-0.90_real",
+   "kwant_fixture_index": 2,
+   "points": [
+    {
+     "energy": -2.5509090909090912,
+     "transmission": 7.1738778992907905e-25,
+     "transmission_reverse": 7.1738778992907905e-25,
+     "holdout": true
+    },
+    {
+     "energy": -2.452727272727273,
+     "transmission": 1.529129063364154e-24,
+     "transmission_reverse": 1.529129063364154e-24,
+     "holdout": true
+    },
+    {
+     "energy": -2.354545454545455,
+     "transmission": 3.468357920714445e-24,
+     "transmission_reverse": 3.468357920714445e-24,
+     "holdout": true
+    },
+    {
+     "energy": -2.256363636363637,
+     "transmission": 8.489145982388623e-24,
+     "transmission_reverse": 8.489145982388623e-24,
+     "holdout": true
+    },
+    {
+     "energy": -2.1581818181818186,
+     "transmission": 2.28797398863521e-23,
+     "transmission_reverse": 2.28797398863521e-23,
+     "holdout": true
+    },
+    {
+     "energy": -2.06,
+     "transmission": 7.007870463991101e-23,
+     "transmission_reverse": 7.007870463991101e-23,
+     "holdout": true
+    },
+    {
+     "energy": -1.961818181818182,
+     "transmission": 2.57787223025939e-22,
+     "transmission_reverse": 2.57787223025939e-22,
+     "holdout": true
+    },
+    {
+     "energy": -1.863636363636364,
+     "transmission": 1.2824519561678169e-21,
+     "transmission_reverse": 1.2824519561678169e-21,
+     "holdout": true
+    },
+    {
+     "energy": -1.7654545454545458,
+     "transmission": 1.2887361660270366e-20,
+     "transmission_reverse": 1.2887361660270366e-20,
+     "holdout": true
+    },
+    {
+     "energy": -1.6672727272727275,
+     "transmission": 6.526343880648577e-19,
+     "transmission_reverse": 6.526343880648577e-19,
+     "holdout": true
+    },
+    {
+     "energy": -1.5690909090909095,
+     "transmission": 5.977166678272638e-11,
+     "transmission_reverse": 5.977166678272638e-11,
+     "holdout": true
+    },
+    {
+     "energy": -1.4709090909090912,
+     "transmission": 1.5683933041188425e-09,
+     "transmission_reverse": 1.5683933041188425e-09,
+     "holdout": true
+    },
+    {
+     "energy": -1.372727272727273,
+     "transmission": 5.611197728683237e-09,
+     "transmission_reverse": 5.611197728683237e-09,
+     "holdout": true
+    },
+    {
+     "energy": -1.2745454545454549,
+     "transmission": 2.0398709388302905e-09,
+     "transmission_reverse": 2.0398709388302905e-09,
+     "holdout": true
+    },
+    {
+     "energy": -1.1763636363636365,
+     "transmission": 3.540907123067427e-09,
+     "transmission_reverse": 3.540907123067427e-09,
+     "holdout": true
+    },
+    {
+     "energy": -1.0781818181818186,
+     "transmission": 0.25888022780418396,
+     "transmission_reverse": 0.25888022780418396,
+     "holdout": true
+    },
+    {
+     "energy": -0.9800000000000002,
+     "transmission": 0.3661792278289795,
+     "transmission_reverse": 0.3661792278289795,
+     "holdout": true
+    },
+    {
+     "energy": -0.8818181818181822,
+     "transmission": 0.45921385288238525,
+     "transmission_reverse": 0.45921385288238525,
+     "holdout": true
+    },
+    {
+     "energy": -0.7836363636363639,
+     "transmission": 0.6467819213867188,
+     "transmission_reverse": 0.6467819213867188,
+     "holdout": true
+    },
+    {
+     "energy": -0.6854545454545458,
+     "transmission": 0.8558162450790405,
+     "transmission_reverse": 0.8558162450790405,
+     "holdout": true
+    },
+    {
+     "energy": -0.5872727272727276,
+     "transmission": 0.7728301882743835,
+     "transmission_reverse": 0.7728301882743835,
+     "holdout": true
+    },
+    {
+     "energy": -0.4890909090909094,
+     "transmission": 0.7254049181938171,
+     "transmission_reverse": 0.7254049181938171,
+     "holdout": true
+    },
+    {
+     "energy": -0.3909090909090912,
+     "transmission": 0.8080421090126038,
+     "transmission_reverse": 0.8080421090126038,
+     "holdout": true
+    },
+    {
+     "energy": -0.292727272727273,
+     "transmission": 0.8765490055084229,
+     "transmission_reverse": 0.8765490055084229,
+     "holdout": true
+    },
+    {
+     "energy": -0.19454545454545483,
+     "transmission": 0.8943745493888855,
+     "transmission_reverse": 0.8943745493888855,
+     "holdout": true
+    },
+    {
+     "energy": -0.09636363636363664,
+     "transmission": 1.1817290782928467,
+     "transmission_reverse": 1.1817290782928467,
+     "holdout": true
+    },
+    {
+     "energy": 0.0018181818181815328,
+     "transmission": 1.1949273347854614,
+     "transmission_reverse": 1.1949273347854614,
+     "holdout": true
+    },
+    {
+     "energy": 0.09999999999999971,
+     "transmission": 0.981444776058197,
+     "transmission_reverse": 0.981444776058197,
+     "holdout": true
+    },
+    {
+     "energy": 0.1981818181818179,
+     "transmission": 0.790187418460846,
+     "transmission_reverse": 0.790187418460846,
+     "holdout": true
+    },
+    {
+     "energy": 0.29636363636363605,
+     "transmission": 0.8746711611747742,
+     "transmission_reverse": 0.8746711611747742,
+     "holdout": true
+    },
+    {
+     "energy": 0.39454545454545425,
+     "transmission": 0.8828496932983398,
+     "transmission_reverse": 0.8828496932983398,
+     "holdout": true
+    },
+    {
+     "energy": 0.4927272727272724,
+     "transmission": 0.808823823928833,
+     "transmission_reverse": 0.808823823928833,
+     "holdout": true
+    },
+    {
+     "energy": 0.5909090909090907,
+     "transmission": 0.6940063834190369,
+     "transmission_reverse": 0.6940063834190369,
+     "holdout": true
+    },
+    {
+     "energy": 0.6890909090909089,
+     "transmission": 0.5998969674110413,
+     "transmission_reverse": 0.5998969674110413,
+     "holdout": true
+    },
+    {
+     "energy": 0.787272727272727,
+     "transmission": 0.5291863679885864,
+     "transmission_reverse": 0.5291863679885864,
+     "holdout": true
+    },
+    {
+     "energy": 0.885454545454545,
+     "transmission": 0.4379282295703888,
+     "transmission_reverse": 0.4379282295703888,
+     "holdout": true
+    },
+    {
+     "energy": 0.9836363636363633,
+     "transmission": 0.34053319692611694,
+     "transmission_reverse": 0.34053319692611694,
+     "holdout": true
+    },
+    {
+     "energy": 1.0818181818181816,
+     "transmission": 0.22793413698673248,
+     "transmission_reverse": 0.22793413698673248,
+     "holdout": true
+    },
+    {
+     "energy": 1.1799999999999997,
+     "transmission": 0.15976069867610931,
+     "transmission_reverse": 0.15976069867610931,
+     "holdout": true
+    },
+    {
+     "energy": 1.2781818181818179,
+     "transmission": 0.11197079718112946,
+     "transmission_reverse": 0.11197079718112946,
+     "holdout": true
+    },
+    {
+     "energy": 1.376363636363636,
+     "transmission": 0.022009866312146187,
+     "transmission_reverse": 0.022009866312146187,
+     "holdout": true
+    },
+    {
+     "energy": 1.4745454545454544,
+     "transmission": 0.13994728028774261,
+     "transmission_reverse": 0.13994728028774261,
+     "holdout": true
+    },
+    {
+     "energy": 1.5727272727272723,
+     "transmission": 0.09834346920251846,
+     "transmission_reverse": 0.09834346920251846,
+     "holdout": true
+    },
+    {
+     "energy": 1.6709090909090907,
+     "transmission": 2.4112488006267085e-08,
+     "transmission_reverse": 2.4112488006267085e-08,
+     "holdout": true
+    },
+    {
+     "energy": 1.7690909090909086,
+     "transmission": 3.9582193078757655e-10,
+     "transmission_reverse": 3.9582193078757655e-10,
+     "holdout": true
+    },
+    {
+     "energy": 1.867272727272727,
+     "transmission": 3.832104078504983e-11,
+     "transmission_reverse": 3.832104078504983e-11,
+     "holdout": true
+    },
+    {
+     "energy": 1.9654545454545453,
+     "transmission": 7.980313458666455e-12,
+     "transmission_reverse": 7.980313458666455e-12,
+     "holdout": true
+    },
+    {
+     "energy": 2.0636363636363635,
+     "transmission": 2.079542701233228e-12,
+     "transmission_reverse": 2.079542701233228e-12,
+     "holdout": true
+    },
+    {
+     "energy": 2.161818181818181,
+     "transmission": 4.114207347201415e-13,
+     "transmission_reverse": 4.114207347201415e-13,
+     "holdout": true
+    },
+    {
+     "energy": 2.26,
+     "transmission": 7.223505655542137e-22,
+     "transmission_reverse": 7.223505655542137e-22,
+     "holdout": true
+    },
+    {
+     "energy": 2.358181818181818,
+     "transmission": 1.3064670025808577e-22,
+     "transmission_reverse": 1.3064670025808577e-22,
+     "holdout": true
+    },
+    {
+     "energy": 2.456363636363636,
+     "transmission": 3.676344569363948e-23,
+     "transmission_reverse": 3.676344569363948e-23,
+     "holdout": true
+    },
+    {
+     "energy": 2.5545454545454547,
+     "transmission": 1.267442779351607e-23,
+     "transmission_reverse": 1.267442779351607e-23,
+     "holdout": true
+    },
+    {
+     "energy": 2.6527272727272724,
+     "transmission": 4.966174037914369e-24,
+     "transmission_reverse": 4.966174037914369e-24,
+     "holdout": true
+    },
+    {
+     "energy": 2.7509090909090905,
+     "transmission": 2.133030189480587e-24,
+     "transmission_reverse": 2.133030189480587e-24,
+     "holdout": true
+    }
+   ]
+  }
+ ],
+ "siesta_package": "5.4.2 (conda-forge nompi_h6c61976_1003)",
+ "note": "TSHS files hold real matrices, so TBtrans is run on the real parts of the Kwant fixture blocks (fixture names end in _real); complex/Peierls conventions are covered by the Kwant oracle only. The Rust test rebuilds the same real blocks from kwant_v1.json."
+}

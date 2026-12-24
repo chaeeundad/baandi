@@ -118,14 +118,14 @@ fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value
         "augmentation_charge_e": u.augmentation_charge,
         "kept_hx": u.kept_hx,
         "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
-        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+        "derivatives": "forces and stress available (uspp_overlap, uspp_augmentation; USPP-S4a/S4b); relaxation with unpolarized fixed occupations",
     });
     // USPP-S3: additive PAW record (present only when a PAW species is).
     if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
         m.insert("stage".into(), json!("USPP-S3"));
         m.insert(
             "derivatives".into(),
-            json!("forces and stress unavailable (uspp_overlap, uspp_augmentation, paw_one_center; stage S4)"),
+            json!("forces and stress available (uspp_overlap, uspp_augmentation, paw_one_center; USPP-S4a/S4b); relaxation with unpolarized fixed occupations"),
         );
         m.insert(
             "paw".into(),
@@ -341,6 +341,7 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         gamma_real: if !config.collinear()
             && finite.is_none()
             && config.mixed_basis.is_none()
+            && config.hubbard.is_none()
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")
@@ -2255,6 +2256,11 @@ fn execute_mode_inner(
     let uspp = potentials
         .iter()
         .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if !uspp {
+        config
+            .validate_nc_dual_grid_derivatives()
+            .map_err(|e| error(1, e))?;
+    }
     if uspp {
         if !reference {
             return Err(error(
@@ -2361,6 +2367,32 @@ fn execute_mode_inner(
     if let Some(h) = &config.hubbard {
         if !electronic_route || mode.observe || mode.agent {
             return Err(error(1, crate::hubbard_out::ROUTE));
+        }
+        let hubbard_forces = config.output.as_ref().is_some_and(|o| o.forces);
+        let hubbard_stress = config.output.as_ref().is_some_and(|o| o.stress);
+        if (hubbard_forces || hubbard_stress) && crate::parallel::size() > 1 {
+            return Err(error(
+                1,
+                if hubbard_stress && !hubbard_forces {
+                    "hubbard stress: multi-rank delivery is unqualified; use one rank"
+                } else {
+                    "hubbard forces: multi-rank delivery is unqualified; use one rank"
+                },
+            ));
+        }
+        if (hubbard_forces || hubbard_stress)
+            && refs
+                .iter()
+                .any(|p| p.potential.class() != dft_upf::PseudopotentialClass::NormConserving)
+        {
+            return Err(error(
+                1,
+                if hubbard_stress && !hubbard_forces {
+                    "hubbard stress: requires norm-conserving datasets; USPP/PAW remain unqualified"
+                } else {
+                    "hubbard forces: requires norm-conserving datasets; USPP/PAW remain unqualified"
+                },
+            ));
         }
         opts.hubbard = Some(Box::new(
             crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
@@ -4670,6 +4702,9 @@ fn requested_forces(
 }
 fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     let mut per_term = json!({"ewald":f.ewald,"local":f.local,"nonlocal":f.nonlocal,"core":f.core});
+    if let Some(hubbard) = &f.hubbard {
+        per_term["hubbard"] = json!(hubbard);
+    }
     if let Some(solvation) = &f.solvation {
         per_term["solvation"] = json!(solvation);
     }
@@ -4678,6 +4713,10 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     }
     if let Some(pulay) = &f.pulay {
         per_term["pulay"] = json!(pulay);
+    }
+    // USPP-S4a: additive, present only with an ultrasoft or PAW species.
+    if let Some(augmentation) = &f.augmentation {
+        per_term["augmentation"] = json!(augmentation);
     }
     let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
@@ -6856,6 +6895,8 @@ mod tests {
             embedding: None,
             mm_forces: None,
             pulay: None,
+            augmentation: None,
+            hubbard: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,

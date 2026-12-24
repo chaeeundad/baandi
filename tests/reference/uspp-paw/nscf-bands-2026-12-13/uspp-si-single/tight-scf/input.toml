@@ -1,0 +1,49 @@
+# USPP-PAW-NSCF-BANDS comparison case uspp-si-single (real UPF, never committed)
+[structure]
+name = "uspp-si-single"
+lattice_unit = "bohr"
+lattice = [[0.0, 5.13060642835, 5.13060642835], [5.13060642835, 0.0, 5.13060642835], [5.13060642835, 5.13060642835, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si  0  0  0
+Si  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+Si = "/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/pseudo/si_pbe_v1.uspp.F.UPF"
+
+[basis]
+ecutwfc_ry = 40.0
+ecutrho_ry = 160.0
+kgrid = [2, 2, 2]
+ktime_reversal = false
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+nbands = 8
+standard_threshold_ha = 1e-15
+max_iterations = 300
+threads = 4
+
+[bands]
+points = [{label = "L", fractional = [0.5, 0.5, 0.5]}, {label = "Gamma", fractional = [0.0, 0.0, 0.0]}, {label = "X", fractional = [0.5, 0.0, 0.5]}]
+points_per_segment = 6
+nbands = 8
+eigen_tolerance_ha = 1e-8
+
+[dos]
+dos_kgrid = [4, 4, 4]
+sigma_ev = 0.1
+spacing_ev = 0.01
+nbands = 8
+eigen_tolerance_ha = 1e-8
+
+[nscf]
+bands = 8
+band_solver = "davidson"
+eigen_tolerance_ha = 1e-8

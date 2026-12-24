@@ -1,0 +1,2175 @@
+{
+ "generator": "scripts/negf/kwant_oracle.py",
+ "kwant_version": "1.5.0",
+ "numpy_version": "2.5.5",
+ "python": "3.12.16",
+ "conventions": "docs/research/negf-phase1-design.md",
+ "fixtures": [
+  {
+   "name": "impurity_chain",
+   "energy_unit": "t",
+   "device": {
+    "re": [
+     [
+      2.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "left_h00": {
+    "re": [
+     [
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "left_h01": {
+    "re": [
+     [
+      -1.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "v_ld": {
+    "re": [
+     [
+      -1.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "right_h00": {
+    "re": [
+     [
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "right_h01": {
+    "re": [
+     [
+      -1.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "v_dr": {
+    "re": [
+     [
+      -1.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -1.95,
+     "transmission": 0.047051816557474806,
+     "transmission_reverse": 0.047051816557474826,
+     "reflection_left": 0.9529481834425257,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.85,
+     "transmission": 0.12616056799563077,
+     "transmission_reverse": 0.12616056799563086,
+     "reflection_left": 0.8738394320043686,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.75,
+     "transmission": 0.18987341772151886,
+     "transmission_reverse": 0.18987341772151897,
+     "reflection_left": 0.8101265822784814,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.65,
+     "transmission": 0.24206537186167687,
+     "transmission_reverse": 0.24206537186167704,
+     "reflection_left": 0.7579346281383231,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.55,
+     "transmission": 0.28539526574363555,
+     "transmission_reverse": 0.28539526574363555,
+     "reflection_left": 0.7146047342563647,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.45,
+     "transmission": 0.3217465027554047,
+     "transmission_reverse": 0.32174650275540456,
+     "reflection_left": 0.6782534972445956,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.35,
+     "transmission": 0.35248887090246794,
+     "transmission_reverse": 0.3524888709024682,
+     "reflection_left": 0.6475111290975314,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.25,
+     "transmission": 0.37864077669902924,
+     "transmission_reverse": 0.37864077669902924,
+     "reflection_left": 0.6213592233009706,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.15,
+     "transmission": 0.4009734181954323,
+     "transmission_reverse": 0.4009734181954322,
+     "reflection_left": 0.5990265818045672,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.05,
+     "transmission": 0.42007973903588264,
+     "transmission_reverse": 0.42007973903588264,
+     "reflection_left": 0.5799202609641175,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.95,
+     "transmission": 0.43642127509686485,
+     "transmission_reverse": 0.4364212750968651,
+     "reflection_left": 0.5635787249031348,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.85,
+     "transmission": 0.45036070079010654,
+     "transmission_reverse": 0.4503607007901064,
+     "reflection_left": 0.5496392992098937,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.75,
+     "transmission": 0.4621848739495795,
+     "transmission_reverse": 0.4621848739495795,
+     "reflection_left": 0.5378151260504203,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.65,
+     "transmission": 0.47212141207522224,
+     "transmission_reverse": 0.472121412075223,
+     "reflection_left": 0.5278785879247775,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.55,
+     "transmission": 0.48035076323481674,
+     "transmission_reverse": 0.48035076323481674,
+     "reflection_left": 0.5196492367651837,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.45,
+     "transmission": 0.4870150689323503,
+     "transmission_reverse": 0.4870150689323497,
+     "reflection_left": 0.5129849310676498,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.35,
+     "transmission": 0.4922246905744208,
+     "transmission_reverse": 0.4922246905744205,
+     "reflection_left": 0.5077753094255791,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.25,
+     "transmission": 0.49606299212598476,
+     "transmission_reverse": 0.4960629921259838,
+     "reflection_left": 0.5039370078740155,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.15,
+     "transmission": 0.49858978376684426,
+     "transmission_reverse": 0.49858978376684443,
+     "reflection_left": 0.501410216233156,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.05,
+     "transmission": 0.49984370115661136,
+     "transmission_reverse": 0.4998437011566112,
+     "reflection_left": 0.5001562988433886,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.05,
+     "transmission": 0.49984370115661153,
+     "transmission_reverse": 0.49984370115661136,
+     "reflection_left": 0.5001562988433884,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.15,
+     "transmission": 0.49858978376684426,
+     "transmission_reverse": 0.49858978376684443,
+     "reflection_left": 0.5014102162331557,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.25,
+     "transmission": 0.4960629921259846,
+     "transmission_reverse": 0.49606299212598426,
+     "reflection_left": 0.5039370078740155,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.35,
+     "transmission": 0.4922246905744203,
+     "transmission_reverse": 0.4922246905744205,
+     "reflection_left": 0.5077753094255789,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.45,
+     "transmission": 0.48701506893235,
+     "transmission_reverse": 0.48701506893235,
+     "reflection_left": 0.51298493106765,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.55,
+     "transmission": 0.48035076323481674,
+     "transmission_reverse": 0.4803507632348164,
+     "reflection_left": 0.5196492367651836,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.65,
+     "transmission": 0.4721214120752224,
+     "transmission_reverse": 0.47212141207522257,
+     "reflection_left": 0.5278785879247775,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.75,
+     "transmission": 0.46218487394957986,
+     "transmission_reverse": 0.46218487394957986,
+     "reflection_left": 0.5378151260504203,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.85,
+     "transmission": 0.45036070079010654,
+     "transmission_reverse": 0.45036070079010654,
+     "reflection_left": 0.5496392992098934,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.95,
+     "transmission": 0.43642127509686485,
+     "transmission_reverse": 0.436421275096865,
+     "reflection_left": 0.5635787249031349,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.05,
+     "transmission": 0.42007973903588236,
+     "transmission_reverse": 0.4200797390358825,
+     "reflection_left": 0.5799202609641178,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.15,
+     "transmission": 0.4009734181954325,
+     "transmission_reverse": 0.4009734181954323,
+     "reflection_left": 0.5990265818045678,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.25,
+     "transmission": 0.37864077669902935,
+     "transmission_reverse": 0.37864077669902924,
+     "reflection_left": 0.6213592233009707,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.35,
+     "transmission": 0.3524888709024686,
+     "transmission_reverse": 0.35248887090246833,
+     "reflection_left": 0.6475111290975314,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.45,
+     "transmission": 0.32174650275540484,
+     "transmission_reverse": 0.3217465027554047,
+     "reflection_left": 0.678253497244595,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.55,
+     "transmission": 0.28539526574363544,
+     "transmission_reverse": 0.28539526574363544,
+     "reflection_left": 0.7146047342563644,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.65,
+     "transmission": 0.24206537186167718,
+     "transmission_reverse": 0.24206537186167715,
+     "reflection_left": 0.7579346281383234,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.75,
+     "transmission": 0.18987341772151886,
+     "transmission_reverse": 0.18987341772151878,
+     "reflection_left": 0.8101265822784809,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.85,
+     "transmission": 0.12616056799563086,
+     "transmission_reverse": 0.12616056799563088,
+     "reflection_left": 0.8738394320043686,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.95,
+     "transmission": 0.047051816557474806,
+     "transmission_reverse": 0.04705181655747479,
+     "reflection_left": 0.9529481834425251,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    }
+   ]
+  },
+  {
+   "name": "ladder_pl0.37_pr-0.21_pd0.55",
+   "energy_unit": "t",
+   "device": {
+    "re": [
+     [
+      0.055400163232278476,
+      -0.42626226102975284,
+      -0.8525245220595057,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      -0.42626226102975284,
+      0.03204564028930823,
+      0.0,
+      -0.9,
+      0.0,
+      0.0
+     ],
+     [
+      -0.8525245220595057,
+      0.0,
+      0.05529676020315777,
+      -0.22679806071278866,
+      -0.8525245220595057,
+      0.0
+     ],
+     [
+      0.0,
+      -0.9,
+      -0.22679806071278866,
+      -0.021230964564993515,
+      0.0,
+      -0.9
+     ],
+     [
+      0.0,
+      0.0,
+      -0.8525245220595057,
+      0.0,
+      -0.11025502402111365,
+      0.03956044440336704
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      -0.9,
+      0.03956044440336704,
+      -0.41337744895575623
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.2613436144653296,
+      -0.5226872289306592,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.2613436144653296,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.5226872289306592,
+      0.0,
+      0.0,
+      -0.4456036800307177,
+      -0.5226872289306592,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.4456036800307177,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.5226872289306592,
+      0.0,
+      0.0,
+      -0.49843251422695944
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.49843251422695944,
+      0.0
+     ]
+    ]
+   },
+   "left_h00": {
+    "re": [
+     [
+      0.0,
+      -0.6
+     ],
+     [
+      -0.6,
+      0.2
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "left_h01": {
+    "re": [
+     [
+      -0.9323273456060345,
+      0.15
+     ],
+     [
+      0.0,
+      -0.7458618764848276
+     ]
+    ],
+    "im": [
+     [
+      -0.361615431964962,
+      0.0
+     ],
+     [
+      0.0,
+      0.2892923455719696
+     ]
+    ]
+   },
+   "v_ld": {
+    "re": [
+     [
+      -0.8598028402130454,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -0.7,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      -0.2659681859952056,
+      0.1,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_h00": {
+    "re": [
+     [
+      0.1,
+      -0.4
+     ],
+     [
+      -0.4,
+      0.30000000000000004
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_h01": {
+    "re": [
+     [
+      -0.8802278232517334,
+      0.15
+     ],
+     [
+      0.0,
+      -0.7041822586013868
+     ]
+    ],
+    "im": [
+     [
+      0.1876139098614896,
+      0.0
+     ],
+     [
+      0.0,
+      -0.1500911278891917
+     ]
+    ]
+   },
+   "v_dr": {
+    "re": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      -0.8,
+      0.0
+     ],
+     [
+      0.0,
+      -0.7350499333809313
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.1490019980962959
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -2.6,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -2.5,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -2.4,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -2.3,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -2.2,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": -2.1,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.9999999999999987,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -2.0,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.9999999999999984,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.9,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.9999999999999987,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.8,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.9999999999999991,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": -1.7,
+     "transmission": 0.16523276403526613,
+     "transmission_reverse": 0.1652327640352665,
+     "reflection_left": 0.834767235964734,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.6,
+     "transmission": 0.18598397523127536,
+     "transmission_reverse": 0.18598397523127402,
+     "reflection_left": 0.8140160247687255,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.5,
+     "transmission": 0.19052545981597768,
+     "transmission_reverse": 0.19052545981597777,
+     "reflection_left": 0.8094745401840242,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.4,
+     "transmission": 0.1956228162601202,
+     "transmission_reverse": 0.19562281626012,
+     "reflection_left": 0.8043771837398798,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.3,
+     "transmission": 0.21250903950694192,
+     "transmission_reverse": 0.212509039506941,
+     "reflection_left": 0.7874909604930577,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.2,
+     "transmission": 0.2537706899307563,
+     "transmission_reverse": 0.25377068993075597,
+     "reflection_left": 0.7462293100692443,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -1.1,
+     "transmission": 0.33963481522756084,
+     "transmission_reverse": 0.33963481522756306,
+     "reflection_left": 0.6603651847724393,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": -1.0,
+     "transmission": 0.9298534954623934,
+     "transmission_reverse": 0.9298534954623939,
+     "reflection_left": 1.070146504537608,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": -0.9,
+     "transmission": 1.297893913589365,
+     "transmission_reverse": 1.2978939135893643,
+     "reflection_left": 0.7021060864106325,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.8,
+     "transmission": 1.4931588148398705,
+     "transmission_reverse": 1.4931588148398693,
+     "reflection_left": 0.5068411851601303,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.7,
+     "transmission": 1.6163636348776416,
+     "transmission_reverse": 1.6163636348776416,
+     "reflection_left": 0.38363636512236005,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.6,
+     "transmission": 1.6925025896251065,
+     "transmission_reverse": 1.6925025896251054,
+     "reflection_left": 0.3074974103748919,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.5,
+     "transmission": 1.735740491308824,
+     "transmission_reverse": 1.7357404913088175,
+     "reflection_left": 0.2642595086912067,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.4,
+     "transmission": 1.7564294602528803,
+     "transmission_reverse": 1.756429460252882,
+     "reflection_left": 0.24357053974711917,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.3,
+     "transmission": 1.7623502368049575,
+     "transmission_reverse": 1.7623502368049575,
+     "reflection_left": 0.23764976319504216,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": -0.2,
+     "transmission": 1.7591032856481148,
+     "transmission_reverse": 1.7591032856481126,
+     "reflection_left": 0.24089671435189192,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.1,
+     "transmission": 1.7504703115806457,
+     "transmission_reverse": 1.750470311580645,
+     "reflection_left": 0.24952968841935397,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.0,
+     "transmission": 1.7387973019301979,
+     "transmission_reverse": 1.7387973019301974,
+     "reflection_left": 0.26120269806980323,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.1,
+     "transmission": 1.725331571918332,
+     "transmission_reverse": 1.725331571918332,
+     "reflection_left": 0.27466842808166736,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.2,
+     "transmission": 1.7104643267108006,
+     "transmission_reverse": 1.7104643267108,
+     "reflection_left": 0.28953567328919955,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.3,
+     "transmission": 1.6938566840029319,
+     "transmission_reverse": 1.6938566840029297,
+     "reflection_left": 0.3061433159970706,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.4,
+     "transmission": 1.6744335438125417,
+     "transmission_reverse": 1.6744335438125428,
+     "reflection_left": 0.32556645618745833,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.5,
+     "transmission": 1.6502114126241787,
+     "transmission_reverse": 1.650211412624181,
+     "reflection_left": 0.3497885873758272,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.6,
+     "transmission": 1.6178674415900263,
+     "transmission_reverse": 1.6178674415900183,
+     "reflection_left": 0.38213255840997834,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.7,
+     "transmission": 1.5717825133918708,
+     "transmission_reverse": 1.5717825133918704,
+     "reflection_left": 0.42821748660811754,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.8,
+     "transmission": 1.5016388565559853,
+     "transmission_reverse": 1.5016388565559842,
+     "reflection_left": 0.498361143444015,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 0.9,
+     "transmission": 1.384055778241149,
+     "transmission_reverse": 1.38405577824115,
+     "reflection_left": 0.6159442217588491,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.0,
+     "transmission": 1.1130925575224042,
+     "transmission_reverse": 1.113092557522405,
+     "reflection_left": 0.8869074424775933,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": 1.1,
+     "transmission": 0.8289641978406825,
+     "transmission_reverse": 0.828964197840683,
+     "reflection_left": 0.1710358021593174,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.2,
+     "transmission": 0.7381812567608006,
+     "transmission_reverse": 0.7381812567608023,
+     "reflection_left": 0.26181874323919996,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": 1.3,
+     "transmission": 0.6669919673041085,
+     "transmission_reverse": 0.6669919673041091,
+     "reflection_left": 0.33300803269588913,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.4,
+     "transmission": 0.7705305306433666,
+     "transmission_reverse": 0.7705305306433667,
+     "reflection_left": 0.22946946935663257,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.5,
+     "transmission": 0.7850372703764029,
+     "transmission_reverse": 0.7850372703764017,
+     "reflection_left": 0.21496272962359836,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.6,
+     "transmission": 0.7984901576634509,
+     "transmission_reverse": 0.7984901576634522,
+     "reflection_left": 0.20150984233654845,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.7,
+     "transmission": 0.8382856165181357,
+     "transmission_reverse": 0.8382856165181345,
+     "reflection_left": 0.16171438348186526,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.8,
+     "transmission": 0.9081000950791415,
+     "transmission_reverse": 0.9081000950791415,
+     "reflection_left": 0.09189990492085934,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 1.9,
+     "transmission": 0.9700365379474721,
+     "transmission_reverse": 0.9700365379474728,
+     "reflection_left": 0.029963462052528585,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.0,
+     "transmission": 0.8876947682125205,
+     "transmission_reverse": 0.8876947682125224,
+     "reflection_left": 0.11230523178747799,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 2.1,
+     "transmission": 0.5678710833047799,
+     "transmission_reverse": 0.5678710833047799,
+     "reflection_left": 0.4321289166952191,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 2.2,
+     "transmission": 0.2440118817337617,
+     "transmission_reverse": 0.24401188173376187,
+     "reflection_left": 0.7559881182662395,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 2.3,
+     "transmission": 0.06499389970372103,
+     "transmission_reverse": 0.06499389970372112,
+     "reflection_left": 0.9350061002962797,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": 2.4,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.9999999999999953,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 2.5,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 1.0000000000000058,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": true,
+     "holdout": false
+    },
+    {
+     "energy": 2.6,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.7,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    },
+    {
+     "energy": 2.8,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": false
+    }
+   ]
+  },
+  {
+   "name": "ladder_pl1.13_pr0.48_pd-0.90",
+   "energy_unit": "t",
+   "device": {
+    "re": [
+     [
+      0.055400163232278476,
+      -0.3108049841353322,
+      -0.6216099682706644,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      -0.3108049841353322,
+      0.03204564028930823,
+      0.0,
+      -0.9,
+      0.0,
+      0.0
+     ],
+     [
+      -0.6216099682706644,
+      0.0,
+      0.05529676020315777,
+      0.11360104734654355,
+      -0.6216099682706644,
+      0.0
+     ],
+     [
+      0.0,
+      -0.9,
+      0.11360104734654355,
+      -0.021230964564993515,
+      0.0,
+      -0.9
+     ],
+     [
+      0.0,
+      0.0,
+      -0.6216099682706644,
+      0.0,
+      -0.11025502402111365,
+      0.4520360710085306
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      -0.9,
+      0.4520360710085306,
+      -0.41337744895575623
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.3916634548137417,
+      0.7833269096274834,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      -0.3916634548137417,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      -0.7833269096274834,
+      0.0,
+      0.0,
+      0.4869238154390976,
+      0.7833269096274834,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -0.4869238154390976,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -0.7833269096274834,
+      0.0,
+      0.0,
+      0.2136899401169149
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      -0.2136899401169149,
+      0.0
+     ]
+    ]
+   },
+   "left_h00": {
+    "re": [
+     [
+      0.0,
+      -0.6
+     ],
+     [
+      -0.6,
+      0.2
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "left_h01": {
+    "re": [
+     [
+      -0.4266598079301574,
+      0.15
+     ],
+     [
+      0.0,
+      -0.34132784634412594
+     ]
+    ],
+    "im": [
+     [
+      -0.9044121893788258,
+      0.0
+     ],
+     [
+      0.0,
+      0.7235297515030608
+     ]
+    ]
+   },
+   "v_ld": {
+    "re": [
+     [
+      -0.8598028402130454,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -0.7,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      -0.2659681859952056,
+      0.1,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_h00": {
+    "re": [
+     [
+      0.1,
+      -0.4
+     ],
+     [
+      -0.4,
+      0.30000000000000004
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_h01": {
+    "re": [
+     [
+      -0.7982954305013558,
+      0.15
+     ],
+     [
+      0.0,
+      -0.6386363444010846
+     ]
+    ],
+    "im": [
+     [
+      -0.4156012579873346,
+      0.0
+     ],
+     [
+      0.0,
+      0.3324810063898677
+     ]
+    ]
+   },
+   "v_dr": {
+    "re": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      -0.8,
+      0.0
+     ],
+     [
+      0.0,
+      -0.7350499333809313
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.1490019980962959
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -2.6,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -2.5,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -2.4,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -2.3,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -2.2,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -2.1,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": -2.0,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 1.0000000000000044,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.9,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 1.0000000000000009,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.8,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 1.0000000000000013,
+     "open_left": 1,
+     "open_right": 0,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": -1.7,
+     "transmission": 0.6146524572880934,
+     "transmission_reverse": 0.6146524572880923,
+     "reflection_left": 0.38534754271190136,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.6,
+     "transmission": 0.6676683232407551,
+     "transmission_reverse": 0.6676683232407565,
+     "reflection_left": 0.33233167675924546,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.5,
+     "transmission": 0.6477748058636987,
+     "transmission_reverse": 0.6477748058636991,
+     "reflection_left": 1.3522251941362946,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": -1.4,
+     "transmission": 0.6927186105164914,
+     "transmission_reverse": 0.692718610516492,
+     "reflection_left": 1.3072813894835058,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.3,
+     "transmission": 0.6678093360114006,
+     "transmission_reverse": 0.6678093360114014,
+     "reflection_left": 1.3321906639885974,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.2,
+     "transmission": 0.6466290209237548,
+     "transmission_reverse": 0.6466290209237542,
+     "reflection_left": 1.3533709790762434,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -1.1,
+     "transmission": 0.7003230997550774,
+     "transmission_reverse": 0.7003230997550804,
+     "reflection_left": 1.2996769002449338,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": -1.0,
+     "transmission": 0.9690318525576065,
+     "transmission_reverse": 0.969031852557609,
+     "reflection_left": 0.03096814744238825,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.9,
+     "transmission": 0.2614115834727608,
+     "transmission_reverse": 0.26141158347276106,
+     "reflection_left": 0.7385884165272407,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": -0.8,
+     "transmission": 0.3402897073574309,
+     "transmission_reverse": 0.340289707357431,
+     "reflection_left": 0.6597102926425701,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.7,
+     "transmission": 0.36360079134410295,
+     "transmission_reverse": 0.36360079134410256,
+     "reflection_left": 0.6363992086558977,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.6,
+     "transmission": 0.40450640710690666,
+     "transmission_reverse": 0.4045064071069061,
+     "reflection_left": 0.5954935928930934,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.5,
+     "transmission": 0.46478707385561085,
+     "transmission_reverse": 0.4647870738556104,
+     "reflection_left": 0.5352129261444062,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.4,
+     "transmission": 0.5439583700344064,
+     "transmission_reverse": 0.5439583700344048,
+     "reflection_left": 0.4560416299655954,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.3,
+     "transmission": 0.6412510164815568,
+     "transmission_reverse": 0.6412510164815575,
+     "reflection_left": 0.35874898351844225,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": -0.2,
+     "transmission": 0.7398594034115482,
+     "transmission_reverse": 0.7398594034115499,
+     "reflection_left": 0.2601405965884476,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": -0.1,
+     "transmission": 1.5962040406908768,
+     "transmission_reverse": 1.5962040406908775,
+     "reflection_left": 0.40379595930912265,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.0,
+     "transmission": 1.612920309006447,
+     "transmission_reverse": 1.6129203090064466,
+     "reflection_left": 0.3870796909935526,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.1,
+     "transmission": 1.4154312687914017,
+     "transmission_reverse": 1.4154312687914008,
+     "reflection_left": 0.5845687312085995,
+     "open_left": 2,
+     "open_right": 2,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": 0.2,
+     "transmission": 0.8260204400943969,
+     "transmission_reverse": 0.8260204400943957,
+     "reflection_left": 0.17397955990560404,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.3,
+     "transmission": 0.7966832132271093,
+     "transmission_reverse": 0.7966832132271103,
+     "reflection_left": 0.20331678677288967,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.4,
+     "transmission": 0.7654960829323149,
+     "transmission_reverse": 0.7654960829323149,
+     "reflection_left": 0.23450391706768553,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.5,
+     "transmission": 0.7390346100863994,
+     "transmission_reverse": 0.7390346100864001,
+     "reflection_left": 0.26096538991360274,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.6,
+     "transmission": 0.7203677553882303,
+     "transmission_reverse": 0.7203677553882288,
+     "reflection_left": 0.2796322446117693,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.7,
+     "transmission": 0.7125013359081485,
+     "transmission_reverse": 0.7125013359081447,
+     "reflection_left": 0.2874986640918564,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.8,
+     "transmission": 0.7201759554276903,
+     "transmission_reverse": 0.720175955427689,
+     "reflection_left": 0.27982404457231036,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 0.9,
+     "transmission": 0.7520922452664229,
+     "transmission_reverse": 0.7520922452664213,
+     "reflection_left": 0.24790775473357987,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.0,
+     "transmission": 0.8199841487224651,
+     "transmission_reverse": 0.8199841487224664,
+     "reflection_left": 0.1800158512775355,
+     "open_left": 1,
+     "open_right": 2,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.1,
+     "transmission": 0.18457176935556233,
+     "transmission_reverse": 0.1845717693555643,
+     "reflection_left": 0.8154282306444288,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": 1.2,
+     "transmission": 0.21723033865679672,
+     "transmission_reverse": 0.2172303386567958,
+     "reflection_left": 0.782769661343206,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.3,
+     "transmission": 0.20245785288869828,
+     "transmission_reverse": 0.2024578528886977,
+     "reflection_left": 0.7975421471113024,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.4,
+     "transmission": 0.18263807820106748,
+     "transmission_reverse": 0.18263807820106745,
+     "reflection_left": 0.8173619217989322,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.5,
+     "transmission": 0.16531914344347617,
+     "transmission_reverse": 0.16531914344347662,
+     "reflection_left": 0.8346808565565257,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.6,
+     "transmission": 0.23318573725855418,
+     "transmission_reverse": 0.2331857372585543,
+     "reflection_left": 0.7668142627414479,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": 1.7,
+     "transmission": 0.7110712038226366,
+     "transmission_reverse": 0.7110712038226348,
+     "reflection_left": 1.2889287961773608,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.8,
+     "transmission": 0.4415615374715145,
+     "transmission_reverse": 0.4415615374715142,
+     "reflection_left": 1.5584384625284862,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 1.9,
+     "transmission": 0.3901049861287782,
+     "transmission_reverse": 0.39010498612877903,
+     "reflection_left": 1.6098950138712238,
+     "open_left": 2,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": 2.0,
+     "transmission": 0.536457117773381,
+     "transmission_reverse": 0.536457117773381,
+     "reflection_left": 0.4635428822266169,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.1,
+     "transmission": 0.48403712706859964,
+     "transmission_reverse": 0.484037127068599,
+     "reflection_left": 0.515962872931403,
+     "open_left": 1,
+     "open_right": 1,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.2,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 1,
+     "band_edge": true,
+     "holdout": true
+    },
+    {
+     "energy": 2.3,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.4,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.5,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.6,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.7,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    },
+    {
+     "energy": 2.8,
+     "transmission": 0.0,
+     "transmission_reverse": 0.0,
+     "reflection_left": 0.0,
+     "open_left": 0,
+     "open_right": 0,
+     "band_edge": false,
+     "holdout": true
+    }
+   ]
+  }
+ ]
+}

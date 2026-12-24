@@ -1,0 +1,41 @@
+# bash scripts/check_lean.sh <project> on dev08, 2026-12-08, project = formal/BaandiMath of this branch (UsppPaw.lean sha256 0300fcfb496a775e1db825b57d078c9f7c60cb2e4239fefcb78ae1ca1ddd3847); filtered: status lines and the UsppPaw axiom audit
+[static-scan] OK (8 .lean files scanned, 132 `#print axioms` entries found)
+[toolchain] leanprover/lean4:v4.36.0 (Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release))
+[lake-build] Running lake build in <LEAN_PROJECT>...
+[axiom-audit] Elaborating BaandiMath/Embedding.lean via lake env lean...
+[axiom-audit] Elaborating BaandiMath/GrandCanonical.lean via lake env lean...
+[axiom-audit] Elaborating BaandiMath/KPointTimeReversal.lean via lake env lean...
+[axiom-audit] Elaborating BaandiMath/MixedBasis.lean via lake env lean...
+[axiom-audit] Elaborating BaandiMath/Solvation.lean via lake env lean...
+[axiom-audit] Elaborating BaandiMath/UsppPaw.lean via lake env lean...
+LEAN_CHECK_PASS toolchain=leanprover/lean4:v4.36.0 project=<LEAN_PROJECT> axioms_checked=132 exit_code=0
+exit_code=0
+'BaandiMath.UsppPaw.aug_potential_integral' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.band_form_double_counting' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.generalized_hellmann_feynman' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.harris_foulkes_bregman' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.hasDerivAt_innerC_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.hasDerivAt_projector_operator' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.innerC_mulVec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.innerC_self_re' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.nlEnergy_expansion' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.normSqC_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.normSqC_pos' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.overlap_fixes_kernel' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.overlap_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.overlap_hermitian' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.overlap_lower_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.overlap_pos_def' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.pair_sub' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.paw_band_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.paw_fixed_point' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.paw_harris_foulkes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.paw_hartree_remainder' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.paw_ledger_output_energy_only' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.paw_uspp_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.projector_derivative_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.repair_coordinates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.ritz_generalized_eigen' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.ritz_s_orthonormal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.uspp_force_kernel' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BaandiMath.UsppPaw.zero_augmentation' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,230 @@
+{
+ "energies": {
+  "band_form": {
+   "ha": -91.6240766393415,
+   "ry": -183.248153278683
+  },
+  "band_sum": {
+   "ha": -10.844148272064702,
+   "ry": -21.688296544129404
+  },
+  "double_counting": {
+   "ha": 33.50455303647708,
+   "ry": 67.00910607295415
+  },
+  "ewald": {
+   "ha": -47.380100738526615,
+   "ry": -94.76020147705323
+  },
+  "functional_difference_bound": {
+   "ha": 1.4031000177527134e-06,
+   "ry": 2.806200035505427e-06
+  },
+  "harris_foulkes": {
+   "ha": -91.62407663934123,
+   "ry": -183.24815327868245
+  },
+  "hartree": {
+   "ha": 24.772248293019143,
+   "ry": 49.544496586038285
+  },
+  "kinetic": {
+   "ha": 22.208963030216555,
+   "ry": 44.41792606043311
+  },
+  "local": {
+   "ha": -86.17076120046224,
+   "ry": -172.34152240092448
+  },
+  "local_zero_mode": {
+   "ha": 1.0701042548132678,
+   "ry": 2.1402085096265355
+  },
+  "nlcc": {
+   "core_electrons": 0.3136915001721644,
+   "core_potential_integral_ha": -0.4579386146582835,
+   "energy_convention": "xc_includes_core; Hartree_and_band_double_counting_valence_only",
+   "force_stress": "unavailable",
+   "valence_potential_integral_ha": -16.039943427040626
+  },
+  "nonlocal": {
+   "ha": 19.897262332644903,
+   "ry": 39.794524665289806
+  },
+  "paw": {
+   "bregman_remainder_ha": -1.509903313490213e-14,
+   "core_energy_ha": -184.05857943979998,
+   "double_counting_ha": -0.28416547094100053,
+   "input_double_counting_ha": -0.2841654659097531,
+   "input_energy_ha": -12.264074477640417,
+   "max_frobenius_delta_rho": 1.3197298307248862e-06,
+   "one_center_hartree_ha": 0.21376122703783196,
+   "one_center_total_ha": -12.26407448267168,
+   "one_center_xc_ha": -12.477835709709511,
+   "total_with_core_energy_ha": -275.68265607914145
+  },
+  "total": {
+   "ha": -91.6240766393415,
+   "ry": -183.248153278683
+  },
+  "xc": {
+   "ha": -12.68761387356156,
+   "ry": -25.37522774712312
+  }
+ },
+ "forces": {
+  "band_passes": 96,
+  "elapsed_seconds": 1.758812844,
+  "frame": "cartesian_input_atom_order",
+  "maximum_absolute_component": 0.0028848845053785718,
+  "net_force": [
+   7.818178922811006e-09,
+   1.3048383569382732e-07,
+   7.182211827127995e-08
+  ],
+  "per_term": {
+   "augmentation": [
+    [
+     -2.2875414949677605e-08,
+     0.004796444054830561,
+     0.0015976605101899488
+    ],
+    [
+     9.480282636413785e-10,
+     0.00046310750542464466,
+     0.00015394281208397617
+    ]
+   ],
+   "core": [
+    [
+     -5.611084532842086e-11,
+     -8.440438389099285e-05,
+     -2.806368416986704e-05
+    ],
+    [
+     -1.1530032255659404e-10,
+     7.209812358367597e-05,
+     2.3820626029591257e-05
+    ]
+   ],
+   "ewald": [
+    [
+     -3.3253655442439473e-15,
+     0.11915337049025497,
+     0.03959111862993822
+    ],
+    [
+     3.32666660006633e-15,
+     -0.11915337049025503,
+     -0.03959111862993822
+    ]
+   ],
+   "local": [
+    [
+     1.0689472213822677e-08,
+     -0.13945670136871968,
+     -0.04634551358840306
+    ],
+    [
+     -1.1805121697049527e-08,
+     0.1170252579050061,
+     0.03888051448104482
+    ]
+   ],
+   "nonlocal": [
+    [
+     3.2615332459504824e-08,
+     0.018476175712903716,
+     0.006136061487410124
+    ],
+    [
+     -1.5827062008467855e-09,
+     -0.0012918470653022784,
+     -0.0004183508220672618
+    ]
+   ]
+  },
+  "preconditions": {
+   "converged": true,
+   "convergence_profile": "standard",
+   "fixed_point_verification_passed": true,
+   "standard_threshold_ha": 1e-11,
+   "state": "converged step's own state (ADR 0043 V4); forces use the same formulas as the strict path",
+   "verification_attempts": 1,
+   "verification_coulomb_error_ha": 7.450689748730746e-13,
+   "verification_residual_bound_ha": 4.1635904578300387e-13
+  },
+  "quantity": "E",
+  "stage_seconds": [
+   [
+    "validate",
+    0.001044479
+   ],
+   [
+    "setup",
+    0.012360826
+   ],
+   [
+    "shells",
+    0.017608753
+   ],
+   [
+    "local",
+    0.004093654
+   ],
+   [
+    "core_xc",
+    0.053829651
+   ],
+   [
+    "core",
+    0.006232455
+   ],
+   [
+    "ewald",
+    0.000325567
+   ],
+   [
+    "nonlocal_tables",
+    0.076476072
+   ],
+   [
+    "nonlocal",
+    1.5868323709999999
+   ],
+   [
+    "symmetrize",
+    3.072e-06
+   ]
+  ],
+  "status": "available",
+  "unavailable_terms": [],
+  "units": "Ha/Bohr",
+  "values": [
+   [
+    2.0373275552955934e-08,
+    0.0028848845053785718,
+    0.0009512633549653669
+   ],
+   [
+    -1.2555096630144928e-08,
+    -0.002884754021542878,
+    -0.0009511915328470957
+   ]
+  ],
+  "verification": "verified",
+  "derivative_ledger_ids": [
+   "kinetic",
+   "local",
+   "nonlocal",
+   "hartree",
+   "xc",
+   "core",
+   "ewald",
+   "entropy",
+   "uspp_overlap",
+   "uspp_augmentation",
+   "paw_one_center"
+  ]
+ }
+}

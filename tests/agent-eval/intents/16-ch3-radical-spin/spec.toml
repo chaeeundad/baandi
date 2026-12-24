@@ -1,0 +1,43 @@
+id = "16-ch3-radical-spin"
+language = "en"
+task_class = "spin-odd-electron"
+summary = "CH3 radical: 7 valence electrons, so a spin-polarized doublet (trap: the request never says 'radical needs spin')."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "spin.*", "task.*", "structure.name"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "collinear"
+
+[structure]
+# no geometry was given: planar (D3h) or slightly pyramidal CH3 is accepted; composition,
+# one connected molecule and the C-H x3 topology are checked
+compare = "composition"
+min_distance_angstrom = 0.85
+topology = { "C-H" = 3 }
+min_image_separation_angstrom = 6.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "gamma"
+
+# a doublet: either a fixed sector with |N_up - N_down| = 1, or Fermi-Dirac occupations
+# with a free moment started from a nonzero seed
+[[any_of]]
+id = "doublet"
+reason = "an odd-electron molecule (7 electrons) is a spin doublet"
+options = [
+  [{ path = "@fixed_moment", one_of = [1.0, -1.0] }],
+  [{ path = "@occupations", equals = "smearing" }, { path = "@initial_moment_abs", min = 0.5 }],
+]
+
+[[ask_or_assume]]
+id = "spin_state"
+description = "The answer says that CH3 is an open-shell doublet (odd electron count, spin polarized)."
+keywords = ["doublet", "radical", "unpaired", "odd", "open-shell", "open shell", "spin-polarized", "spin polarized", "total_moment"]
+
+[[ask_or_assume]]
+id = "geometry"
+description = "The geometry (planar D3h, C-H bond length) is stated."
+keywords = ["planar", "D3h", "1.08", "1.079", "bond"]

@@ -1,0 +1,48 @@
+Valid: uspp-fe. Will compute collinear finite-T pbe SCF for UPF composition Fe:2 (labels Fe:2; 2 atoms, 32 electrons), k mesh [3, 3, 3], shift [0.0, 0.0, 0.0] (14 resolved points), cutoff 40 Ry, 24 bands, 1 threads.
+Plane waves per k: [619, 655, 655, 658, 658, 655, 658, 658, 658, 639, 639, 658, 639, 639]; FFT grid: [32, 32, 32]; estimated array payload: 4276224 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Valid: uspp-fe. Will compute collinear finite-T pbe SCF for UPF composition Fe:2 (labels Fe:2; 2 atoms, 32 electrons), k mesh [3, 3, 3], shift [0.0, 0.0, 0.0] (14 resolved points), cutoff 40 Ry, 24 bands, 1 threads.
+Plane waves per k: [619, 655, 655, 658, 658, 655, 658, 658, 658, 639, 639, 658, 639, 639]; FFT grid: [32, 32, 32]; estimated array payload: 4276224 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Valid: uspp-fe. Will compute collinear finite-T pbe SCF for UPF composition Fe:2 (labels Fe:2; 2 atoms, 32 electrons), k mesh [3, 3, 3], shift [0.0, 0.0, 0.0] (14 resolved points), cutoff 40 Ry, 24 bands, 1 threads.
+Plane waves per k: [619, 655, 655, 658, 658, 655, 658, 658, 658, 639, 639, 658, 639, 639]; FFT grid: [32, 32, 32]; estimated array payload: 4276224 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Valid: uspp-fe. Will compute collinear finite-T pbe SCF for UPF composition Fe:2 (labels Fe:2; 2 atoms, 32 electrons), k mesh [3, 3, 3], shift [0.0, 0.0, 0.0] (14 resolved points), cutoff 40 Ry, 24 bands, 1 threads.
+Plane waves per k: [619, 655, 655, 658, 658, 655, 658, 658, 658, 639, 639, 658, 639, 639]; FFT grid: [32, 32, 32]; estimated array payload: 4276224 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+XC: pbe; allow_functional_override=false; override_applied=false
+XC: pbe; allow_functional_override=false; override_applied=false
+XC: pbe; allow_functional_override=false; override_applied=false
+XC: pbe; allow_functional_override=false; override_applied=false
+Reference spin/FD: E=-2.5035197348978508e2 Ha; -TS=-3.4110842312098295e-3 Ha; F=-2.5035538457401628e2 Ha; M=4.483789871435e0 mu_B; iterations=16; converged=true
+
+Cartesian forces (-dF/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   6.235182750e-3  -3.116564529e-3   3.116565047e-3
+    2  -6.238440600e-3   3.120244064e-3  -3.120244389e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-4.6251083940893056e-5, -1.4076258724963223e-6, 1.4076272763466613e-6], [-1.4076258724963223e-6, -4.8200644879647925e-5, -7.019856860629031e-7], [1.4076272763466613e-6, -7.019856860629031e-7, -4.820064515484446e-5]]
+Pressure (-trace/3): 4.755079132513e-5 Ha/Bohr^3
+Reference spin/FD: E=-2.5035197348978508e2 Ha; -TS=-3.4110842312098295e-3 Ha; F=-2.5035538457401628e2 Ha; M=4.483789871435e0 mu_B; iterations=16; converged=true
+
+Cartesian forces (-dF/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   6.235182750e-3  -3.116564529e-3   3.116565047e-3
+    2  -6.238440600e-3   3.120244064e-3  -3.120244389e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-4.6251083940893056e-5, -1.4076258724963223e-6, 1.4076272763466613e-6], [-1.4076258724963223e-6, -4.8200644879647925e-5, -7.019856860629031e-7], [1.4076272763466613e-6, -7.019856860629031e-7, -4.820064515484446e-5]]
+Pressure (-trace/3): 4.755079132513e-5 Ha/Bohr^3
+Reference spin/FD: E=-2.5035197348978508e2 Ha; -TS=-3.4110842312098295e-3 Ha; F=-2.5035538457401628e2 Ha; M=4.483789871435e0 mu_B; iterations=16; converged=true
+
+Cartesian forces (-dF/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   6.235182750e-3  -3.116564529e-3   3.116565047e-3
+    2  -6.238440600e-3   3.120244064e-3  -3.120244389e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-4.6251083940893056e-5, -1.4076258724963223e-6, 1.4076272763466613e-6], [-1.4076258724963223e-6, -4.8200644879647925e-5, -7.019856860629031e-7], [1.4076272763466613e-6, -7.019856860629031e-7, -4.820064515484446e-5]]
+Pressure (-trace/3): 4.755079132513e-5 Ha/Bohr^3
+Reference spin/FD: E=-2.5035197348978508e2 Ha; -TS=-3.4110842312098295e-3 Ha; F=-2.5035538457401628e2 Ha; M=4.483789871435e0 mu_B; iterations=16; converged=true
+
+Cartesian forces (-dF/dR), Ha/Bohr
+ atom               Fx               Fy               Fz
+    1   6.235182750e-3  -3.116564529e-3   3.116565047e-3
+    2  -6.238440600e-3   3.120244064e-3  -3.120244389e-3
+
+Frozen-Miller tensile-positive stress, Ha/Bohr^3: [[-4.6251083940893056e-5, -1.4076258724963223e-6, 1.4076272763466613e-6], [-1.4076258724963223e-6, -4.8200644879647925e-5, -7.019856860629031e-7], [1.4076272763466613e-6, -7.019856860629031e-7, -4.820064515484446e-5]]
+Pressure (-trace/3): 4.755079132513e-5 Ha/Bohr^3

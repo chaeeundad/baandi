@@ -1,0 +1,27 @@
+{
+  "system": "synthetic_pure_element_matched_h",
+  "comparison_mode": "matched_h_fixed_zero",
+  "eta_ha": 0.005,
+  "energy_shift_ha": 0.0,
+  "is_cpa_alloy": false,
+  "valence_window_ha": [
+    -0.8,
+    0.4
+  ],
+  "datasets": [
+    {
+      "name": "code_a",
+      "format": "generic_dos_csv",
+      "path": "pure_element_matched_h_a.csv",
+      "eta_ha": 0.005,
+      "converged": true
+    },
+    {
+      "name": "code_b",
+      "format": "generic_dos_csv",
+      "path": "pure_element_matched_h_b.csv",
+      "eta_ha": 0.005,
+      "converged": true
+    }
+  ]
+}

@@ -1,0 +1,234 @@
+[
+ {
+  "case": "uspp-si",
+  "system": "si",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Si": "si_pbe_v1.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-mgo",
+  "system": "mgo",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 400,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Mg": "mg_pbe_v1.4.uspp.F.UPF",
+   "O": "o_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-gan",
+  "system": "gan",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 2,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Ga": "ga_pbe_v1.4.uspp.F.UPF",
+   "N": "n_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-fe",
+  "system": "fe",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   3,
+   3,
+   3
+  ],
+  "fermi_dirac": true,
+  "collinear": true,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Fe": "fe_pbe_v1.5.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-cu",
+  "system": "cu",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 480,
+  "kgrid": [
+   3,
+   3,
+   2
+  ],
+  "fermi_dirac": true,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Cu": "cu_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-si-skew",
+  "system": "si-skew",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Si": "si_pbe_v1.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "paw-si",
+  "system": "si",
+  "cls": "paw",
+  "ecutwfc_ry": 45,
+  "ecutrho_ry": 360,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Si": "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-mgo",
+  "system": "mgo",
+  "cls": "paw",
+  "ecutwfc_ry": 60,
+  "ecutrho_ry": 600,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Mg": "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF",
+   "O": "O.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-gan",
+  "system": "gan",
+  "cls": "paw",
+  "ecutwfc_ry": 50,
+  "ecutrho_ry": 400,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 2,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Ga": "Ga.pbe-dn-kjpaw_psl.1.0.0.UPF",
+   "N": "N.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-fe",
+  "system": "fe",
+  "cls": "paw",
+  "ecutwfc_ry": 60,
+  "ecutrho_ry": 480,
+  "kgrid": [
+   3,
+   3,
+   3
+  ],
+  "fermi_dirac": true,
+  "collinear": true,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Fe": "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-cu",
+  "system": "cu",
+  "cls": "paw",
+  "ecutwfc_ry": 50,
+  "ecutrho_ry": 600,
+  "kgrid": [
+   3,
+   3,
+   2
+  ],
+  "fermi_dirac": true,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Cu": "Cu.pbe-spn-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-si-skew",
+  "system": "si-skew",
+  "cls": "paw",
+  "ecutwfc_ry": 45,
+  "ecutrho_ry": 360,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "collinear": false,
+  "moved_atom": 1,
+  "step_bohr": 0.01,
+  "pseudos": {
+   "Si": "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ }
+]

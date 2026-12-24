@@ -1,0 +1,46 @@
+[structure]
+name = "unaries__Ni-FCC_paw"
+lattice_unit = "angstrom"
+lattice = [
+  [0.000000000000, 1.756490748494, 1.756490748494],
+  [1.756490748494, 0.000000000000, 1.756490748494],
+  [1.756490748494, 1.756490748494, 0.000000000000],
+]
+coordinates = "fractional"
+atoms = """
+Ni 0.000000000000 0.000000000000 0.000000000000
+"""
+
+[pseudopotentials]
+Ni = "<PSEUDO_REGEN>/us_dx0.0125/Ni.us.UPF"
+
+[basis]
+ecutwfc_ry = 50.0000
+ecutrho_ry = 400.0000
+kgrid = [6, 6, 6]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.00225000
+
+[xc]
+functional = "pbe"
+pw92_prefactor = "original"
+negative_density = "abs"
+
+[pseudo]
+local_mesh = "qe_like"
+radial_even_rule = "simpson_quadratic_end"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 1.000e-08
+verify = "fixed_point"
+
+[output]
+forces = false
+stress = false

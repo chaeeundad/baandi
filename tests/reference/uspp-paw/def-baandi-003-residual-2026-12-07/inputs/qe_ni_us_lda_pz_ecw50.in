@@ -1,0 +1,36 @@
+&CONTROL
+  calculation = 'scf',
+  prefix = 'pw',
+  outdir = './tmp_qe',
+  pseudo_dir = '<PSEUDO_REGEN>/us_dx0.0125',
+  disk_io = 'none',
+  tprnfor = .false.,
+  tstress = .false.,
+  verbosity = 'high',
+/
+&SYSTEM
+  ibrav = 0,
+  nat = 1,
+  ntyp = 1,
+  ecutwfc = 50.0000,
+  ecutrho = 400.0000,
+  occupations = 'smearing',
+  smearing = 'fd',
+  degauss = 0.00450000,
+  input_dft = 'pz',
+/
+&ELECTRONS
+  conv_thr = 1.000e-09,
+  electron_maxstep = 200,
+  mixing_beta = 0.7,
+/
+ATOMIC_SPECIES
+  Ni  58.6930  Ni.us.UPF
+CELL_PARAMETERS angstrom
+  0.000000000000  1.756490748494  1.756490748494
+  1.756490748494  0.000000000000  1.756490748494
+  1.756490748494  1.756490748494  0.000000000000
+ATOMIC_POSITIONS crystal
+  Ni  0.000000000000  0.000000000000  0.000000000000
+K_POINTS automatic
+  6 6 6 0 0 0

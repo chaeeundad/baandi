@@ -1,0 +1,5 @@
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+SCF converged: -78.904553057462 Ha, 9 iterations
+SCF path: {"adr":"0043","certified":false,"effective_profile":"standard","standard_threshold_ha":1e-12,"switch":"BAANDI_REFERENCE_STRICT","verification":"fixed_point","verification_attempts":1,"verified":true}
+NSCF: 13 k points, 12 bands, residual tolerance 0.00000001 Ha; all bands strict (degenerate top bands may need more bands/iterations)
+VBM 0.305739218454 Ha at [0.0, 0.0, 0.0]; CBM 0.471927751732 Ha at [0.0, 0.0, 0.0]; sampled gap 4.522220369 eV

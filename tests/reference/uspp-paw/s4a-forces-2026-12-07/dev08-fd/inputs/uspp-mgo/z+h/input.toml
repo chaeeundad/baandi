@@ -1,0 +1,41 @@
+[structure]
+name = "uspp-mgo"
+lattice_unit = "bohr"
+lattice = [
+  [0.000000000000, 3.979763218462, 3.979763218462],
+  [3.979763218462, 0.000000000000, 3.979763218462],
+  [3.979763218462, 3.979763218462, 0.000000000000],
+]
+coordinates = "fractional"
+atoms = """
+Mg 0.000000000000000 0.000000000000000 0.000000000000000
+O 0.511256356151242 0.496256356151242 0.503743643848758
+"""
+
+[pseudopotentials]
+Mg = "<PSEUDO_GBRV>/mg_pbe_v1.4.uspp.F.UPF"
+O = "<PSEUDO_GBRV>/o_pbe_v1.2.uspp.F.UPF"
+
+[basis]
+ecutwfc_ry = 40.0000
+ecutrho_ry = 400.0000
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = false
+stress = false

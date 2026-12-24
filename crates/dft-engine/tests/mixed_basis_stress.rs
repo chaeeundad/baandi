@@ -1006,3 +1006,688 @@ l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="2" />
          hydrostatic_trace_analytic={analytic_trace:.10e} fd={fd_trace:.10e} |err|={trace_err:.3e} Ha/Bohr^3"
     );
 }
+
+#[test]
+fn s5_6_radial_table_energy_only_gate_and_direct_quadrature_derivatives() {
+    let fix = SkewedPbeNlccDimer::new();
+    let species = fix.species();
+    let ecut_pw = 1.6_f64;
+    let ecut_aug = 3.2_f64;
+    let thresh = 1e-11_f64;
+    let dims = aug_grid_dims(&fix.cell, ecut_aug);
+    let points = vec![
+        KPoint {
+            fractional: [0.1, -0.2, 0.15],
+            weight: 0.5,
+        },
+        KPoint {
+            fractional: [-0.25, 0.15, -0.1],
+            weight: 0.5,
+        },
+    ];
+    let mb_cfg = MixedBasisConfig {
+        ecut_aug_ha: ecut_aug,
+        enrichment: AoEnrichmentMode::Pswfc,
+        ..MixedBasisConfig::new(ecut_aug)
+    };
+
+    // 1. Multi-k energy-only request enables radial-table cache and matches direct quadrature energy.
+    let opts_energy = make_options(
+        ecut_pw,
+        5,
+        thresh,
+        Functional::Pbe,
+        Some(dims),
+        None,
+        Some(mb_cfg.clone()),
+    );
+    let del_energy = {
+        let _guard = test_run_config().enter();
+        solve(
+            StartInput {
+                cell: &fix.cell,
+                atoms: &fix.atoms,
+                potentials: &species,
+                options: &opts_energy,
+            },
+            Request::new(scf_profile(thresh), points.clone()),
+        )
+        .expect("multi-k energy-only SCF must converge")
+    };
+    let mut run_energy = del_energy.run.into_scalar().unwrap();
+    assert!(run_energy.outcome.converged);
+    assert!(
+        run_energy
+            .outcome
+            .result
+            .mixed_basis
+            .as_deref()
+            .expect("mixed_basis result")
+            .used_radial_cache,
+        "multi-k Pswfc energy-only run must use radial_cache"
+    );
+    let e_table = run_energy.outcome.result.total_hartree();
+
+    // Reusing an energy-only radial-table SCF state for forces or stress must fail closed.
+    let stale_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_energy,
+        electronic: dft_engine::ElectronicState::Fixed(&run_energy.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let f_err = dft_engine::forces::forces(&stale_state)
+        .expect_err("forces on energy-only radial-table SCF state must fail closed");
+    assert!(
+        f_err.to_string().contains("direct-quadrature SCF"),
+        "unexpected force rejection: {f_err}"
+    );
+    let s_err = dft_engine::stress::frozen_stress(&stale_state)
+        .expect_err("stress on energy-only radial-table SCF state must fail closed");
+    assert!(
+        s_err.to_string().contains("direct-quadrature SCF"),
+        "unexpected stress rejection: {s_err}"
+    );
+
+    // 2. Forces / stress / strain_reference requests keep direct quadrature for both SCF and derivatives.
+    let opts_deriv = make_options(
+        ecut_pw,
+        5,
+        thresh,
+        Functional::Pbe,
+        Some(dims),
+        Some(&fix.cell),
+        Some(mb_cfg.clone()),
+    );
+    let mut req_deriv = Request::new(scf_profile(thresh), points.clone());
+    req_deriv.derivatives = Derivatives {
+        forces: true,
+        stress: true,
+        pulay_assessment: dft_engine::stress::PulayAssessmentMode::Off,
+        ..Derivatives::default()
+    };
+    let del_deriv = {
+        let _guard = test_run_config().enter();
+        solve(
+            StartInput {
+                cell: &fix.cell,
+                atoms: &fix.atoms,
+                potentials: &species,
+                options: &opts_deriv,
+            },
+            req_deriv,
+        )
+        .expect("multi-k SCF+forces+stress must converge")
+    };
+    let s0 = del_deriv.derivatives.stress.expect("analytic stress");
+    let mut run_deriv = del_deriv.run.into_scalar().unwrap();
+    assert!(run_deriv.outcome.converged);
+    assert!(
+        !run_deriv
+            .outcome
+            .result
+            .mixed_basis
+            .as_deref()
+            .expect("mixed_basis result")
+            .used_radial_cache,
+        "derivative request must use direct quadrature (used_radial_cache == false)"
+    );
+    assert!(
+        s0.antisymmetric_norm < 1e-11,
+        "direct-quadrature stress antisymmetry {:.3e} >= 1e-11",
+        s0.antisymmetric_norm
+    );
+    let e_direct = run_deriv.outcome.result.total_hartree();
+    assert!(
+        (e_table - e_direct).abs() < 1e-11,
+        "energy-only radial table must match direct quadrature: |dE|={:.3e}",
+        (e_table - e_direct).abs()
+    );
+
+    // 3. Also verify forces-only (no strain_reference) disables radial_cache.
+    let mut req_f = Request::new(scf_profile(thresh), points.clone());
+    req_f.derivatives.forces = true;
+    let del_f = {
+        let _guard = test_run_config().enter();
+        solve(
+            StartInput {
+                cell: &fix.cell,
+                atoms: &fix.atoms,
+                potentials: &species,
+                options: &opts_energy,
+            },
+            req_f,
+        )
+        .expect("multi-k forces-only must converge")
+    };
+    assert!(
+        !del_f
+            .run
+            .into_scalar()
+            .unwrap()
+            .outcome
+            .result
+            .mixed_basis
+            .as_deref()
+            .unwrap()
+            .used_radial_cache,
+        "forces-only request must keep direct quadrature"
+    );
+
+    // 4. Also verify strain_reference-only (no derivatives) disables radial_cache.
+    let del_sr = {
+        let _guard = test_run_config().enter();
+        solve(
+            StartInput {
+                cell: &fix.cell,
+                atoms: &fix.atoms,
+                potentials: &species,
+                options: &opts_deriv,
+            },
+            Request::new(scf_profile(thresh), points.clone()),
+        )
+        .expect("multi-k strain_reference SCF must converge")
+    };
+    assert!(
+        !del_sr
+            .run
+            .into_scalar()
+            .unwrap()
+            .outcome
+            .result
+            .mixed_basis
+            .as_deref()
+            .unwrap()
+            .used_radial_cache,
+        "strain_reference request must keep direct quadrature"
+    );
+
+    // 5. Cached Fixed state with collinear native orbitals must reject on used_radial_cache
+    //    BEFORE orbital extraction (unpolarized()).
+    let unpol_blocks = run_energy
+        .outcome
+        .result
+        .mixed_basis
+        .as_deref()
+        .unwrap()
+        .orbitals_mixed
+        .unpolarized()
+        .unwrap()
+        .to_vec();
+    let collinear_orbitals = dft_engine::mixed_basis::MixedBasisOrbitals::from_collinear(
+        unpol_blocks.clone(),
+        unpol_blocks,
+    )
+    .unwrap();
+    run_energy
+        .outcome
+        .result
+        .mixed_basis
+        .as_deref_mut()
+        .unwrap()
+        .orbitals_mixed = collinear_orbitals.clone();
+    let stale_collinear_fixed = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_energy,
+        electronic: dft_engine::ElectronicState::Fixed(&run_energy.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces::forces(&stale_collinear_fixed)
+            .expect_err("cached Fixed forces must fail closed before orbital extraction")
+            .to_string()
+            .contains("direct-quadrature SCF")
+    );
+    assert!(
+        dft_engine::stress::frozen_stress(&stale_collinear_fixed)
+            .expect_err("cached Fixed stress must fail closed before orbital extraction")
+            .to_string()
+            .contains("direct-quadrature SCF")
+    );
+
+    // 6. Direct Fixed state succeeds for scalar forces & stress; mutating its native orbitals
+    //    to collinear (with used_radial_cache == false) must reject on unpolarized().
+    let direct_fixed_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_deriv,
+        electronic: dft_engine::ElectronicState::Fixed(&run_deriv.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    dft_engine::forces::forces(&direct_fixed_state)
+        .expect("direct Fixed forces must succeed on unpolarized state");
+    let direct_fixed_stress = dft_engine::stress::frozen_stress(&direct_fixed_state)
+        .expect("direct Fixed stress must succeed on unpolarized state");
+    assert!(direct_fixed_stress.antisymmetric_norm < 1e-11);
+
+    run_deriv
+        .outcome
+        .result
+        .mixed_basis
+        .as_deref_mut()
+        .unwrap()
+        .orbitals_mixed = collinear_orbitals.clone();
+    let direct_collinear_fixed_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_deriv,
+        electronic: dft_engine::ElectronicState::Fixed(&run_deriv.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces::forces(&direct_collinear_fixed_state)
+            .expect_err("collinear Fixed orbitals must be rejected by scalar forces")
+            .to_string()
+            .contains("collinear native orbitals")
+    );
+    assert!(
+        dft_engine::stress::frozen_stress(&direct_collinear_fixed_state)
+            .expect_err("collinear Fixed orbitals must be rejected by scalar stress")
+            .to_string()
+            .contains("collinear native orbitals")
+    );
+
+    // 7. Reference (Fermi-Dirac) path: energy-only enables cache and rejects forces/stress
+    //    before orbital extraction; direct Reference forces/stress succeed; collinear & 2-spin
+    //    Reference states are rejected in the preserved guard order.
+    let fd_policy = Policy::FermiDirac {
+        theta_ha: 0.01,
+        band_cap: 5,
+    };
+    let mut req_fd_energy = Request::new(scf_profile(thresh), points.clone());
+    req_fd_energy.policy = Some(fd_policy.clone());
+    let del_fd_energy = {
+        let _guard = test_run_config().enter();
+        solve(
+            StartInput {
+                cell: &fix.cell,
+                atoms: &fix.atoms,
+                potentials: &species,
+                options: &opts_energy,
+            },
+            req_fd_energy,
+        )
+        .expect("multi-k FD energy-only SCF must converge")
+    };
+    let mut ref_energy = del_fd_energy.run.into_electronic().unwrap();
+    assert!(ref_energy.converged);
+    assert!(
+        ref_energy
+            .mixed_basis
+            .as_deref()
+            .expect("FD mixed_basis result")
+            .used_radial_cache,
+        "multi-k Pswfc FD energy-only run must use radial_cache"
+    );
+    let ref_stale_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_energy,
+        electronic: dft_engine::ElectronicState::Reference(&ref_energy),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces::forces(&ref_stale_state)
+            .expect_err("cached Reference forces must fail closed")
+            .to_string()
+            .contains("direct-quadrature SCF")
+    );
+    assert!(
+        dft_engine::stress::frozen_stress(&ref_stale_state)
+            .expect_err("cached Reference stress must fail closed")
+            .to_string()
+            .contains("direct-quadrature SCF")
+    );
+
+    // Cached Reference state with collinear native orbitals still rejects on used_radial_cache
+    // BEFORE orbital extraction (unpolarized()).
+    ref_energy
+        .mixed_basis
+        .as_deref_mut()
+        .unwrap()
+        .orbitals_mixed = collinear_orbitals.clone();
+    let ref_cached_collinear_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_energy,
+        electronic: dft_engine::ElectronicState::Reference(&ref_energy),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces::forces(&ref_cached_collinear_state)
+            .expect_err("cached Reference collinear forces must fail on cache check first")
+            .to_string()
+            .contains("direct-quadrature SCF")
+    );
+    assert!(
+        dft_engine::stress::frozen_stress(&ref_cached_collinear_state)
+            .expect_err("cached Reference collinear stress must fail on cache check first")
+            .to_string()
+            .contains("direct-quadrature SCF")
+    );
+
+    // Direct Reference (Fermi-Dirac) forces & stress succeed; collinear orbitals rejected on scalar path.
+    let mut req_fd_deriv = Request::new(scf_profile(thresh), points);
+    req_fd_deriv.policy = Some(fd_policy);
+    req_fd_deriv.derivatives = Derivatives {
+        forces: true,
+        stress: true,
+        pulay_assessment: dft_engine::stress::PulayAssessmentMode::Off,
+        ..Derivatives::default()
+    };
+    let del_fd_deriv = {
+        let _guard = test_run_config().enter();
+        solve(
+            StartInput {
+                cell: &fix.cell,
+                atoms: &fix.atoms,
+                potentials: &species,
+                options: &opts_deriv,
+            },
+            req_fd_deriv,
+        )
+        .expect("multi-k FD SCF+forces+stress must converge")
+    };
+    assert!(del_fd_deriv.derivatives.forces.is_some());
+    let s_fd = del_fd_deriv.derivatives.stress.expect("FD analytic stress");
+    assert!(s_fd.antisymmetric_norm < 1e-11);
+    let mut ref_deriv = del_fd_deriv.run.into_electronic().unwrap();
+    assert!(
+        !ref_deriv.mixed_basis.as_deref().unwrap().used_radial_cache,
+        "FD derivative request must keep direct quadrature"
+    );
+    let direct_ref_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_deriv,
+        electronic: dft_engine::ElectronicState::Reference(&ref_deriv),
+        density_floor: None,
+        symmetry: &[],
+    };
+    dft_engine::forces::forces(&direct_ref_state)
+        .expect("direct Reference forces must succeed on unpolarized state");
+    let direct_ref_stress = dft_engine::stress::frozen_stress(&direct_ref_state)
+        .expect("direct Reference stress must succeed on unpolarized state");
+    assert!(direct_ref_stress.antisymmetric_norm < 1e-11);
+
+    ref_deriv.mixed_basis.as_deref_mut().unwrap().orbitals_mixed = collinear_orbitals;
+    let ref_direct_collinear_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_deriv,
+        electronic: dft_engine::ElectronicState::Reference(&ref_deriv),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces::forces(&ref_direct_collinear_state)
+            .expect_err("collinear Reference orbitals must be rejected by scalar forces")
+            .to_string()
+            .contains("collinear native orbitals")
+    );
+    assert!(
+        dft_engine::stress::frozen_stress(&ref_direct_collinear_state)
+            .expect_err("collinear Reference orbitals must be rejected by scalar stress")
+            .to_string()
+            .contains("collinear native orbitals")
+    );
+}
+
+/// PR #203 verification on exact multi-k displaced MgO (`mgo_ao_90_180.toml`, 14 TR k-pts):
+/// confirms energy-only multi-k Pswfc activates `radial_cache` (`|dE| < 1e-12 Ha` vs direct),
+/// while force/stress/strain_reference requests keep direct quadrature for both SCF and derivatives
+/// and satisfy two-step central FD for forces (`< 1e-6 Ha/Bohr`) and frozen-Miller stress
+/// (`< 1e-7 Ha/Bohr^3`, `antisym < 1e-11`).
+///
+/// Run on H200/dev08 in release mode with:
+/// `BAANDI_MGO_UPF_DIR=/home/work/test/baandi-141-gemini/pseudo BAANDI_FD_THREADS=8 \
+///  cargo test --release -p dft-engine --test mixed_basis_stress \
+///  pr203_mgo_multik_radial_table_two_step_force_and_stress_fd -- --ignored --nocapture`
+#[test]
+#[ignore = "requires external Mg.upf/O.upf (BAANDI_MGO_UPF_DIR); run in --release"]
+fn pr203_mgo_multik_radial_table_two_step_force_and_stress_fd() {
+    let upf_dir = std::env::var("BAANDI_MGO_UPF_DIR")
+        .expect("set BAANDI_MGO_UPF_DIR to directory containing Mg.upf and O.upf");
+    let threads: usize = std::env::var("BAANDI_FD_THREADS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8);
+    let thresh: f64 = std::env::var("BAANDI_FD_THRESH_HA")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1e-11);
+
+    let mg_xml = std::fs::read_to_string(format!("{upf_dir}/Mg.upf")).expect("read Mg.upf");
+    let o_xml = std::fs::read_to_string(format!("{upf_dir}/O.upf")).expect("read O.upf");
+    let pp_mg = dft_upf::parse_upf(&mg_xml).expect("parse Mg.upf");
+    let pp_o = dft_upf::parse_upf(&o_xml).expect("parse O.upf");
+    let species = [
+        SpeciesPotential {
+            label: "Mg",
+            potential: &pp_mg,
+        },
+        SpeciesPotential {
+            label: "O",
+            potential: &pp_o,
+        },
+    ];
+
+    // Exact mgo_ao_90_180.toml cell, displaced atoms, cutoffs, k-mesh (14 TR k-pts), PBE.
+    let cell = Cell::from_user_rows_bohr([
+        [0.0, 3.975, 3.975],
+        [3.975, 0.0, 3.975],
+        [3.975, 3.975, 0.0],
+    ])
+    .unwrap();
+    let atoms = vec![
+        Atom::new("Mg", [0.02, 0.0, 0.0]),
+        Atom::new("O", [0.5, 0.5, 0.5]),
+    ];
+    let full_k = dft_geometry::kpoints::monkhorst_pack([3, 3, 3], [0.5, 0.5, 0.5]).unwrap();
+    let points = dft_geometry::kpoints::reduce_time_reversal(&full_k).unwrap();
+    assert_eq!(
+        points.len(),
+        14,
+        "expected 14 TR k-points for 3x3x3 shifted"
+    );
+
+    let ecut_pw = 45.0_f64; // 90 Ry
+    let ecut_aug = 90.0_f64; // 180 Ry
+    let dims = aug_grid_dims(&cell, ecut_aug);
+    let mb_cfg = MixedBasisConfig {
+        ecut_aug_ha: ecut_aug,
+        enrichment: AoEnrichmentMode::Pswfc,
+        ..MixedBasisConfig::new(ecut_aug)
+    };
+
+    let build_opts = |strain_ref: Option<&Cell>| -> ScfOptions {
+        let mut opts = make_options(
+            ecut_pw,
+            12,
+            thresh,
+            Functional::Pbe,
+            Some(dims),
+            strain_ref,
+            Some(mb_cfg.clone()),
+        );
+        opts.threads = threads;
+        opts.max_iterations = 200;
+        opts
+    };
+
+    // 1. Unperturbed SCF + analytic forces + frozen-Miller analytic stress.
+    let opts0 = build_opts(Some(&cell));
+    let mut req0 = Request::new(scf_profile(thresh), points.clone());
+    req0.derivatives = Derivatives {
+        forces: true,
+        stress: true,
+        pulay_assessment: dft_engine::stress::PulayAssessmentMode::Off,
+        ..Derivatives::default()
+    };
+    let del0 = solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts0,
+        },
+        req0,
+    )
+    .expect("unperturbed MgO SCF+forces+stress must converge");
+    let f0 = del0.derivatives.forces.expect("analytic forces");
+    let s0 = del0.derivatives.stress.expect("analytic stress");
+    let run0 = del0.run.into_scalar().unwrap();
+    assert!(run0.outcome.converged, "unperturbed MgO did not converge");
+    let e0 = run0.outcome.result.total_hartree();
+    let last0 = run0.outcome.result.history.last().unwrap();
+    eprintln!(
+        "PR203-MGO-BASE threads={threads} thresh={thresh:.1e} nk={} dims={dims:?} vol={:.8} \
+         E0={e0:.12} iters={} dr2_ha={:.3e} density_l2={:.3e} antisym={:.3e}",
+        points.len(),
+        cell.volume_bohr3(),
+        run0.outcome.result.history.len(),
+        last0.standard_error_ha.unwrap_or(0.0),
+        last0.density_residual,
+        s0.antisymmetric_norm
+    );
+    eprintln!(
+        "PR203-MGO-ANALYTIC-F Mg={:?} O={:?} net={:?}",
+        f0.values[0], f0.values[1], f0.net_force
+    );
+    eprintln!(
+        "PR203-MGO-ANALYTIC-S xx={:.10e} yy={:.10e} zz={:.10e} yz={:.10e} xy={:.10e}",
+        s0.values[0][0], s0.values[1][1], s0.values[2][2], s0.values[1][2], s0.values[0][1]
+    );
+
+    let run_energy = |c: &Cell, at: &[Atom], strain_ref: Option<&Cell>| -> (f64, f64, usize) {
+        let opts = build_opts(strain_ref);
+        let req = Request::new(scf_profile(thresh), points.clone());
+        let del = solve(
+            StartInput {
+                cell: c,
+                atoms: at,
+                potentials: &species,
+                options: &opts,
+            },
+            req,
+        )
+        .expect("perturbed MgO SCF must converge");
+        let run = del.run.into_scalar().unwrap();
+        assert!(run.outcome.converged, "perturbed MgO SCF did not converge");
+        let last = run.outcome.result.history.last().unwrap();
+        (
+            run.outcome.result.total_hartree(),
+            last.standard_error_ha.unwrap_or(0.0),
+            run.outcome.result.history.len(),
+        )
+    };
+
+    // 2. Two-step central FD for atomic displacement (Mg y: non-zero force; Mg x: zero plane).
+    let force_tol = 1e-6_f64; // pre-registered force FD criterion (matches l3_5)
+    let force_steps = [5e-4_f64, 1e-3_f64];
+    let mut force_fail = false;
+    for &(atom_i, axis, label) in &[(0usize, 1usize, "Mg_y"), (0usize, 0usize, "Mg_x")] {
+        let mut errs = Vec::new();
+        for &h in &force_steps {
+            let mut cart = [0.0; 3];
+            cart[axis] = h;
+            let df = cell.cartesian_bohr_to_fractional(cart);
+            let mut at_p = atoms.clone();
+            let mut at_m = atoms.clone();
+            for (a, &d) in df.iter().enumerate() {
+                at_p[atom_i].fractional_position[a] += d;
+                at_m[atom_i].fractional_position[a] -= d;
+            }
+            let (ep, drp, itp) = run_energy(&cell, &at_p, Some(&cell));
+            let (em, drm, itm) = run_energy(&cell, &at_m, Some(&cell));
+            let f_fd = -(ep - em) / (2.0 * h);
+            let err = (f0.values[atom_i][axis] - f_fd).abs();
+            errs.push(err);
+            eprintln!(
+                "PR203-MGO-FORCE-FD {label} h={h:.1e} analytic={:.10e} fd={f_fd:.10e} \
+                 |err|={err:.3e} Ha/Bohr (tol={force_tol:.1e}) dr2=({drp:.2e},{drm:.2e}) it=({itp},{itm})",
+                f0.values[atom_i][axis]
+            );
+        }
+        let ratio = if errs[0] > 0.0 {
+            errs[1] / errs[0]
+        } else {
+            f64::NAN
+        };
+        eprintln!(
+            "PR203-MGO-FORCE-STEP {label} err(h1={:.1e})={:.3e} err(h2={:.1e})={:.3e} ratio(h2/h1)={ratio:.2}",
+            force_steps[0], errs[0], force_steps[1], errs[1]
+        );
+        if errs[0] >= force_tol {
+            force_fail = true;
+        }
+    }
+
+    // 3. Two-step central FD for frozen-Miller cell strain (xx, yy, yz).
+    let stress_tol = 1e-7_f64; // pre-registered #175 stress FD criterion
+    let strain_steps = [1e-4_f64, 2e-4_f64];
+    let vol = cell.volume_bohr3();
+    let mut stress_fail = false;
+    for &(a, b, label) in &[
+        (0usize, 0usize, "xx"),
+        (1usize, 1usize, "yy"),
+        (1usize, 2usize, "yz"),
+    ] {
+        let mut errs = Vec::new();
+        for &eps in &strain_steps {
+            let cp = strain_cell(&cell, a, b, eps);
+            let cm = strain_cell(&cell, a, b, -eps);
+            let (ep, drp, itp) = run_energy(&cp, &atoms, Some(&cell));
+            let (em, drm, itm) = run_energy(&cm, &atoms, Some(&cell));
+            let s_fd = (ep - em) / (2.0 * eps * vol);
+            let err = (s0.values[a][b] - s_fd).abs();
+            errs.push(err);
+            eprintln!(
+                "PR203-MGO-STRESS-FD {label} eps={eps:.1e} analytic={:.10e} fd={s_fd:.10e} \
+                 |err|={err:.3e} Ha/Bohr^3 (tol={stress_tol:.1e}) dr2=({drp:.2e},{drm:.2e}) it=({itp},{itm})",
+                s0.values[a][b]
+            );
+        }
+        let ratio = if errs[0] > 0.0 {
+            errs[1] / errs[0]
+        } else {
+            f64::NAN
+        };
+        eprintln!(
+            "PR203-MGO-STRESS-STEP {label} err(e1={:.1e})={:.3e} err(e2={:.1e})={:.3e} ratio(e2/e1)={ratio:.2}",
+            strain_steps[0], errs[0], strain_steps[1], errs[1]
+        );
+        if errs[0] >= stress_tol {
+            stress_fail = true;
+        }
+    }
+
+    assert!(
+        s0.antisymmetric_norm < 1e-11,
+        "antisymmetric_norm={:.3e} >= 1e-11",
+        s0.antisymmetric_norm
+    );
+    assert!(
+        !force_fail,
+        "PR #203 force FD failed pre-registered tolerance {force_tol:.1e} Ha/Bohr"
+    );
+    assert!(
+        !stress_fail,
+        "PR #203 stress FD failed pre-registered #175 tolerance {stress_tol:.1e} Ha/Bohr^3"
+    );
+}

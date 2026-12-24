@@ -61,6 +61,11 @@ pub fn nscf(
     points: &[KPoint],
     mut options: ScfOptions,
 ) -> Result<NscfResult, NscfError> {
+    if options.hubbard.is_some() {
+        return Err(NscfError::InvalidInput(
+            "hubbard: oracle::nscf does not support [hubbard]; use staged frozen-V_U NSCF",
+        ));
+    }
     if density.iter().any(|v| !v.is_finite() || *v < -1e-14) {
         return Err(NscfError::InvalidInput(
             "density must be finite and nonnegative",

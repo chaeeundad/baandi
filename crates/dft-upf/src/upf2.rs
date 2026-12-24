@@ -782,7 +782,9 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
     if beta_nodes.len() != np {
         return Err(invalid("number_of_proj", "count mismatch"));
     }
-    let mut projectors = Vec::with_capacity(np);
+    // (l, samples, declared one-based cutoff index); the projectors are built
+    // once the augmentation sphere is known (see "Projector support" below).
+    let mut beta_inputs: Vec<(usize, Vec<f64>, usize)> = Vec::with_capacity(np);
     let mut raw_betas = Vec::with_capacity(np);
     for (i, b) in beta_nodes.iter().enumerate() {
         let index = numbered(&b.name, "PP_BETA.").unwrap()[0];
@@ -856,9 +858,9 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
             ultrasoft_cutoff_radius,
             values: values.clone(),
         });
-        projectors.push(Projector::from_samples(l, &values, cutoff));
+        beta_inputs.push((l, values, cutoff));
     }
-    let ls: Vec<usize> = projectors.iter().map(Projector::l).collect();
+    let ls: Vec<usize> = beta_inputs.iter().map(|b| b.0).collect();
     let dij_ry = match nl.child("PP_DIJ")? {
         Some(d) => d.numbers()?,
         None if np == 0 => Vec::new(),
@@ -987,6 +989,32 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
         augmentation.full_wavefunctions = full;
         None
     };
+
+    // Projector support of augmented datasets (DEF-BAANDI-003, ADR 0067
+    // amendment 2026-12-07). All projectors of a species share one radial
+    // endpoint: the largest cutoff_radius_index over the species'
+    // projectors, and for PAW also the augmentation index cutoff_r_index
+    // when that is larger. Every projector keeps its stored samples up to
+    // that common endpoint, including samples beyond its own declared
+    // index, and trailing exact zeros are kept so that all projectors are
+    // integrated over the same interval (a shorter interval would change the
+    // quadrature weights near its end). Samples a generator writes beyond
+    // the common endpoint (ld1 leaves nonzero values there) are excluded.
+    // `largest_tail_magnitude` still reports the largest sample beyond each
+    // projector's own declared index. The NC reader keeps its
+    // full-stored-support rule (G7B-UPF-FULL-SUPPORT) unchanged.
+    let common_endpoint = beta_inputs.iter().map(|b| b.2).max().unwrap_or(0);
+    let common_endpoint = match &paw {
+        Some(w) => common_endpoint.max(w.iraug),
+        None => common_endpoint,
+    }
+    .min(n);
+    let projectors: Vec<Projector> = beta_inputs
+        .iter()
+        .map(|(l, values, declared)| {
+            Projector::from_samples_within(*l, values, *declared, common_endpoint)
+        })
+        .collect();
 
     // NC-shaped compatibility model in UPF units (see `Pseudopotential::raw`).
     let a = |k: &str| h.text(k).unwrap_or("").to_string();

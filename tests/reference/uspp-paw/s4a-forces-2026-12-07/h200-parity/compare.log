@@ -1,0 +1,12 @@
+NC nc-fe-collinear-fd forces identical True energy identical True no augmentation True
+NC nc-gan-dual forces identical True energy identical True no augmentation True
+NC nc-si-skew-k forces identical True energy identical True no augmentation True
+MPI paw-fe P=2 rel 2.17e-07 dE 0.00e+00
+MPI paw-fe P=4 rel 2.29e-05 dE -1.24e-10
+MPI paw-si-skew P=2 rel 1.23e-11 dE -2.84e-14
+MPI paw-si-skew P=4 rel 1.29e-11 dE 0.00e+00
+MPI uspp-gan P=2 rel 1.19e-06 dE 5.80e-12
+MPI uspp-gan P=4 rel 1.22e-06 dE 5.97e-12
+MPI uspp-si-skew P=2 rel 1.68e-13 dE -1.24e-14
+MPI uspp-si-skew P=4 rel 7.60e-14 dE -1.95e-14
+all_pass False

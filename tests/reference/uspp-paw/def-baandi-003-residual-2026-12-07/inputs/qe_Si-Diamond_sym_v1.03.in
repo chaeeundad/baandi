@@ -1,0 +1,36 @@
+&CONTROL
+  calculation = 'scf',
+  prefix = 'pw',
+  outdir = './tmp_qe',
+  pseudo_dir = '<PSEUDO_PSL>',
+  disk_io = 'none',
+  tprnfor = .false.,
+  tstress = .false.,
+  verbosity = 'high',
+/
+&SYSTEM
+  ibrav = 0,
+  nat = 2,
+  ntyp = 1,
+  ecutwfc = 50.0000,
+  ecutrho = 400.0000,
+  occupations = 'smearing',
+  smearing = 'fd',
+  degauss = 0.00450000,
+/
+&ELECTRONS
+  conv_thr = 1.000e-09,
+  electron_maxstep = 200,
+  mixing_beta = 0.7,
+/
+ATOMIC_SPECIES
+  Si  28.0850  Si.pbe-n-kjpaw_psl.1.0.0.UPF
+CELL_PARAMETERS angstrom
+  0.000000000000  2.762184554363  2.762184554363
+  2.762184554363  0.000000000000  2.762184554363
+  2.762184554363  2.762184554363  0.000000000000
+ATOMIC_POSITIONS crystal
+  Si  0.000000000000  0.000000000000  0.000000000000
+  Si  0.250000000000  0.250000000000  0.250000000000
+K_POINTS automatic
+  6 6 6 0 0 0

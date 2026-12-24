@@ -1,0 +1,8 @@
+nc-fe-collinear-fd-stress blocks 21 identical True [] exit ['0', '0']
+nc-gan-dual-forces blocks 8 identical True [] exit ['0', '0']
+nc-gan-nlcc-stress blocks 21 identical True [] exit ['0', '0']
+nc-si-relax-cell blocks 15 identical True [] exit ['3', '3']
+nc-si-relax-ions blocks 9 identical True [] exit ['3', '3']
+nc-si-skew-k-stress blocks 21 identical True [] exit ['0', '0']
+nc-si-sym-stress blocks 21 identical True [] exit ['0', '0']
+all_pass True

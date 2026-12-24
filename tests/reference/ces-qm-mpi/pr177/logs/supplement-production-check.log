@@ -1,0 +1,15 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/cq177-validation/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-units v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-units)
+   Compiling dft-mpi v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-mpi)
+    Checking dft-numerics v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-numerics)
+    Checking dft-geometry v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-geometry)
+    Checking dft-solvers v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-solvers)
+    Checking dft-basis v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-basis)
+    Checking dft-upf v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-upf)
+    Checking dft-physics v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-physics)
+    Checking dft-response v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-response)
+    Checking dft-engine v0.1.0 (/home/work/test/cq177-validation/src/crates/dft-engine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 12.48s

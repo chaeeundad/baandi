@@ -1,0 +1,3 @@
+[static-scan] OK (9 .lean files scanned, 135 `#print axioms` entries found)
+ERROR: 'lake' not found in PATH (checked /Users/mino/.elan/bin). Run on dev08 or install elan.
+LEAN_CHECK_FAIL reason=lake_not_found toolchain=leanprover/lean4:v4.36.0 project=/Volumes/990-2TB/Develop/baandi-dftu2-work/formal/BaandiMath exit_code=127

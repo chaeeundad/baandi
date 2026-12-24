@@ -1,0 +1,40 @@
+[structure]
+name = "paw-si"
+lattice_unit = "bohr"
+lattice = [
+  [0.000000000000, 5.130606428350, 5.130606428350],
+  [5.130606428350, 0.000000000000, 5.130606428350],
+  [5.130606428350, 5.130606428350, 0.000000000000],
+]
+coordinates = "fractional"
+atoms = """
+Si 0.000000000000000 0.000000000000000 0.000000000000000
+Si 0.260000000000000 0.245000000000000 0.255000000000000
+"""
+
+[pseudopotentials]
+Si = "<PSEUDO_PSL>/Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+
+[basis]
+ecutwfc_ry = 45.0000
+ecutrho_ry = 360.0000
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = true
+stress = false

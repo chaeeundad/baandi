@@ -1,0 +1,38 @@
+
+running 5 tests
+test augmented_warm_start_rejections_are_named ... WARM CLI rejection nc: SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+error: relax.augmented_warm_start applies to USPP/PAW runs only (norm-conserving runs use relax.warm_start)
+WARM CLI rejection no-warm: SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+error: relax.augmented_warm_start requires relax.warm_start = true
+WARM CLI rejection extrapolation: SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+error: relax.augmented_warm_start: start_extrapolation is not supported with USPP/PAW (the start density is rebuilt from the mapped orbitals)
+ok
+test paw_fixed_cell_warm_on_off ... WARM CLI paw-ions frame 0: off "fresh" E -5.410169726338 Ha SCF 17 | on "fresh" E -5.410169726338 Ha SCF 17 | |dE| 0.00e0 Ha; fallback null
+WARM CLI paw-ions frame 1: off "fresh" E -5.532657363911 Ha SCF 23 | on "warm_transfer" E -5.532657363911 Ha SCF 16 | |dE| 9.77e-15 Ha; fallback null
+WARM CLI paw-ions frame 2: off "fresh" E -5.606021216609 Ha SCF 19 | on "warm_transfer" E -5.606021172788 Ha SCF 14 | |dE| 4.38e-8 Ha; fallback null
+WARM CLI paw-ions frame 3: off "fresh" E -5.638603608730 Ha SCF 22 | on "warm_transfer" E -5.638603599801 Ha SCF 14 | |dE| 8.93e-9 Ha; fallback null
+WARM CLI paw-ions: frame 1 same geometry true, |dE| 9.77e-15 Ha; worst |dE| over the path 4.38e-8 Ha
+ok
+test paw_variable_cell_warm_on_off ... WARM CLI paw-cell frame 0: off "fresh" E -5.410169726338 Ha SCF 17 | on "fresh" E -5.410169726338 Ha SCF 17 | |dE| 0.00e0 Ha; fallback null
+WARM CLI paw-cell frame 1: off "fresh" E -5.554769748372 Ha SCF 16 | on "warm_transfer" E -5.554769748372 Ha SCF 14 | |dE| 9.77e-15 Ha; fallback null
+WARM CLI paw-cell frame 2: off "fresh" E -5.682141643263 Ha SCF 17 | on "warm_transfer" E -5.682141667783 Ha SCF 12 | |dE| 2.45e-8 Ha; fallback null
+WARM CLI paw-cell frame 3: off "fresh" E -5.788246816781 Ha SCF 17 | on "warm_transfer" E -5.788246841680 Ha SCF 14 | |dE| 2.49e-8 Ha; fallback null
+WARM CLI paw-cell: frame 1 same geometry true, |dE| 9.77e-15 Ha; worst |dE| over the path 2.49e-8 Ha
+ok
+test uspp_fixed_cell_warm_on_off ... WARM CLI uspp-ions frame 0: off "fresh" E -6.040303956552 Ha SCF 20 | on "fresh" E -6.040303956552 Ha SCF 20 | |dE| 0.00e0 Ha; fallback null
+WARM CLI uspp-ions frame 1: off "fresh" E -6.157003911150 Ha SCF 18 | on "warm_transfer" E -6.157003911150 Ha SCF 13 | |dE| 1.78e-14 Ha; fallback null
+WARM CLI uspp-ions frame 2: off "fresh" E -6.225988541379 Ha SCF 21 | on "warm_transfer" E -6.225988547794 Ha SCF 15 | |dE| 6.42e-9 Ha; fallback null
+WARM CLI uspp-ions frame 3: off "fresh" E -6.256219361729 Ha SCF 16 | on "warm_transfer" E -6.256219359067 Ha SCF 15 | |dE| 2.66e-9 Ha; fallback null
+WARM CLI uspp-ions: frame 1 same geometry true, |dE| 1.78e-14 Ha; worst |dE| over the path 6.42e-9 Ha
+ok
+test uspp_variable_cell_warm_on_off ... WARM CLI uspp-cell frame 0: off "fresh" E -6.040303956552 Ha SCF 20 | on "fresh" E -6.040303956552 Ha SCF 20 | |dE| 0.00e0 Ha; fallback null
+WARM CLI uspp-cell frame 1: off "fresh" E -6.176514093930 Ha SCF 20 | on "warm_transfer" E -6.176514093930 Ha SCF 14 | |dE| 3.64e-14 Ha; fallback null
+WARM CLI uspp-cell frame 2: off "fresh" E -6.294663064874 Ha SCF 30 | on "warm_transfer" E -6.294663110737 Ha SCF 15 | |dE| 4.59e-8 Ha; fallback null
+WARM CLI uspp-cell frame 3: off "fresh" E -6.389884449927 Ha SCF 16 | on "warm_transfer" E -6.389884481166 Ha SCF 18 | |dE| 3.12e-8 Ha; fallback null
+WARM CLI uspp-cell: frame 1 same geometry true, |dE| 3.64e-14 Ha; worst |dE| over the path 4.59e-8 Ha
+ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.28s
+
+wall 31.28 s
+rc=0

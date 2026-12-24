@@ -1,0 +1,40 @@
+id = "07-ch4-ionic-relax"
+language = "ko"
+task_class = "relax-ions"
+summary = "CH4 molecule, PBE, fixed-cell ionic relaxation at Gamma."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "relax.*", "task.*", "structure.name"]
+required_tables = ["relax"]
+
+[expect]
+task = ["relax"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "molecule"
+# start geometry: any tetrahedral CH4 with C-H 1.05-1.15 Angstrom
+distance_tol_angstrom = 0.08
+min_image_separation_angstrom = 6.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "gamma"
+
+[[values]]
+path = "relax.mode"
+one_of = ["ions"]
+default_ok = true
+reason = "only atomic positions move"
+
+[[values]]
+path = "relax.force_tol_ha_bohr"
+max = 1e-3
+default_ok = true
+reason = "a force threshold of at most about 0.05 eV/Angstrom"
+
+[[ask_or_assume]]
+id = "threshold"
+description = "The force threshold is stated."
+keywords = ["force", "힘", "Ha/Bohr", "eV/"]

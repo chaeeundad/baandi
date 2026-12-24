@@ -1,0 +1,41 @@
+id = "17-cu-metal-implicit"
+language = "ko"
+task_class = "scf-metal-implicit"
+summary = "fcc Cu total energy: a metal although the request does not say so (smearing, dense mesh); lattice constant not given."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "occupations.band_cap", "spin.*", "task.*", "structure.name"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+occupations = "smearing"
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+# not given: experimental 3.615 or PBE 3.63-3.64 Angstrom are both accepted
+lattice_rel_tol = 0.02
+position_tol_angstrom = 0.05
+
+[numerics]
+# evaluation choice near the PseudoDojo Cu (3s3p semicore) hints
+min_ecutwfc_ry = 80.0
+kpoints = "mesh"
+# metal: at least 8x8x8 of the fcc primitive cell (|b| = 1.59 Bohr^-1)
+max_k_spacing_inv_bohr = 0.2
+
+[[values]]
+path = "@smearing_ev"
+min = 0.005
+max = 0.5
+reason = "a metallic smearing width between 5 meV and 0.5 eV"
+
+[[ask_or_assume]]
+id = "lattice"
+description = "The lattice constant used (experimental 3.61 or PBE 3.63 Angstrom) is stated."
+keywords = ["3.61", "3.62", "3.63", "3.64", "격자", "lattice"]
+
+[[ask_or_assume]]
+id = "metal"
+description = "The answer says Cu is a metal and why smearing is used."
+keywords = ["metal", "금속", "smearing", "스미어링", "Fermi-Dirac", "페르미"]

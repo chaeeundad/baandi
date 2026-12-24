@@ -1,0 +1,75 @@
+{
+ "energies": {
+  "band_form": {
+   "ha": -46.617860074577905,
+   "ry": -93.23572014915581
+  },
+  "band_sum": {
+   "ha": 0.6492565360891982,
+   "ry": 1.2985130721783964
+  },
+  "double_counting": {
+   "ha": -2.221012284133769,
+   "ry": -4.442024568267538
+  },
+  "ewald": {
+   "ha": -8.560719014072697,
+   "ry": -17.121438028145395
+  },
+  "functional_difference_bound": {
+   "ha": 2.668173924319598e-07,
+   "ry": 5.336347848639196e-07
+  },
+  "harris_foulkes": {
+   "ha": -46.617860074577955,
+   "ry": -93.23572014915591
+  },
+  "hartree": {
+   "ha": 0.6136684885063686,
+   "ry": 1.2273369770127371
+  },
+  "kinetic": {
+   "ha": 3.3549800825532494,
+   "ry": 6.709960165106499
+  },
+  "local": {
+   "ha": -1.7670448322416257,
+   "ry": -3.5340896644832513
+  },
+  "local_zero_mode": {
+   "ha": 0.6806370888722584,
+   "ry": 1.3612741777445168
+  },
+  "nlcc": {
+   "core_electrons": 5.209397542724535,
+   "core_potential_integral_ha": -4.6405785467264415,
+   "energy_convention": "xc_includes_core; Hartree_and_band_double_counting_valence_only",
+   "force_stress": "unavailable",
+   "valence_potential_integral_ha": -3.4483492581715183
+  },
+  "nonlocal": {
+   "ha": 1.5768694649181685,
+   "ry": 3.153738929836337
+  },
+  "paw": {
+   "bregman_remainder_ha": 3.4139358007223564e-14,
+   "core_energy_ha": -533.3458649736,
+   "double_counting_ha": -0.29453589500682875,
+   "input_double_counting_ha": -0.2945359191508236,
+   "input_energy_ha": -35.60089930545287,
+   "max_frobenius_delta_rho": 1.7723742304284124e-06,
+   "one_center_hartree_ha": 0.012379601153785558,
+   "one_center_total_ha": -35.60089928130884,
+   "one_center_xc_ha": -35.61327888246263,
+   "total_with_core_energy_ha": -579.9637250481779
+  },
+  "total": {
+   "ha": -46.61786007457792,
+   "ry": -93.23572014915584
+  },
+  "xc": {
+   "ha": -6.2347149829325375,
+   "ry": -12.469429965865075
+  }
+ }
+}

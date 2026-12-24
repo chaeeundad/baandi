@@ -1,0 +1,14 @@
+
+running 1 test
+test real_dataset_stress_matches_strain_differences ... S4b real paw-cu (0,0): analytic +2.2510761539e-3 fd +2.2510903266e-3 |diff| 1.42e-8 Ha/Bohr^3; fd(2h) +2.2511219070e-3, h^2 estimate 3.16e-8, Richardson |diff| 3.65e-9
+S4b real paw-cu (1,1): analytic +2.2504129103e-3 fd +2.2504270167e-3 |diff| 1.41e-8 Ha/Bohr^3
+S4b real paw-cu (2,2): analytic +2.2985537712e-3 fd +2.2985700618e-3 |diff| 1.63e-8 Ha/Bohr^3
+S4b real paw-cu (0,1): analytic +5.4084813414e-7 fd +5.4084741125e-7 |diff| 7.23e-13 Ha/Bohr^3
+S4b real paw-cu (0,2): analytic -2.2805465628e-6 fd -2.2805505479e-6 |diff| 3.99e-12 Ha/Bohr^3
+S4b real paw-cu (1,2): analytic +1.1434664575e-6 fd +1.1434617362e-6 |diff| 4.72e-12 Ha/Bohr^3
+S4b real paw-cu: ecut 50/600 Ry, k [3, 3, 2], electrons 38, E -486.8471169015 Ha, pressure -2.266681e-3 Ha/Bohr^3, max |sigma - sigma_fd| 1.63e-8 Ha/Bohr^3 (gate 1e-5), h^2 estimate 3.16e-8, antisymmetric 2.79e-17, augmentation trace/3 -8.401e-2, wall 1138 s
+S4b real: max |sigma - sigma_fd| 1.63e-8 Ha/Bohr^3
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1138.47s
+

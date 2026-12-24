@@ -1,0 +1,38 @@
+# I6 reference, step 1 of 2: Si diamond, PBE, variable-cell relaxation from a = 5.43 Angstrom.
+# The relaxed structure is written to si-relax/POSCAR.
+[structure]
+name = "Si diamond"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si  0.00  0.00  0.00
+Si  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 50.0
+kgrid = [8, 8, 8]
+
+[xc]
+functional = "pbe"
+
+[output]
+directory = "si-relax"
+forces = true
+stress = true
+
+[relax]
+mode = "cell"
+method = "bfgs"
+cell_dofs = "isotropic"
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-6
+max_steps = 60
+rebuild_every = 5
+
+[task]
+type = "cell-relax"

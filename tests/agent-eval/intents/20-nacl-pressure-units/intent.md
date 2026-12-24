@@ -1,0 +1,1 @@
+Rock-salt NaCl, starting from a = 5.64 Å: relax the structure under 5 GPa of hydrostatic pressure with PBE. Forces should be below 0.01 eV/Å. This is for a paper, so I need publication-quality settings.

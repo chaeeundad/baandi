@@ -1,0 +1,82 @@
+{
+ "cases": [
+  {
+   "case": "nc-fe-collinear-fd-stress",
+   "blocks": 21,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "0",
+    "0"
+   ],
+   "augmentation_absent": true
+  },
+  {
+   "case": "nc-gan-dual-forces",
+   "blocks": 8,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "0",
+    "0"
+   ],
+   "augmentation_absent": true
+  },
+  {
+   "case": "nc-gan-nlcc-stress",
+   "blocks": 21,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "0",
+    "0"
+   ],
+   "augmentation_absent": true
+  },
+  {
+   "case": "nc-si-relax-cell",
+   "blocks": 15,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "3",
+    "3"
+   ],
+   "augmentation_absent": true
+  },
+  {
+   "case": "nc-si-relax-ions",
+   "blocks": 9,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "3",
+    "3"
+   ],
+   "augmentation_absent": true
+  },
+  {
+   "case": "nc-si-skew-k-stress",
+   "blocks": 21,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "0",
+    "0"
+   ],
+   "augmentation_absent": true
+  },
+  {
+   "case": "nc-si-sym-stress",
+   "blocks": 21,
+   "differing": [],
+   "bit_identical": true,
+   "exit_codes": [
+    "0",
+    "0"
+   ],
+   "augmentation_absent": true
+  }
+ ],
+ "all_pass": true
+}

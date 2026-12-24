@@ -1,0 +1,214 @@
+{
+  "converged": false,
+  "exchange": {
+    "axis_order": "C_z_fastest",
+    "cube_outputs_written": true,
+    "cube_reads": 0,
+    "mode": "in_memory",
+    "origin_bohr": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "units": {
+      "n_qm": "electrons/Bohr^3",
+      "phi_qm": "Ha/e",
+      "rho_mm": "e/Bohr^3",
+      "v_pauli": "Ha"
+    }
+  },
+  "features": {
+    "bj_dispersion_pairs": 0,
+    "induction": true,
+    "pauli_repulsion": true,
+    "qm_relax": false,
+    "slab_dipole_correction": null,
+    "tip4p_m_site": false
+  },
+  "final_energies": {
+    "e_ces_qm_ha": -0.006466908659802631,
+    "e_ces_total_ha": -1.547466376930879,
+    "e_disp_qm_mm_ha": 0.0,
+    "e_mm_grid_ha": -0.00627417875931188,
+    "e_mm_pure_ha": 0.0,
+    "e_mm_total_ha": -0.00627417875931188,
+    "e_qm_embedded_ha": -1.547466376930879,
+    "e_qm_internal_ha": -1.5409994682710764
+  },
+  "grid_dims": [
+    12,
+    12,
+    12
+  ],
+  "grid_points": 1728,
+  "history": [
+    {
+      "converged": false,
+      "delta_qm_internal_ha": null,
+      "e_ces_qm_ha": 0.0,
+      "e_ces_total_ha": -1.5411161679347964,
+      "e_disp_qm_mm_ha": 0.0,
+      "e_mm_grid_ha": -0.005727401463773585,
+      "e_mm_pure_ha": 0.0,
+      "e_mm_total_ha": -0.005727401463773585,
+      "e_qm_embedded_ha": -1.5411161679347964,
+      "e_qm_internal_ha": -1.5411161679347964,
+      "grid_digests": {
+        "n_qm_sha256": "ded98b993bb05f29c31a05ceb8f11b297fec8e462452147f269f111739f560f9",
+        "phi_qm_sha256": "728805b3b0aa8b43772599ddd7102fca9cdc4193fd8dd83ec60875c70b71d84d",
+        "rho_mm_sha256": "2d273eebbe6b356ffa41f2292280f00ce485b8ae4167a76fdc94323a41d03ca6",
+        "v_pauli_sha256": "299407adb3f1bd645191cfecb3c33a47510b1dfba3c0a936d741bdd8513526c0"
+      },
+      "iteration": 0,
+      "md_samples": 2,
+      "mm_forces": {
+        "first_sample": {
+          "atom_count": 2,
+          "max_norm_ha_bohr": 0.01504818856120243,
+          "sha256": "c95190b4762b647436096fe5c5ce72f4642e273cd8d38a801796cb35fa81e7d7",
+          "sum_ha_bohr": [
+            -0.008418117508880184,
+            -0.008418117508880175,
+            -0.008418154075158495
+          ]
+        },
+        "last_sample": {
+          "atom_count": 2,
+          "max_norm_ha_bohr": 0.01504818856120243,
+          "sha256": "c95190b4762b647436096fe5c5ce72f4642e273cd8d38a801796cb35fa81e7d7",
+          "sum_ha_bohr": [
+            -0.008418117508880184,
+            -0.008418117508880175,
+            -0.008418154075158495
+          ]
+        }
+      },
+      "qm_dispersion_forces_applied_to_relax": false,
+      "qm_forces_ha_bohr": null,
+      "qm_relaxed": false,
+      "raw_slab_dipole": null,
+      "rho_mm_linf_e_per_bohr3": 0.03437874427433077,
+      "rho_mm_rms_e_per_bohr3": 0.0032237951810006322,
+      "sampled_timesteps": [
+        1,
+        2
+      ],
+      "timings": {
+        "file_io_s": 0.013472215999999999,
+        "md_s": 0.002590302,
+        "qm_s": 0.006948518000000001,
+        "session_setup_s": 0.003669243,
+        "total_walltime_s": 0.031246441
+      }
+    },
+    {
+      "converged": false,
+      "delta_qm_internal_ha": 0.00011669966372007679,
+      "e_ces_qm_ha": -0.006466908659802631,
+      "e_ces_total_ha": -1.547466376930879,
+      "e_disp_qm_mm_ha": 0.0,
+      "e_mm_grid_ha": -0.00627417875931188,
+      "e_mm_pure_ha": 0.0,
+      "e_mm_total_ha": -0.00627417875931188,
+      "e_qm_embedded_ha": -1.547466376930879,
+      "e_qm_internal_ha": -1.5409994682710764,
+      "grid_digests": {
+        "n_qm_sha256": "4c4d1e36dd0eea6d0902929c87a97b544eb81d4871c4c6fdca53e63c5075d06d",
+        "phi_qm_sha256": "78abe4815ea30d51025bfdcd75d24f5ed9d7b791772e576785ecb7ad12423b27",
+        "rho_mm_sha256": "ca35d09c91e75a1c2ebcf0dc782ca63f2bf0624b59a6d3b229942dd7965f2607",
+        "v_pauli_sha256": "299407adb3f1bd645191cfecb3c33a47510b1dfba3c0a936d741bdd8513526c0"
+      },
+      "iteration": 1,
+      "md_samples": 2,
+      "mm_forces": {
+        "first_sample": {
+          "atom_count": 2,
+          "max_norm_ha_bohr": 0.01614132515052895,
+          "sha256": "92eac640db68ccd48449a3902c858b8f330e5611608065266188dc6c70ba5ecc",
+          "sum_ha_bohr": [
+            -0.009038812509524291,
+            -0.009038812509524288,
+            -0.009038874452048104
+          ]
+        },
+        "last_sample": {
+          "atom_count": 2,
+          "max_norm_ha_bohr": 0.01614132515052895,
+          "sha256": "92eac640db68ccd48449a3902c858b8f330e5611608065266188dc6c70ba5ecc",
+          "sum_ha_bohr": [
+            -0.009038812509524291,
+            -0.009038812509524288,
+            -0.009038874452048104
+          ]
+        }
+      },
+      "qm_dispersion_forces_applied_to_relax": false,
+      "qm_forces_ha_bohr": null,
+      "qm_relaxed": false,
+      "raw_slab_dipole": null,
+      "rho_mm_linf_e_per_bohr3": 0.001622365723026556,
+      "rho_mm_rms_e_per_bohr3": 0.00015127275670883026,
+      "sampled_timesteps": [
+        1,
+        2
+      ],
+      "timings": {
+        "file_io_s": 0.014299921,
+        "md_s": 0.002870265,
+        "qm_s": 0.007345921,
+        "session_setup_s": 0.0023954759999999997,
+        "total_walltime_s": 0.032620221
+      }
+    }
+  ],
+  "iterations": 2,
+  "lammps": {
+    "library_path": "/home/work/test/build_lammps/lammps-mliap/build/liblammps.so.0",
+    "library_source": {
+      "file": "input.toml",
+      "raw_path": "/home/work/test/build_lammps/lammps-mliap/build/liblammps.so",
+      "tier": "input_file"
+    },
+    "mpi_mode": "mpi",
+    "mpi_ranks": 2,
+    "session_mode": "fresh_per_iteration",
+    "session_opens": 2,
+    "session_resets": 0,
+    "session_reused": false,
+    "units": "real",
+    "version": "2025-07-22",
+    "version_code": 20250722,
+    "working_dir": "script_dir"
+  },
+  "mode": "dft-ces2",
+  "provenance": {
+    "audited_repos": [
+      "SeungJay/DFT-CES @ 08f2242106c0eb4af90c40228c1c986b27353b3e",
+      "dft-ces/dft-ces2 @ 71b163934b0ba4218f7425fb406e86652504e76d"
+    ],
+    "implementation": "independent clean-room Rust (ADR 0068)",
+    "references": [
+      "Lim, Lee, Kim, J. Chem. Theory Comput. 2016, 12, 5088-5099 (doi:10.1021/acs.jctc.6b00469)",
+      "Jang, Shin, Lim, Goddard, Kim, JACS Au 2025, 5, 2047-2058 (doi:10.1021/jacsau.5c00176)"
+    ]
+  },
+  "qm_dispersion_forces_ha_bohr": [
+    [
+      0.0,
+      0.0,
+      0.0
+    ]
+  ],
+  "qm_parallel": {
+    "policy": "collective",
+    "ranks": 2
+  },
+  "schema": "dft-ces-1",
+  "timings": {
+    "file_io_s": 0.028539179999999997,
+    "md_s": 0.0054605669999999995,
+    "qm_s": 0.014294439,
+    "session_setup_s": 0.308124943,
+    "total_walltime_s": 0.368342438
+  }
+}

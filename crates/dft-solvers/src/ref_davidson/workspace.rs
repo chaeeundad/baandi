@@ -497,6 +497,62 @@ impl Workspace {
         r.seconds[3] += elapsed(t);
         Ok(())
     }
+    /// Global squared Euclidean residual norms `||H x_b - eps_b x_b||_2^2` for
+    /// candidate retiring occupied bands, using the current reduced basis `m`.
+    pub fn residual_norms_sq<C: Collective>(
+        &mut self,
+        c: &C,
+        bands: &[usize],
+        m: usize,
+        r: &mut Iteration,
+        sums: &mut [f64],
+        profile: bool,
+    ) -> Result<(), SolverError> {
+        let k = bands.len();
+        self.coeff.reshape_within_storage(m, k)?;
+        for (j, &band) in bands.iter().enumerate() {
+            self.coeff.as_mut_slice()[j * m..(j + 1) * m]
+                .copy_from_slice(&self.lean.c.as_slice()[band * m..(band + 1) * m]);
+        }
+        work::copy(profile, m * k);
+        rotate(
+            &mut self.gemm,
+            &self.v,
+            &self.coeff,
+            &mut self.x,
+            m,
+            k,
+            r,
+            "residual_check_x",
+        )?;
+        rotate(
+            &mut self.gemm,
+            &self.hv,
+            &self.coeff,
+            &mut self.hx,
+            m,
+            k,
+            r,
+            "residual_check_hx",
+        )?;
+        for (j, &band) in bands.iter().enumerate() {
+            let rows = j * self.rows..(j + 1) * self.rows;
+            let x = &self.x.as_slice()[rows.clone()];
+            let hx = &self.hx.as_slice()[rows];
+            let value = self.values[band];
+            self.norms[j] = hx
+                .iter()
+                .zip(x)
+                .map(|(&h, &v)| {
+                    let d = h - value * v;
+                    d * d
+                })
+                .sum();
+        }
+        c.tree_sum_f64(&self.norms[..k], &mut sums[..k])
+            .map_err(error)
+    }
+
     pub fn corrections<C: Collective>(
         &mut self,
         c: &C,

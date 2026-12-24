@@ -1,0 +1,40 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'uspp-gan'
+  outdir = './tmp_qe'
+  pseudo_dir = '<PSEUDO_DIR>'
+  verbosity = 'high'
+  disk_io = 'low'
+  tprnfor = .true.
+  tstress = .true.
+/
+&SYSTEM
+  ibrav = 0
+  nat = 4
+  ntyp = 2
+  ecutwfc = 40
+  ecutrho = 320
+  nbnd = 28
+  nosym = .true.
+  noinv = .true.
+  occupations = 'fixed'
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 600
+  mixing_beta = 0.5
+/
+ATOMIC_SPECIES
+  Ga 69.723 ga_pbe_v1.4.uspp.F.UPF
+  N 14.007 n_pbe_v1.2.uspp.F.UPF
+CELL_PARAMETERS bohr
+  6.098652650769 0.024105346446 -0.018079009834
+  -3.028450482995 5.170375199852 0.035134307903
+  -0.029394689869 0.048991149781 9.886414025790
+ATOMIC_POSITIONS crystal
+  Ga 0.333333333333333 0.666666666666667 0.000000000000000
+  Ga 0.666666666666667 0.333333333333333 0.500000000000000
+  N 0.343333333333333 0.666666666666667 0.377000000000000
+  N 0.666666666666667 0.333333333333333 0.877000000000000
+K_POINTS automatic
+  2 2 2 0 0 0

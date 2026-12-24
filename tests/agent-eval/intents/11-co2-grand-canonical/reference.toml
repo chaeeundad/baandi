@@ -1,0 +1,40 @@
+# I6 reference: CO2 at fixed electron chemical potential -5.0 eV (relative to the bulk
+# electrolyte potential) in linearized Poisson-Boltzmann water, 0.1 M: Debye length 9.6 Angstrom,
+# kappa = 1/18.2 Bohr = 0.055 Bohr^-1.
+[structure]
+name = "CO2 grand-canonical in 0.1 M LPB water"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+C  6.00  6.00  6.00
+O  7.16  6.00  6.00
+O  4.84  6.00  6.00
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+chemical_potential_ev = -5.0
+
+[symmetry]
+mode = "off"
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.055
+
+[task]
+type = "scf"

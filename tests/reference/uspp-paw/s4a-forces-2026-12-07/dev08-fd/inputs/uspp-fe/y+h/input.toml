@@ -1,0 +1,46 @@
+[structure]
+name = "uspp-fe"
+lattice_unit = "bohr"
+lattice = [
+  [5.347924932691, 0.000000000000, 0.000000000000],
+  [0.000000000000, 5.347924932691, 0.000000000000],
+  [0.000000000000, 0.000000000000, 5.347924932691],
+]
+coordinates = "fractional"
+atoms = """
+Fe 0.000000000000000 0.000000000000000 0.000000000000000
+Fe 0.510000000000000 0.496869884137466 0.505000000000000
+"""
+
+[pseudopotentials]
+Fe = "<PSEUDO_GBRV>/fe_pbe_v1.5.uspp.F.UPF"
+
+[basis]
+ecutwfc_ry = 40.0000
+ecutrho_ry = 320.0000
+kgrid = [3, 3, 3]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.005
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+[spin.starting_magnetization]
+Fe = 0.4
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = false
+stress = false

@@ -992,3 +992,114 @@ fn timing() {
         assert!((e - energies[0]).abs() <= STANDARD_HA);
     }
 }
+
+#[test]
+fn pools_four_ranks_tight_scf_density_parity_and_standard_unaffected() {
+    // Regression for 4-rank npool=1 (distributed) vs npool=4 (pools) density parity
+    // under tight SCF (threshold_ry = 2e-12 -> 1e-12 Ha) plus standard-profile
+    // (threshold_ry = 1e-8 -> 5e-9 Ha) unaffected control where ethr_ha stays > 1e-12 Ha.
+    let (_, cell, positions) = cells()
+        .into_iter()
+        .find(|(name, _, _)| *name == "skewed")
+        .expect("skewed fixture");
+    let points = monkhorst_pack([2; 3], [0.5; 3]).unwrap();
+
+    let run_density = |threshold_ry: f64, pools: &str| -> (f64, Vec<f64>, Vec<f64>, String, bool) {
+        on_rank0(4, |comm| {
+            let pp = common::potential_with_atomic_start(2., 1.8, true, 161, "SLA PZ");
+            let atoms = [Atom::new("Xx", positions[0]), Atom::new("Xx", positions[1])];
+            let potentials = [SpeciesPotential {
+                label: "Xx",
+                potential: &pp,
+            }];
+            let opts = options();
+            let cfg = config(pools);
+            let _scope = cfg.enter();
+            let prof = Profile {
+                threshold_ry,
+                ..Profile::default()
+            };
+            let run = k_driver::run_with(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &potentials,
+                    options: &opts,
+                },
+                prof,
+                &points,
+                comm,
+            )
+            .unwrap();
+            let path = cfg
+                .path_note(Id::REFSCF_K_POOLS)
+                .map(|n| n.path)
+                .unwrap_or_else(|| "distributed".into());
+            let min_ethr_ha = run
+                .records
+                .iter()
+                .map(|r| r.ethr_ry / 2.0)
+                .fold(f64::INFINITY, f64::min);
+            let r = &run.outcome.result;
+            let occ_eigs: Vec<f64> = r
+                .k_points
+                .iter()
+                .flat_map(|k| k.solution.eigenvalues.iter().take(2).copied())
+                .collect();
+            let rho: Vec<f64> = r.density.iter().copied().collect();
+            let energy = r.energy.total_hartree();
+            assert!(
+                run.outcome.converged,
+                "pools={pools} threshold_ry={threshold_ry:e} did not converge"
+            );
+            (energy, occ_eigs, rho, path, min_ethr_ha <= 1.0e-12)
+        })
+    };
+
+    // 1. Tight SCF (1e-12 Ha): 4-rank npool=1 vs npool=4 must match within strict 1e-10 density gate.
+    let (e1, eig1, rho1, path1, _) = run_density(2.0e-12, "npool=1");
+    let (e4, eig4, rho4, path4, _) = run_density(2.0e-12, "npool=4");
+    assert_eq!(path1, "distributed");
+    assert_eq!(path4, "pools");
+    let de = (e1 - e4).abs();
+    let deig = eig1
+        .iter()
+        .zip(&eig4)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    let drho = rho1
+        .iter()
+        .zip(&rho4)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(de <= 1e-8, "4-rank tight SCF |dE| = {de:e} > 1e-8 Ha");
+    assert!(
+        deig <= 1e-8,
+        "4-rank tight SCF max |dEig_occ| = {deig:e} > 1e-8 Ha"
+    );
+    assert!(
+        drho <= 1e-10,
+        "4-rank tight SCF max |dRho| = {drho:e} > 1e-10"
+    );
+
+    // 2. Standard profile (5e-9 Ha): guard never activates (min ethr_ha > 1e-12 Ha) and parity holds.
+    let (se1, _, srho1, spath1, entered1) = run_density(1.0e-8, "npool=1");
+    let (se4, _, srho4, spath4, entered4) = run_density(1.0e-8, "npool=4");
+    assert_eq!(spath1, "distributed");
+    assert_eq!(spath4, "pools");
+    assert!(
+        !entered1 && !entered4,
+        "standard 5e-9 Ha control must never enter <= 1e-12 Ha guard window"
+    );
+    let sde = (se1 - se4).abs();
+    let sdrho = srho1
+        .iter()
+        .zip(&srho4)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(sde <= 1e-8, "standard control |dE| = {sde:e} > 1e-8 Ha");
+    assert!(
+        sdrho <= 1e-10,
+        "standard control max |dRho| = {sdrho:e} > 1e-10"
+    );
+}

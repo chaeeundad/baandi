@@ -1,0 +1,41 @@
+[structure]
+name = "paw-mgo"
+lattice_unit = "bohr"
+lattice = [
+  [0.000000000000, 3.979763218462, 3.979763218462],
+  [3.979763218462, 0.000000000000, 3.979763218462],
+  [3.979763218462, 3.979763218462, 0.000000000000],
+]
+coordinates = "fractional"
+atoms = """
+Mg 0.000000000000000 0.000000000000000 0.000000000000000
+O 0.512512712302484 0.492487287697517 0.502487287697517
+"""
+
+[pseudopotentials]
+Mg = "<PSEUDO_PSL>/Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF"
+O = "<PSEUDO_PSL>/O.pbe-n-kjpaw_psl.1.0.0.UPF"
+
+[basis]
+ecutwfc_ry = 60.0000
+ecutrho_ry = 600.0000
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = false
+stress = false

@@ -1,0 +1,19 @@
+# USPP-S4c: ABINIT 10.8.3 attempt on the same UPF as QE/BAANDI case paw-si-d (PSlibrary 1.0.0 PAW (UPF v2)); same cell, positions, cutoffs, k mesh
+pp_dirpath "<PSEUDO_DIR>"
+pseudos "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+acell 3*1.0
+rprim 0.000000000000 5.130606428350 5.130606428350
+      5.130606428350 0.000000000000 5.130606428350
+      5.130606428350 5.130606428350 0.000000000000
+ntypat 1  znucl 14  natom 2  typat 1 1
+xred 0.000000000000000 0.000000000000000 0.000000000000000
+     0.260000000000000 0.245000000000000 0.255000000000000
+ecut 22.5
+pawecutdg 180.0
+ngkpt 2 2 2  nshiftk 1  shiftk 0 0 0
+kptopt 3
+nsym 1  chksymbreak 0
+nband 8  occopt 1
+optforces 1  optstress 1
+nstep 200  toldfe 1.0d-12
+prtwf 0  prtden 0

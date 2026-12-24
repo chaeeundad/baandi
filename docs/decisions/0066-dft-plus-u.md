@@ -171,3 +171,36 @@ unpolarized k driver and the real-Gamma driver (unpolarized insulators run as
 collinear with zero moment), k-point pools (Hubbard runs keep the
 distributed layout), `u_source` cRPA import, structure-file `magmom`
 mapping, checkpoints, runtime control, non-SCF commands, forces and stress.
+
+### Opt-in delayed joint history
+
+For collinear pure plane waves, `[hubbard]` accepts `mixing = "joint-delayed"`.
+Use it to test sensitivity to early secants in competing SCF basins. It
+does not select a ground state. The default remains `joint`. Inactive
+Hubbard models (all effective U zero) bypass the delay entirely.
+
+Write x = (rho, m, pack(n)), rho = up + down, m = up - down and F = y - x.
+For smooth components the ordinary step is
+
+    x' = x - sum_i gamma_i dx_i + beta S (F - sum_i gamma_i dF_i)
+
+where differences are previous minus current and one Gram solve supplies
+the coefficients for all blocks. Outside the smooth set x' = x + beta F.
+Canonical transform fixes rho(0) = N / volume and, for fixed moment,
+m(0) = M / volume. Thus F, dx and dF vanish there and the step preserves
+both targets. Free m(0) retains unit screening. The replicated occupation
+tail remains smooth with unit screening and its original metric contribution
+on rank zero only. With empty history it takes the same linear step
+n' = (1 - beta) n_in + beta n_out in packed coordinates. No occupations,
+projectors, initial spin densities or convergence tolerances are changed.
+
+Iteration 1 starts empty. Before mixing on SCF iterations 2 and 3, clear
+the previous pair, difference buffers, history counters, Gram cache and
+diagnostics in place. With no previous pair the solve is empty, so these
+three updates use no secants. Update 3 saves x and F for use at 4.
+This is equivalent to a fresh mixer with the same configuration because
+the next insertion depends only on the saved pair and history count, and
+the cached Gram entries are invalidated. Screening, metric, conditioning
+policy and allocation survive. Extra eigenvalue solves and verification
+maps do not advance this schedule. The SCF iteration budget and both
+standard and strict acceptance tests stay unchanged.

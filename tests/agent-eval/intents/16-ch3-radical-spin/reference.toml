@@ -1,0 +1,34 @@
+# I6 reference: planar CH3 radical (D3h, C-H 1.079 Angstrom) in a 12 Angstrom box, PBE,
+# Gamma. CH3 has 7 valence electrons: a doublet, so collinear spin with total moment 1.
+[structure]
+name = "CH3 radical"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+C  6.000000  6.000000  6.000000
+H  7.079000  6.000000  6.000000
+H  5.460500  6.934441  6.000000
+H  5.460500  5.065559  6.000000
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+total_moment = 1.0
+
+[occupations]
+mode = "fixed"
+
+[task]
+type = "scf"

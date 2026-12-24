@@ -1,29 +1,55 @@
 //! Weighted Gaussian DOS serialization in portable and familiar layouts.
-use crate::bands::{Context, agr_header, agr_world, edges, err, ev};
-use dft_cli::run::RunError;
-use dft_geometry::kpoints::{monkhorst_pack, reduce_time_reversal};
+use crate::bands::{
+    Context, HubbardNscfRecord, HubbardScfRecord, Scf, agr_header, agr_world, edges_for_scf, err,
+    ev,
+};
+use crate::config::Config;
+use crate::run::RunError;
+use dft_geometry::kpoints::{KPoint, monkhorst_pack, reduce_time_reversal};
+use dft_units::{EnergyUnit, to_hartree};
 use serde_json::json;
 use std::{fmt::Write as _, path::Path};
 
-pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
-    let ctx = Context::load_postscf(
-        input,
-        output,
-        dft_cli::driver_select::Command::Dos,
-        &[
-            "dos.csv",
-            "dos.dat",
-            "dos.agr",
-            "dos.json",
-            "results.json",
-            "DOSCAR",
-            "dos.svg",
-        ],
-    )?;
-    let default = dft_cli::config::Dos::default();
-    let d = ctx.config.dos.as_ref().unwrap_or(&default);
-    if d.dos_kgrid.is_none() && ctx.config.basis.kgrid.is_none() && !ctx.config.basis.legacy_gamma()
-    {
+/// Files written by the `dos` driver (core standard set for shared workflows).
+pub const OUTPUT_FILES: &[&str] = &[
+    "dos.csv",
+    "dos.dat",
+    "dos.agr",
+    "dos.json",
+    "results.json",
+    "DOSCAR",
+    "dos.svg",
+];
+
+const ALL_OUTPUT_FILES: &[&str] = &[
+    "dos.csv",
+    "dos.dat",
+    "dos.agr",
+    "dos.json",
+    "results.json",
+    "DOSCAR",
+    "dos.svg",
+    "hubbard_pdos.csv",
+    "hubbard_pdos_up.csv",
+    "hubbard_pdos_dn.csv",
+];
+
+struct ResolvedDos {
+    grid: [usize; 3],
+    sigma: f64,
+    spacing: f64,
+    window: Option<[f64; 2]>,
+    full_points: Vec<KPoint>,
+    reduced_points: Vec<KPoint>,
+    nbands: Option<usize>,
+    eigen_tolerance_ha: Option<f64>,
+    max_iterations: Option<usize>,
+}
+
+fn resolve_dos(config: &Config) -> Result<ResolvedDos, RunError> {
+    let default = crate::config::Dos::default();
+    let d = config.dos.as_ref().unwrap_or(&default);
+    if d.dos_kgrid.is_none() && config.basis.kgrid.is_none() && !config.basis.legacy_gamma() {
         return Err(err(
             1,
             "dos_kgrid is required when the SCF uses an explicit non-Gamma k list",
@@ -32,7 +58,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     let grid = if let Some(grid) = d.dos_kgrid {
         grid
     } else {
-        let source = ctx.config.basis.kgrid.unwrap_or([1; 3]);
+        let source = config.basis.kgrid.unwrap_or([1; 3]);
         let mut grid = [0; 3];
         for i in 0..3 {
             grid[i] = source[i]
@@ -54,20 +80,77 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     {
         return Err(err(1, "window_ev must be a finite increasing pair"));
     }
-    let points = reduce_time_reversal(
-        &monkhorst_pack(grid, ctx.config.basis.kshift.unwrap_or([0.0; 3]))
-            .map_err(|e| err(1, e))?,
-    )
-    .map_err(|e| err(1, e))?;
-    let scf = ctx.scf()?;
-    let result = ctx.spectrum(
-        &scf,
-        &points,
-        d.nbands,
-        d.eigen_tolerance_ha,
-        d.max_iterations,
+    if let Some(w) = d.window_ev {
+        let intervals = ((w[1] - w[0]) / spacing).ceil();
+        if !intervals.is_finite() || intervals > 1_000_000.0 || intervals < 1.0 {
+            return Err(err(1, "DOS energy grid requires 1..1000000 intervals"));
+        }
+    }
+    let full_points =
+        monkhorst_pack(grid, config.basis.kshift.unwrap_or([0.0; 3])).map_err(|e| err(1, e))?;
+    let reduced_points = reduce_time_reversal(&full_points).map_err(|e| err(1, e))?;
+    Ok(ResolvedDos {
+        grid,
+        sigma,
+        spacing,
+        window: d.window_ev,
+        full_points,
+        reduced_points,
+        nbands: d.nbands,
+        eigen_tolerance_ha: d.eigen_tolerance_ha,
+        max_iterations: d.max_iterations,
+    })
+}
+
+/// Validate `[dos]` k-grid, smearing, spacing, and window without running SCF/NSCF.
+pub fn validate_config(config: &Config) -> Result<([usize; 3], usize), RunError> {
+    let resolved = resolve_dos(config)?;
+    Ok((resolved.grid, resolved.reduced_points.len()))
+}
+
+pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
+    let ctx = Context::load_postscf(
+        input,
+        output,
+        crate::driver_select::Command::Dos,
+        ALL_OUTPUT_FILES,
     )?;
-    let edge = edges(&result)?;
+    let _ = resolve_dos(&ctx.config)?;
+    let scf = ctx.scf()?;
+    execute_with_scf(&ctx, &scf)
+}
+
+/// Shared DOS execution over a precomputed certified SCF state.
+pub fn execute_with_scf(ctx: &Context, scf: &Scf) -> Result<(), RunError> {
+    let resolved = resolve_dos(&ctx.config)?;
+    let grid = resolved.grid;
+    let sigma = resolved.sigma;
+    let spacing = resolved.spacing;
+    // META-4 & Lane C8 TR rule:
+    // - Unpolarized DFT+U preserves H(k) <-> H(-k) iff max |Im n_fr| <= 1e-10.
+    // - Collinear spin-polarized DFT+U ALWAYS disables TR folding (`use_time_reversal = false`)
+    //   so spin-split (M_z != 0), collinear AFM (m(r) != 0), and complex-n states are never
+    //   folded across up/down or +/-k.
+    const TR_IMAG_TOL: f64 = 1e-10;
+    let is_collinear_hubbard = matches!(&scf.hubbard, Some(HubbardScfRecord::CollinearSpin(_)));
+    let use_time_reversal = !is_collinear_hubbard
+        && !matches!(
+            &scf.hubbard,
+            Some(HubbardScfRecord::Unpolarized(h)) if h.frozen.active() && h.frozen.max_imag_n() > TR_IMAG_TOL
+        );
+    let points = if use_time_reversal {
+        resolved.reduced_points
+    } else {
+        resolved.full_points
+    };
+    let result = ctx.spectrum(
+        scf,
+        &points,
+        resolved.nbands,
+        resolved.eigen_tolerance_ha,
+        resolved.max_iterations,
+    )?;
+    let edge = edges_for_scf(&result, scf)?;
     let spectra = result.spectra_ev(edge.vbm);
     let min = spectra
         .iter()
@@ -79,8 +162,8 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         .flatten()
         .copied()
         .fold(f64::NEG_INFINITY, f64::max);
-    let window = d
-        .window_ev
+    let window = resolved
+        .window
         .unwrap_or([min - 8.0 * sigma, max + 8.0 * sigma]);
     let intervals = ((window[1] - window[0]) / spacing).ceil();
     if !intervals.is_finite() || intervals > 1_000_000.0 || intervals < 1.0 {
@@ -165,7 +248,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         writeln!(agr, "{:.16e} {:.16e}", r[0], r[1]).unwrap();
     }
     agr.push_str("&\n");
-    let mut meta = ctx.metadata(&result, &edge, &scf);
+    let mut meta = ctx.metadata(&result, &edge, scf)?;
     meta["gaussian"] = json!({"sigma_ev":sigma,"formula":"sum_kn 2*w_k/(sigma*sqrt(2*pi))*exp(-(E-e_kn)^2/(2*sigma^2))","integrated_dos":"analytic Gaussian CDF from minus infinity","spin_degeneracy":2,"window_ev":window,"spacing_ev":(window[1]-window[0])/intervals as f64,"total_states":2*spectra[0].len()});
     if result.polarized() {
         meta["gaussian"]["spin_degeneracy"] = json!(1);
@@ -174,10 +257,115 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             json!("sum_skn w_k/(sigma*sqrt(2*pi))*exp(-(E-e_skn)^2/(2*sigma^2))");
     }
     meta["dos_kgrid"] = json!(grid);
-    meta["time_reversal"] = json!(true);
+    meta["time_reversal"] = json!(use_time_reversal);
+    if is_collinear_hubbard {
+        meta["time_reversal_reason"] = json!("disabled_for_collinear_spin_hubbard");
+    }
     meta["kshift"] = json!(ctx.config.basis.kshift.unwrap_or([0.0; 3]));
     meta["DOSCAR_fermi_slot"] =
         json!("0 is the VBM reference placeholder, NOT a computed Fermi energy");
+    let mut hubbard_pdos_files: Vec<(&'static str, String)> = Vec::new();
+    match (&scf.hubbard, &result.hubbard_nscf) {
+        (
+            Some(HubbardScfRecord::Unpolarized(hub_scf)),
+            Some(HubbardNscfRecord::Unpolarized(hub_nscf)),
+        ) => {
+            let energy_ha: Vec<f64> = energy
+                .iter()
+                .map(|&e_ev| edge.vbm + to_hartree(e_ev, EnergyUnit::ElectronVolt))
+                .collect();
+            let sigma_ha = to_hartree(sigma, EnergyUnit::ElectronVolt);
+            let pdos_ha = hub_nscf
+                .hubbard_pdos_ha(&energy_ha, sigma_ha)
+                .map_err(|e| err(4, e))?;
+            let ha_to_ev = ev(1.0);
+            let records = hub_scf.frozen.records();
+            let mut pcsv = format!(
+                "# energy eV relative to sampled VBM; per-site Hubbard PDOS (states/eV/cell, spin factor 2); density_sha256={} v_frozen_sha256={} provenance_sha256={}\nenergy_eV",
+                hub_scf.frozen.density_sha256(),
+                hub_scf.frozen.v_frozen_sha256(),
+                hub_scf.frozen.provenance_sha256()
+            );
+            let mut labels = Vec::with_capacity(records.len());
+            for r in records {
+                let lbl = format!("{}#{}_{}", r.species, r.atom + 1, r.channel_label);
+                write!(pcsv, ",pdos_{lbl}").unwrap();
+                labels.push(lbl);
+            }
+            pcsv.push('\n');
+            for (ei, &e_ev) in energy.iter().enumerate() {
+                write!(pcsv, "{e_ev:.16e}").unwrap();
+                for site_pdos in &pdos_ha {
+                    write!(pcsv, ",{:.16e}", site_pdos[ei] / ha_to_ev).unwrap();
+                }
+                pcsv.push('\n');
+            }
+            meta["hubbard_pdos"] = json!({
+                "file": "hubbard_pdos.csv",
+                "sites": labels,
+                "units": "states/eV/cell (spin factor 2)",
+                "provenance_sha256": hub_scf.frozen.provenance_sha256(),
+                "v_frozen_sha256": hub_scf.frozen.v_frozen_sha256(),
+            });
+            hubbard_pdos_files.push(("hubbard_pdos.csv", pcsv));
+        }
+        (
+            Some(HubbardScfRecord::CollinearSpin(hub_scf)),
+            Some(HubbardNscfRecord::CollinearSpin(hub_nscf)),
+        ) => {
+            let energy_ha: Vec<f64> = energy
+                .iter()
+                .map(|&e_ev| edge.vbm + to_hartree(e_ev, EnergyUnit::ElectronVolt))
+                .collect();
+            let sigma_ha = to_hartree(sigma, EnergyUnit::ElectronVolt);
+            let pdos_spin_ha = hub_nscf
+                .hubbard_pdos_spin_ha(&energy_ha, sigma_ha)
+                .map_err(|e| err(4, e))?;
+            let ha_to_ev = ev(1.0);
+            let records = hub_scf.frozen.records();
+            let v_spin = hub_scf.frozen.v_frozen_spin_sha256();
+            let mut labels = Vec::with_capacity(records.len());
+            for r in records {
+                labels.push(format!("{}#{}_{}", r.species, r.atom + 1, r.channel_label));
+            }
+            for (s, (spin_name, file_name)) in [
+                ("up", "hubbard_pdos_up.csv"),
+                ("down", "hubbard_pdos_dn.csv"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut pcsv = format!(
+                    "# spin={spin_name}; energy eV relative to reference; per-site Hubbard PDOS (states/eV/cell, spin factor 1); density_up_sha256={} density_dn_sha256={} v_frozen_spin_sha256={} provenance_sha256={}\nenergy_eV",
+                    hub_scf.frozen.density_up_sha256(),
+                    hub_scf.frozen.density_dn_sha256(),
+                    v_spin[s],
+                    hub_scf.frozen.provenance_sha256()
+                );
+                for lbl in &labels {
+                    write!(pcsv, ",pdos_{lbl}").unwrap();
+                }
+                pcsv.push('\n');
+                for (ei, &e_ev) in energy.iter().enumerate() {
+                    write!(pcsv, "{e_ev:.16e}").unwrap();
+                    for site_pdos in &pdos_spin_ha[s] {
+                        write!(pcsv, ",{:.16e}", site_pdos[ei] / ha_to_ev).unwrap();
+                    }
+                    pcsv.push('\n');
+                }
+                hubbard_pdos_files.push((file_name, pcsv));
+            }
+            meta["hubbard_pdos"] = json!({
+                "files": { "up": "hubbard_pdos_up.csv", "down": "hubbard_pdos_dn.csv" },
+                "sites": labels,
+                "units": "states/eV/cell (per spin channel, spin factor 1)",
+                "provenance_sha256": hub_scf.frozen.provenance_sha256(),
+                "v_frozen_sha256": hub_scf.frozen.v_frozen_sha256(),
+                "v_frozen_spin_sha256": v_spin,
+            });
+        }
+        _ => {}
+    }
     for (name, text) in [
         ("dos.csv", csv),
         ("dos.dat", dat),
@@ -185,6 +373,9 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         ("DOSCAR", doscar),
     ] {
         ctx.write(name, &text)?;
+    }
+    for (name, pcsv) in hubbard_pdos_files {
+        ctx.write(name, &pcsv)?;
     }
     ctx.json("dos.json", &meta)?;
     ctx.json("results.json", &meta)?;

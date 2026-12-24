@@ -525,6 +525,66 @@ impl ProjectorRecipe {
         out
     }
 }
+type SpeciesFactors = Arc<Vec<Vec<Complex64>>>;
+
+/// Compact per-species projector factors + atom positions for a fixed set of
+/// owned plane-wave rows. Materializing into a `rows x cols` column-major
+/// matrix computes `factor[c][r] * exp(-i q_r . tau_I)` — bit-identical to
+/// [`NonlocalOperator::projector_rows`] while avoiding `N_atoms` duplication
+/// across all k points on a rank.
+#[derive(Clone)]
+pub struct CompactProjectorRows {
+    rows: usize,
+    cols: usize,
+    owned_momenta: Vec<[f64; 3]>,
+    atoms: Vec<(SpeciesFactors, [f64; 3])>,
+    distinct_factor_cols: usize,
+}
+
+impl CompactProjectorRows {
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    /// True when storing per-species factors is strictly smaller than storing
+    /// the expanded per-atom `rows x cols` matrix.
+    pub fn is_smaller_than_dense(&self) -> bool {
+        self.cols > 0 && self.distinct_factor_cols < self.cols
+    }
+
+    /// Resident heap bytes of the compact representation (unique species
+    /// factor columns + owned momenta).
+    pub fn compact_bytes(&self) -> usize {
+        self.distinct_factor_cols * self.rows * size_of::<Complex64>()
+            + self.owned_momenta.len() * size_of::<[f64; 3]>()
+    }
+
+    /// Materialize the column-major `rows x cols` projector matrix into `dst`
+    /// using `phases` as reusable scratch (zero heap allocation after warmup).
+    /// Bit-identical to `NonlocalOperator::projector_rows` for the same rows.
+    pub fn materialize_into(&self, dst: &mut [Complex64], phases: &mut Vec<Complex64>) {
+        debug_assert_eq!(dst.len(), self.rows * self.cols);
+        phases.resize(self.rows, Complex64::default());
+        let mut offset = 0;
+        for (factors, pos) in &self.atoms {
+            for (dst_phase, &q) in phases.iter_mut().zip(&self.owned_momenta) {
+                *dst_phase = phase(q, *pos).expect("validated projector phase");
+            }
+            for col in factors.iter() {
+                let out = &mut dst[offset..offset + self.rows];
+                for ((o, &f), &p) in out.iter_mut().zip(col.iter()).zip(phases.iter()) {
+                    *o = f * p;
+                }
+                offset += self.rows;
+            }
+        }
+    }
+}
+
 /// Full storage is shared and materialized at most once, even across atom views.
 struct ProjectorTable {
     full: OnceLock<Vec<Complex64>>,
@@ -1054,6 +1114,40 @@ impl NonlocalOperator {
             .get(column * self.table.owned_indices.len() + local)
             .copied()
     }
+    /// Compact per-species projector factors for `indices` when this operator
+    /// was constructed with a rows-only recipe matching `indices`. Returns
+    /// `None` otherwise so callers can fall back to `projector_rows`.
+    pub fn compact_projector_rows(&self, indices: &[usize]) -> Option<CompactProjectorRows> {
+        let recipe = self.table.recipe.as_ref()?;
+        if recipe.local.as_deref() != Some(indices) {
+            return None;
+        }
+        let owned_momenta: Vec<[f64; 3]> = indices
+            .iter()
+            .map(|&i| recipe.momenta[i].cartesian)
+            .collect();
+        let mut atoms = Vec::with_capacity(recipe.atoms.len());
+        let mut seen: Vec<*const Vec<Vec<Complex64>>> = Vec::new();
+        let mut distinct_factor_cols = 0usize;
+        let mut cols = 0usize;
+        for atom in &recipe.atoms {
+            let ptr = Arc::as_ptr(&atom.factors);
+            if !seen.contains(&ptr) {
+                seen.push(ptr);
+                distinct_factor_cols += atom.factors.len();
+            }
+            cols += atom.factors.len();
+            atoms.push((Arc::clone(&atom.factors), atom.position));
+        }
+        Some(CompactProjectorRows {
+            rows: indices.len(),
+            cols,
+            owned_momenta,
+            atoms,
+            distinct_factor_cols,
+        })
+    }
+
     /// Reconstruct a temporary row tile, column-major. Used only at atomic start.
     pub fn projector_rows(&self, indices: &[usize]) -> Result<Vec<Complex64>, HamiltonianError> {
         if indices.iter().any(|&i| i >= self.rows) {

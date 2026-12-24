@@ -118,11 +118,16 @@ impl Projector {
         self.cutoff
     }
     /// Declared one-based cutoff index, or the index inferred from cutoff_radius.
-    /// This is metadata, not a limit on stored nonzero support.
+    /// NC: metadata, not a limit on stored nonzero support. USPP/PAW: the
+    /// species-common endpoint is the largest declared index over the
+    /// species' projectors (PAW: or the augmentation index when larger).
     pub fn declared_cutoff_index(&self) -> usize {
         self.declared_cutoff
     }
-    /// max(declared cutoff index, last nonzero sample index), one-based.
+    /// One-based end of the integrated samples. NC: max(declared cutoff index,
+    /// last nonzero sample index). USPP/PAW: exactly the species-common
+    /// endpoint (largest declared index over the species' projectors; PAW: or
+    /// PP_AUGMENTATION cutoff_r_index when larger), trailing zeros included.
     pub fn effective_support_index(&self) -> usize {
         self.cutoff
     }
@@ -131,20 +136,30 @@ impl Projector {
     pub fn largest_tail_magnitude(&self) -> f64 {
         self.largest_tail
     }
-    /// Augmented reader (USPP-S1): the support rule of the NC reader. `values`
-    /// has length `declared_cutoff` or the mesh length; every supplied nonzero
-    /// sample is kept, exact zeros beyond the declared cutoff are dropped.
-    pub(crate) fn from_samples(l: usize, values: &[f64], declared_cutoff: usize) -> Self {
+
+    /// Augmented reader: the projector is exactly the stored samples up to
+    /// the one-based index `limit` (the species-common endpoint), trailing
+    /// zeros included, so every projector of the species is integrated over
+    /// the same interval; a projector stored only up to its own declared
+    /// index is padded with zeros to `limit`. Samples beyond `limit` are
+    /// excluded, and the largest sample beyond this projector's declared
+    /// index is recorded.
+    pub(crate) fn from_samples_within(
+        l: usize,
+        values: &[f64],
+        declared_cutoff: usize,
+        limit: usize,
+    ) -> Self {
         let largest_tail = values[declared_cutoff.min(values.len())..]
             .iter()
             .map(|x| x.abs())
             .fold(0.0, f64::max);
-        let support =
-            declared_cutoff.max(values.iter().rposition(|&x| x != 0.0).map_or(0, |i| i + 1));
+        let mut kept = values[..limit.min(values.len())].to_vec();
+        kept.resize(limit, 0.0);
         Self {
             l,
-            radial_times_r: values[..support.min(values.len())].to_vec(),
-            cutoff: support.min(values.len()),
+            radial_times_r: kept,
+            cutoff: limit,
             declared_cutoff,
             largest_tail,
         }

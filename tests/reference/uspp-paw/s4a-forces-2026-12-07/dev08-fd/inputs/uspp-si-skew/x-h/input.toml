@@ -1,0 +1,40 @@
+[structure]
+name = "uspp-si-skew"
+lattice_unit = "bohr"
+lattice = [
+  [0.000000000000, 5.130606428350, 5.130606428350],
+  [5.335830685484, 0.307836385701, 5.027994299783],
+  [4.822770042649, 5.438442814051, 0.410448514268],
+]
+coordinates = "fractional"
+atoms = """
+Si 0.000000000000000 0.000000000000000 0.000000000000000
+Si 0.251069722028822 0.258986143531677 0.239048216376677
+"""
+
+[pseudopotentials]
+Si = "<PSEUDO_GBRV>/si_pbe_v1.uspp.F.UPF"
+
+[basis]
+ecutwfc_ry = 40.0000
+ecutrho_ry = 320.0000
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = false
+stress = false

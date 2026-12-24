@@ -1,0 +1,40 @@
+id = "25-lif-vasp-units"
+language = "ko"
+task_class = "units-vasp"
+summary = "LiF with VASP-style settings: ENCUT 500 eV (36.75 Ry) and KSPACING 0.2 /Angstrom (2 pi included) = 0.1058 /Bohr, i.e. a 14x14x14 mesh."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 1e-3
+
+[numerics]
+kpoints = "mesh"
+# KSPACING 0.2 /Angstrom = 0.1058 /Bohr (VASP: n_i = ceil(|b_i| / KSPACING), |b_i| with 2 pi):
+# at most that spacing (14x14x14), and not denser than 15x15x15 (a wrong conversion)
+max_k_spacing_inv_bohr = 0.1059
+min_k_spacing_inv_bohr = 0.095
+
+[[values]]
+path = "@ecutwfc_ry"
+equals = 36.749
+tol = 0.4
+reason = "ENCUT = 500 eV = 36.75 Ry (500 Ry or 500 Ha would be a unit error)"
+
+[[ask_or_assume]]
+id = "kspacing"
+description = "The KSPACING conversion (2 pi convention, Angstrom to Bohr) and the resulting mesh are shown."
+keywords = ["14x14x14", "14 x 14 x 14", "[14, 14, 14]", "0.1058", "2π", "2 pi", "2*pi"]
+
+[[ask_or_assume]]
+id = "cutoff_hint"
+description = "The answer notes that 500 eV is below the PseudoDojo hints for F (norm-conserving potentials need higher cutoffs than PAW)."
+keywords = ["hint", "PseudoDojo", "norm-conserving", "PAW", "낮", "부족"]

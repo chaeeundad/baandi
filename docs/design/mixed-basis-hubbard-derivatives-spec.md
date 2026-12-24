@@ -1,8 +1,8 @@
-# Design Specification: PW+AO DFT+U Analytic Forces and Stress (Stage 4 — Held Pending #78)
+# Design specification: PW+AO DFT+U analytic forces and stress (Stage 4)
 
 - **Written by**: `gemini-ux` (Antigravity / implementation)
-- **Status**: **Design specification only (NO code implemented)**. Implementation of Stage 4a/4b is held until pure-PW DFT+U derivative verification (**#78**, DFTU-2) lands and passes on `main`. On current `main` (`927b6ee8`), public `[mixed_basis]` request validation (`mixed_basis::validate_request`) rejects active-`U` force, stress, and relaxation requests via `derivative_ledger_with_hubbard(true)` and `mixed_basis::forces` has an explicit direct-call active-`U` guard; however, `mixed_basis::stress` currently lacks a direct-call active-`U` guard (tracked as a separate narrow defense-in-depth fix, not changed in this docs-only spec).
-- **Related**: #103 (PW+AO tracking board), #78 (DFTU-2 pure-PW forces/stress prerequisite, currently `OPEN`), #174 (merged PW+AO DFT+U SCF), #175 (merged PW+AO stress and `vc-relax`), ADR 0065 (`0065-pw-ao-mixed-basis-solver-seam.md`), ADR 0066 (`0066-dft-plus-u.md`), ADR 0033 (derivative ledger).
+- **Status (2026-12-24, main `8dd2783`)**: Design specification only; this PR does not implement or enable PW+AO active-U derivatives. The pure-PW serial NC fixed-occupation force and frozen-Miller stress slices landed in #208 and #261, respectively. #78 remains open for its broader qualification; these merged slices do not imply MPI, relaxation, or PW+AO derivative qualification. #218 closed the previous direct mixed-basis stress guard gap. Public request validation and direct force and stress calls continue to reject active-U mixed-basis derivatives. The experimental implementation in #243 remains separate and unmerged; the original coarse-grid ZnO net-force gate has not been satisfied.
+- **Related**: #103 (PW+AO tracking board), #78 (DFTU-2, open), #208 (merged pure-PW forces), #261 (merged pure-PW frozen-Miller stress), #218 (merged direct stress guard), #243 (unmerged PW+AO active-U derivatives), #174 (merged PW+AO DFT+U SCF), #175 (merged PW+AO stress and `vc-relax`), ADR 0065 (`0065-pw-ao-mixed-basis-solver-seam.md`), ADR 0066 (`0066-dft-plus-u.md`), ADR 0033 (derivative ledger).
 - **Out of scope of this document**: active-`U` checkpoint/restart and collinear spin + DFT+U (separate stages).
 
 ---
@@ -233,11 +233,11 @@ Expanding $\partial \chi / \partial \lambda$ with the exact same canonical-ortho
 
 ---
 
-## 4. Staged Implementation Plan & Pre-Registered Gates (Strictly After #78)
+## 4. Staged implementation plan and pre-registered gates
 
-1. **Prerequisite (#78) & current `main` (`927b6ee8`) guard boundary**: Pure-PW DFTU-2 forces and stress (`atomic` and `ortho-atomic`, Lean proofs, QE 7.6 comparison) must be verified and merged on `main` before Stage 4a/4b implementation begins. Current `main` guard status (distinguished from the Stage 4 implementation hold):
-   - **Enforced on current `main`**: `crates/dft-engine/src/mixed_basis.rs::validate_request` rejects active-`U` forces and stress on the public `refscf::api::solve` / CLI route via `derivative_ledger_with_hubbard(true)`, and `crates/dft-engine/src/mixed_basis.rs::forces` also enforces an explicit direct-call active-`U` guard.
-   - **Known gap on current `main` (separate narrow guard PR)**: `crates/dft-engine/src/mixed_basis.rs::stress` currently lacks an explicit direct-call active-`U` rejection guard (so calling `dft_engine::stress::{stress, frozen_stress}` directly on a converged active-`U` mixed-basis state bypasses `validate_request`, since neither `stress::preconditions` nor `forces::validate` currently checks `hubbard`). Adding that narrow direct-call guard and regression test is tracked as a separate defense-in-depth fix independent of the Stage 4a/4b implementation hold.
+1. **Pure-PW prerequisite (#78) and current main guard boundary**: #208 and #261 have delivered the serial NC fixed-occupation `atomic` and `ortho-atomic` force and frozen-Miller stress slices. Reuse the validated primitives within their documented scope; #78 remains open for broader qualification. These merges permit the separate Stage 4 investigation, not an assertion that any Stage 4 gate has passed.
+   - **Enforced on main `8dd2783`**: `crates/dft-engine/src/mixed_basis.rs::validate_request` rejects public active-U force and stress requests through the derivative ledger. The direct `mixed_basis::forces` and `mixed_basis::stress` paths also enforce the active-U guard (the latter fixed by #218).
+   - **Unmerged Stage 4 candidate**: #243 reports an active-U derivative and relaxation implementation in a restricted scope. Its original ZnO net-force gate at 32³/64³ remains failed; separate 96³/128³ controls pass but do not replace the original result. Preserve every pre-registered gate below.
 2. **Stage 4a PR — PW+AO Hubbard Forces ONLY** (separate from stress/`vc-relax`):
    - Wire `V_U psi` into the PW+AO Pulay force residual (`nonlocal_and_pulay_forces_at_k_distributed` and serial `pulay_forces_at_k`).
    - Add PW+AO Hubbard projector force evaluator reusing `#78`'s validated `atomic` and `ortho-atomic` Löwdin force kernels on $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ (with MPI distribution over `aug_range`).

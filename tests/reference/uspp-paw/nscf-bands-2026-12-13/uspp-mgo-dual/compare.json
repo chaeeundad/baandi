@@ -1,0 +1,180 @@
+{
+ "case": "uspp-mgo-dual",
+ "electrons": 16.0,
+ "nbands_compared": 12,
+ "occupied": 8,
+ "baandi_checks": {
+  "bands": {
+   "class": "ultrasoft",
+   "dense_fft_grid": [
+    36,
+    36,
+    36
+   ],
+   "smooth_fft_grid": [
+    24,
+    24,
+    24
+   ],
+   "paw_rho_ij_frozen": false,
+   "min_overlap_eigenvalue": 0.5686473752572907,
+   "max_s_orthonormality_defect": 1.0658141036401503e-14,
+   "max_band_s_norm_defect": 1.0436096431476471e-14,
+   "electron_count": {
+    "augmentation_electrons": 5.4743455572874264,
+    "definition": "sum_k w_k sum_{n<occupied} 2 (x^H x + sum_ab Re(conj(b_a) b_b) q_ab)",
+    "expected_electrons": 15.999999999999996,
+    "k_weight_sum": 0.9999999999999998,
+    "occupied_bands": 8,
+    "soft_electrons": 10.525654442712577,
+    "total_electrons": 16.000000000000004
+   },
+   "insulator_augmentation_charge_e": 5.474345557287428,
+   "scf_augmentation_charge_e": 5.417256716027408,
+   "scf_eigenvalue_max_deviation_ha": null
+  },
+  "dos": {
+   "class": "ultrasoft",
+   "dense_fft_grid": [
+    36,
+    36,
+    36
+   ],
+   "smooth_fft_grid": [
+    24,
+    24,
+    24
+   ],
+   "paw_rho_ij_frozen": false,
+   "min_overlap_eigenvalue": 0.5689908653305559,
+   "max_s_orthonormality_defect": 1.0658141036401503e-14,
+   "max_band_s_norm_defect": 1.0436096431476471e-14,
+   "electron_count": {
+    "augmentation_electrons": 5.373130261502707,
+    "definition": "sum_k w_k sum_{n<occupied} 2 (x^H x + sum_ab Re(conj(b_a) b_b) q_ab)",
+    "expected_electrons": 16.0,
+    "k_weight_sum": 1.0,
+    "occupied_bands": 8,
+    "soft_electrons": 10.626869738497298,
+    "total_electrons": 16.000000000000007
+   },
+   "insulator_augmentation_charge_e": 5.373130261502711,
+   "scf_augmentation_charge_e": 5.417256716027408,
+   "scf_eigenvalue_max_deviation_ha": null
+  },
+  "nscf": {
+   "class": "ultrasoft",
+   "dense_fft_grid": [
+    36,
+    36,
+    36
+   ],
+   "smooth_fft_grid": [
+    24,
+    24,
+    24
+   ],
+   "paw_rho_ij_frozen": false,
+   "min_overlap_eigenvalue": 0.5690013431331027,
+   "max_s_orthonormality_defect": 1.0658141036401503e-14,
+   "max_band_s_norm_defect": 1.0436096431476471e-14,
+   "electron_count": {
+    "augmentation_electrons": 5.417256711218637,
+    "definition": "sum_k w_k sum_{n<occupied} 2 (x^H x + sum_ab Re(conj(b_a) b_b) q_ab)",
+    "expected_electrons": 16.0,
+    "k_weight_sum": 1.0,
+    "occupied_bands": 8,
+    "soft_electrons": 10.582743288781378,
+    "total_electrons": 16.000000000000014
+   },
+   "insulator_augmentation_charge_e": 5.417256711218635,
+   "scf_augmentation_charge_e": 5.417256716027408,
+   "scf_eigenvalue_max_deviation_ha": 2.2975333280328414e-07
+  }
+ },
+ "baandi_max_residual_ha": {
+  "bands": 6.2004141246695754e-09,
+  "dos": 4.913408745297e-09,
+  "nscf": 3.402899365574827e-11
+ },
+ "baandi_scf_energy_ha": -78.90455305746222,
+ "qe_scf_energy_ha": -78.90455336,
+ "scf_energy_diff_ha": 3.0253777083544264e-07,
+ "scf_mesh_k_match": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7
+ ],
+ "scf_mesh_nscf_vs_qe_scf": {
+  "max_abs_diff_mev": 0.006869619880944811,
+  "max_vbm_aligned_diff_mev": 0.005244571113394159,
+  "vbm_ev": [
+   8.319587963890836,
+   8.319589588939614
+  ],
+  "cbm_ev": [
+   12.841808332586567,
+   12.841809932777482
+  ],
+  "gap_ev": [
+   4.522220368695731,
+   4.522220343837867
+  ],
+  "gap_diff_mev": 2.4857863323290985e-05
+ },
+ "band_path": {
+  "k_points": 13,
+  "max_abs_diff_mev": 0.0029342540130983252,
+  "max_vbm_aligned_diff_mev": 0.0018021858583239236,
+  "vbm_ev": [
+   8.319587963890836,
+   8.319586301061625
+  ],
+  "cbm_ev": [
+   12.841808332586567,
+   12.841807531921065
+  ],
+  "gap_ev": [
+   4.522220368695731,
+   4.52222123085944
+  ],
+  "gap_diff_mev": -0.0008621637093142454
+ },
+ "dos_mesh": {
+  "max_abs_diff_mev": 0.0029343321301666947,
+  "max_vbm_aligned_diff_mev": 0.001802182612919978,
+  "vbm_ev": [
+   8.319587963890836,
+   8.319586301061648
+  ],
+  "cbm_ev": [
+   12.841808332586567,
+   12.84180753192108
+  ],
+  "gap_ev": [
+   4.522220368695731,
+   4.522221230859433
+  ],
+  "gap_diff_mev": -0.000862163702208818,
+  "k_points": 36,
+  "sigma_ev": 0.1,
+  "dos_max_abs_diff_states_per_ev": 0.0002565470620901067,
+  "dos_peak_states_per_ev": 21.273316235472617,
+  "integrated_dos_to_midgap": [
+   16.0,
+   16.0
+  ],
+  "qe_nscf_highest_lowest_ev": [
+   8.3196,
+   12.8418
+  ],
+  "fermi_reference": "insulator: VBM (highest occupied) and mid-gap; QE nscf prints highest occupied/lowest unoccupied"
+ },
+ "qe_eigenvalue_source": "data-file-schema.xml (Hartree, full precision), converted with 2 * 13.605693122994 eV/Ha",
+ "energy_reference": "absolute eigenvalues in eV, both codes' G=0 convention (V_loc alpha-Z term, V_H(G=0)=0); VBM-aligned column removes any constant offset"
+}

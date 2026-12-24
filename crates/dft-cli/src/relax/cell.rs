@@ -275,6 +275,32 @@ fn vc_relax_grid(ctx: &Context) -> Result<[usize; 3], RunError> {
         }
         return Ok(dims);
     }
+    if ctx.opts.dual_grid_active() {
+        // USPP-S4b: the dense grid of a dual-grid run (union over the k bases
+        // of the dense sphere's grid, as the reference start selects it).
+        let db = dft_basis::PlaneWaveBasis::new(
+            &ctx.cell,
+            dft_physics::data::Hartree(ctx.opts.density_cutoff()),
+        )
+        .map_err(|e| error(4, e))?;
+        let points = ctx.config.resolved_points().map_err(|e| error(1, e))?;
+        let mut dims = [0; 3];
+        for k in std::iter::once([0.; 3]).chain(points.iter().map(|p| p.fractional)) {
+            let b = dft_basis::PlaneWaveBasis::at_k(
+                &ctx.cell,
+                dft_physics::data::Hartree(ctx.opts.cutoff_hartree),
+                k,
+            )
+            .map_err(|e| error(4, e))?;
+            let d = dft_basis::FftGridSpec::new(&b, &db, ctx.opts.grid_override)
+                .map_err(|e| error(4, e))?
+                .dims();
+            for a in 0..3 {
+                dims[a] = dims[a].max(d[a]);
+            }
+        }
+        return Ok(dims);
+    }
     Ok(ctx.problem()?.grid_dimensions())
 }
 

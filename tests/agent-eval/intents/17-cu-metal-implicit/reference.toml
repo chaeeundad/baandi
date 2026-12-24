@@ -1,0 +1,31 @@
+# I6 reference: Cu fcc (experimental a = 3.615 Angstrom), PBE. Cu is a metal although the
+# request does not say so: Fermi-Dirac smearing and a dense k mesh.
+[structure]
+name = "Cu fcc"
+lattice_unit = "angstrom"
+lattice = [[0.0, 1.8075, 1.8075], [1.8075, 0.0, 1.8075], [1.8075, 1.8075, 0.0]]
+coordinates = "fractional"
+atoms = """
+Cu  0.0  0.0  0.0
+"""
+
+[pseudopotentials]
+Cu = "/absolute/path/to/pseudo/Cu.upf"
+
+[basis]
+ecutwfc_ry = 90.0
+kgrid = [12, 12, 12]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[task]
+type = "scf"

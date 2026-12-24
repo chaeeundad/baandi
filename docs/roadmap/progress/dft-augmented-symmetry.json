@@ -1,7 +1,7 @@
 {
   "id": "dft-augmented-symmetry",
   "category": "dft",
-  "label": "USPP/PAW nonmagnetic single-grid energy SCF with crystal symmetry",
+  "label": "USPP/PAW single-grid crystal symmetry including fixed-occupation unpolarized forces and frozen-Miller stress",
   "status": "done",
-  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/roadmap/uspp-paw-symmetry-spec.md"
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md"
 }

@@ -348,8 +348,9 @@ functional compatibility.
 Stage S1 adds a native UPF v2 reader for ultrasoft (USPP) and PAW datasets in
 `crates/dft-upf/src/upf2.rs` (zero new crates; written from the published UPF
 v2.0.1 format description and the USPP/PAW papers only, no DFT code read).
-**SCF with USPP/PAW is not supported yet** (S2: USPP, S3: PAW): every SCF entry
-point stays fail-closed.
+The original S1 reader preceded SCF support. For current SCF, derivatives,
+relaxation and fixed-density spectra, use the [augmented task limits](reference/agent-capabilities.md#electronic-scf).
+File parsing alone cannot establish that a task accepts the dataset.
 
 Entry points:
 
@@ -524,17 +525,10 @@ Tests: `crates/dft-upf/tests/uspp_paw_parser.rs`,
 `crates/dft-cli/tests/inspect_uspp_paw.rs`,
 `python3 -I scripts/tests/test_uspp_paw_oracles.py`.
 
-CLI: `inspect-upf --json` adds `uspp_paw` (class, projector count and l,
-`q_with_l`, `nqf`, `nqlc`, max augmentation L, shape, `max_q_integral_defect`,
-`max_inner_join_defect`, and for PAW `raug_bohr`, `iraug`, `lmax_aug`,
-`core_energy_ha`, `ae_core_charge_electrons`, tail/charge/multipole defects,
-`gipaw_data_ignored`) or
-`uspp_paw_rejection` (`code`, reason); `supported_by_engine` stays false and
-the blocker names the stage. `validate`, `run` and `explain` fail with
-"<class> pseudopotential read by the USPP-S1 reader; SCF with <class> is not
-supported until stage S2/S3 (ADR 0067)". The text form of `inspect-upf` prints
-that blocker and then exits nonzero (its NC summary lives in `main.rs`,
-outside the S1 ticket).
+The original S1 inspection report distinguished `uspp_paw` metadata from
+`uspp_paw_rejection`. The reader-only SCF blocker applied at S1. Check the
+actual calculation with `baandi validate INPUT.toml --json` and the
+[task restrictions](reference/agent-capabilities.md#electronic-scf).
 
 Real-dataset sweep (dev08, files never committed): `BAANDI_UPF_SWEEP_DIR=<dir>
 cargo test --release -p dft-upf --test uspp_paw_parser -- --ignored

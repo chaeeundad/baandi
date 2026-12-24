@@ -75,7 +75,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 `baandi` 是一个单一程序([CLI](docs/cli.md#running-and-monitoring),ADR 0053)。在包含 `input.toml` 的目录中,
 直接运行 `baandi`(或 `baandi FILE.toml` / `baandi -i FILE.toml`)会执行由 `[task]` 表选定的作业(`scf`、`relax`、
-`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`md`, `phonon`, `workflow`);
+`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`);
 上面的子命令保留为别名。每个作业都会写出 `progress.jsonl`,
 `baandi watch [DIR]` 显示其实时或最终状态(`--plain` 为纯文本视图)。
 结构可以以 `[system]`、紧凑的 `[structure]` 表,或者由可执行程序读取的
@@ -108,10 +108,10 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | [17-grand-canonical-dft](examples/17-grand-canonical-dft/) | LPB 水溶液中固定化学势下的 O2 巨正则 DFT(ADR 0062) |
 | [18-qmmm-embedding](examples/18-qmmm-embedding/) | 带展宽与点 MM 电荷的 H2O 周期性静电 QM/MM(ADR 0064) |
 | [19-dft-ces-and-qmmlip](examples/19-dft-ces-and-qmmlip/) | H2O DFT-CES(2) 3D 网格耦合、静电势 cube 导出与减法式 QM/MLIP(ADR 0064) |
+| [20-workflow-bands-dos](examples/20-workflow-bands-dos/) | 能带和 DOS 共用已验证的 SCF 结果 |
+| [21-negf-poisson-3d-model](examples/21-negf-poisson-3d-model/) | 无需 UPF 的自洽 3D Hartree 紧束缚模型 |
 
-每个[示例](examples/README.md)都包含命令、输出解读以及
-未经测量的笔记本电脑运行时间估计。输入在 CI 中用合成 UPF 进行验证;
-收敛性和材料精度需要单独检查。
+命令和输出见[示例](examples/README.md)。请单独检查收敛性和材料精度。
 [Python](examples/11-python/) 使用 `baandi-py` 绑定;[MCP](crates/baandi-mcp/README.md)
 是一个宿主嵌入的工具适配器,没有可独立加载输入的可执行程序。
 更多内容见[入门指南](docs/getting-started.md)、[CLI](docs/cli.md) 和[用户指南](docs/user/)。
@@ -121,9 +121,9 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-14 基于提交 70e79fac 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-22 基于提交 7f9b38b3 制作;如数字或措辞有出入,以英文 README.md 为准。
 
-截至 2026-12-14 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
+截至 2026-12-22 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
 **目前可用于:** 使用 LDA 或 PBE、在 Gamma 点或 k 网格上计算绝缘体周期体系的总能量、本征值和电子密度。可复现的运行:结果文件带有哈希、选项和能量审计。非极化固定占据体系的固定晶胞离子弛豫,包括一个可选的预条件 L-BFGS 优化器。受支持的非极化 PBE/LDA 范围内的隐式溶剂、固定电势(巨正则)、静电 QM/MM 与 DFT-CES(2) 计算。实验性的响应工作流:多能带 NSCF、在测试过的设置下的介电常数和 RPA 关联能,以及带 Wannier90 文件交换的局域轨道投影。
 
@@ -167,12 +167,16 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | 应力与压强 | 来自经过验证的 standard 态(默认;应力输入默认 5e-11 Ha,暂定)或 strict 态的 NC 冻结基组应变导数;ASE 应变检查和单独的 Pulay 估计;真实 Si/MgO 材料应力无定论;与 QE 的比较待进行。[证据](tests/reference/stress/validation.json)。 |
 | 物理 | 固定晶胞离子弛豫 | BFGS(默认)、FIRE 和笛卡尔约束,使用参考 SCF 和实时热启动种子;停止规则为原子力范数([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)),默认 SCF 阈值与力容差挂钩([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。可选的 `method = "precon_lbfgs"`(带键图模型 Hessian 的预条件 L-BFGS,[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md),状态 Proposed):在 2026-11-29 的 dev08 运行中,对 Si8 变体、Si8AlP、一个水分子和 63 原子的 Si:Al/P 空位晶胞,达到 0.02 eV/A 所需的评估次数为原生 BFGS 的 0.23-0.67x,对随机扰动的 MgO8 则次数相同;墙钟时间与评估次数一致,MgO8 除外(每次运行一个核心;63 原子晶胞每次运行 4 个线程)。这只是少量算例,不是普遍加速的结论。优化器续算会恢复优化器状态,但缺少参考轨道种子,并记录一次全新的原子起始回退。CLI 自旋/FD 弛豫仍不可用。仅 Gamma 点的 MgO 不构成体相认证;与 QE 的比较待进行。[证据](tests/reference/relaxation/manifest.json);[预条件 L-BFGS 运行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
 | 物理 | 晶胞弛豫 | 变胞弛豫使用参考驱动,冻结 Miller/FFT 支撑,并在最后以名义截断能重建。历史上的合成/各向同性 Si/MgO 重建加精修证据保留其原始驱动;gen19 报告参考/旧版晶格差 6.3e-8 Bohr,压强差 2.3e-9 Ha/Bohr^3。全张量平移网格对称性和截断能收敛仍未确立。与 QE 的比较待进行。[历史证据](tests/reference/relaxation/cell/validation.json);[gen19 转述与限制](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28)。 |
-| 物理 | 超软(USPP)与 PAW 赝势:SCF、力、应力与弛豫 | 支持在 LDA/PBE、共线自旋与 Fermi-Dirac 占据、k 网格和 MPI 下使用 UPF USPP 与 PAW 文件。在相同文件上,所测试的 16 次运行(Si、MgO、GaN、Fe)中,力和应力在所述阈值内与 QE 7.6 一致;见下方验证结果。PBE PAW 绝对能量未与 QE 对照验证。非磁性单网格能量 SCF 可用晶体对称性。计算导数时请关闭。暂不支持自旋或 Fermi-Dirac 弛豫及与 DFT+U、溶剂化、嵌入或响应的组合。 |
+| 物理 | 超软(USPP)与 PAW 赝势:SCF、力、应力与弛豫 | SCF 支持 LDA/PBE、共线自旋、Fermi–Dirac 占据、k 网格和 MPI。下文与 QE 7.6 比较力和应力的 16 次计算均关闭了对称性。PBE PAW 绝对能量尚未验证。利用晶体对称性计算力和固定 Miller 指数的应力时，须采用非自旋极化、固定占据和单一密度网格。 [验证记录](tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md) |
 | 多尺度 | 静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(Track C) | 可选的 `[embedding]` 输入(带精确周期性 QM-MM Ewald 交叉求和的点电荷与高斯展宽 MM 电荷,或 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 网格及零均值 `electrostatic_potential` `.cube` 导出)、带 PBC 感知仿射连接原子投影的 Python `SubtractiveQMMM` 以及 `DftCesDriver`,在 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) 中被接受并于 2026-11-30 合并进 main。没有 `[embedding]` 时结果与纯平面波运行逐位相同(PseudoDojo PBE H2O |dE|=0, max|dF|=0)。在真实 PseudoDojo PBE H2O 上对照中心有限差分进行了检查(QM 力误差 7.0e-7 Ha/Bohr,展宽/点 MM 力误差 7.2e-9 与 5.7e-9 Ha/Bohr,DFT-CES(2) QM 力误差 6.3e-7 Ha/Bohr,MPI 1 与 4 个 rank 相差在 6.6e-13 Ha 以内),并有 21 个 Lean 4 证明(涵盖溶剂化、巨正则、cRPA 与嵌入共 80 条经过公理检查的命题)。在溶剂化、巨正则、symmetry!=off、应力和 strict-oracle 路径上会被拒绝;尚未与其他 QM/MM 或 DFT-CES 代码进行比较。 |
 | 基组 | 平面波与原子轨道混合(PW+AO)求解器 | 通过 `[mixed_basis]` 启用联合变分 PW+AO SCF，支持非自旋极化的 Γ 点及 k 点网格、固定或 Fermi–Dirac 占据、LDA/PBE 及 MPI k 点分布。 解析 Pulay 力和固定占据下的固定晶胞离子弛豫。与 SCF 后的 AO 投影不同，这会改变 SCF 本身的基组。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 | 动力学 | 固定晶胞 NVE BOMD 与谐波声子 | 关闭对称性的 NC 纯 PW。默认中央差分，对无 NLCC 且有带隙的 LDA 可选单进程 DFPT。 [范围](docs/reference/agent-capabilities.md#phonons-and-md). |
-| SCF | Dudarev DFT+U | Reference 自旋或 Fermi–Dirac SCF。非磁性 NC PW+AO Fermi–Dirac 使用独立路径。非零 U 的力和固定 Miller 基组应力支持固定占据的串行 NC 纯 PW 计算,可用 atomic 和 ortho-atomic 投影子。不支持非零 U 的结构弛豫、Pulay 评估、PW+AO 或多进程导数。 [力](https://github.com/chaeeundad/baandi/pull/208) · [应力](https://github.com/chaeeundad/baandi/pull/261). |
-| 输运 | `baandi negf-bulk` | 从正交归一基底的 H(R) 计算零偏压体相透射率的实验功能。独立的 3D Poisson 求解器不提供自洽输运。 [证据](docs/validation/negf-phase2-p2a.md). |
+| SCF | Dudarev DFT+U | Reference 自旋或 Fermi–Dirac SCF。非磁性 NC PW+AO Fermi–Dirac 使用独立路径。非零 U 的力和固定 Miller 基组应力支持固定占据的串行 NC 纯 PW 计算,可用 atomic 和 ortho-atomic 投影子。不支持非零 U 的结构弛豫、Pulay 评估、PW+AO 或多进程导数。 [力](https://github.com/chaeeundad/baandi/pull/208) · [应力](https://github.com/chaeeundad/baandi/pull/261). 共线自旋 NC PW+AO 也支持部分 SCF 以及固定 V_U 的能带、DOS 和 NSCF。 [验证记录](https://github.com/chaeeundad/baandi/pull/255) |
+| 物理 | USPP/PAW · 固定密度的能带、DOS 和 NSCF | 对绝缘体使用非自旋极化、固定占据和 Davidson 方法，并关闭对称性。支持单网格和双网格。PAW 固定 SCF 的投影子对占据矩阵。不支持能带检查点。 [验证记录](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md) |
+| 输运 | `baandi negf-bulk` | 用正交归一基组计算零偏压体相透射率的实验功能。 [验证记录](docs/validation/negf-phase2-p2a.md) · [结区 (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [固定哈密顿量的电流 (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md) |
+| 输运 | `baandi negf-poisson-3d-model` | 单进程、正交归一基组的自洽 Hartree 紧束缚模型。范围不包括完整器件 DFT。 [模型输入](examples/21-negf-poisson-3d-model/README.md) |
+| 物理 | `baandi kkr` | 实验性非磁性球形 ASA 和单格点 CPA。Ag50Pd50 请使用已收敛的纯 Ag 和纯 Pd 检查点。从原子初值开始可能失败。 [验证记录](docs/validation/kkr-cpa-threeway-report.md) |
+| 输运 | `baandi transport` | 已测试的 Na 和 n 型 MgO 可用串行 NC 体相 CRTA。300 K 的 p 型 MgO 需要单独的 Wannier 子空间路径。 [CRTA](docs/validation/transport-t1-crta.md) · [MgO](docs/research/transport-t2-wannier-subspace.md) |
 | CLI | 共享 TOML | 单进程非磁性固定占据纯 PW 的能带和 DOS 共享 SCF。 [范围](docs/architecture/shared-toml-workflows.md). |
 | CES | DFT-CES/CES2 | 实验功能包括 ASE、多进程 LAMMPS、持久会话和内存网格交换。集体 QM MPI 仅用于固定构型非磁性 NC 纯 PW。 |
 
@@ -198,7 +202,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-14 基于提交 70e79fac 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-22 基于提交 7f9b38b3 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -439,7 +443,7 @@ QE 7.6 与 BAANDI 使用相同的 UPF 文件(GBRV USPP、PSlibrary 1.0.0 PAW;PBE
 
 PBE PAW 绝对能量未与 QE 对照验证:每个晶胞相差 +5.7e-04 至 +3.4e-03 Ha。一个很可能的解释是 QE 的 PBE PAW 单中心项的径向网格离散化(DEF-BAANDI-003);这一原因尚未确立,也未证明任一代码已达到网格收敛。该差值在两个几何构型下相同,相差在 2e-07 Ha 以内;在所测试的情形中,力和应力在上述阈值内一致。[`tests/reference/uspp-paw/def-baandi-003-2026-12-07`](tests/reference/uspp-paw/def-baandi-003-2026-12-07)。
 
-对 USPP/PAW 未经验证、并在输入时被拒绝的:导数计算中的晶体对称性;自旋极化或 Fermi-Dirac 弛豫(弛豫为固定占据的非极化计算,每一步都从新的 SCF 开始);DFT+U、色散修正、溶剂化、嵌入、混合基组、能带/DOS/NSCF、响应、RPA 和 cRPA。仅使用模守恒文件且采用双密度网格时的应力和弛豫也会被拒绝。[`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md)。
+USPP/PAW 弛豫要求非自旋极化、固定占据并关闭对称性。默认每步重新开始，也可以复用上一步的轨道。不支持 DFT+U、色散修正、溶剂化、嵌入、混合基组、响应、RPA 和 cRPA。仅使用 NC 文件时不支持双网格应力和弛豫。 [`augmented_warm_start`](tests/reference/uspp-paw/relax-warm-2026-12-13/README.md) [`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md).
 
 ### 旧版 v1 检查点/重启等价性(合成测试用例)
 
@@ -617,7 +621,7 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 
 ## 路线图
 
-[已合并范围与验证记录](docs/roadmap/README.md) · `b6df0274`. 本版本不含盲测 VDD 试验及完整的 3D Poisson–NEGF。
+[已合并范围与验证记录](docs/roadmap/README.md) · `7f9b38b3`. 本版本不含盲测 VDD 试验及完整的 3D Kohn–Sham Poisson–NEGF。
 
 ### 平面波 DFT 与结构性质
 
@@ -629,7 +633,7 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 - **可用:** 通过 `[mixed_basis]` 启用联合变分 PW+AO SCF，支持非自旋极化的 Γ 点及 k 点网格、固定或 Fermi–Dirac 占据、LDA/PBE 及 MPI k 点分布。 [#60](https://github.com/chaeeundad/baandi/pull/60).
 - **可用:** 解析 Pulay 力和固定占据下的固定晶胞离子弛豫。与 SCF 后的 AO 投影不同，这会改变 SCF 本身的基组。
 - **待基准测试:** H₂O 和 MgO 已有基组大小和精度证据；相同精度下的运行时间优势尚未证实。
-- 不同 NC 路径分别支持约束 Γ 自旋 SCF、非磁性对称性、应力和晶胞弛豫、检查点 v2 及能带/DOS/NSCF。不含响应与嵌入。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md).
+- 不同 NC 路径分别支持约束 Γ 自旋 SCF、非磁性对称性、应力和晶胞弛豫、检查点 v2 及能带/DOS/NSCF。不含响应与嵌入。 部分多 k 点共线自旋计算也支持自由磁矩和按原子种类标签指定初始磁化。 [#255](https://github.com/chaeeundad/baandi/pull/255) · [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md).
 
 ### 电子响应与关联
 

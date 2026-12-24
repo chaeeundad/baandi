@@ -162,7 +162,11 @@ class ReadmeEvidence(unittest.TestCase):
         by_feature = {row['feature']: row for row in rows}
         for feature, limits in {
             'Fixed-cell NVE BOMD and harmonic phonons': ('NC pure PW', 'single-rank DFPT', 'without NLCC'),
-            '`baandi negf-bulk`': ('zero-bias', 'orthonormal', 'does not provide self-consistent transport'),
+            '`baandi negf-bulk`': ('zero-bias', 'orthonormal', 'bulk transmission', 'negf-device', 'Fixed-H current'),
+            '`baandi negf-poisson-3d-model`': ('Single-rank', 'Hartree tight-binding', 'orthonormal', 'Full device DFT is outside'),
+            '`baandi kkr`': ('nonmagnetic', 'single-site CPA', 'Raw atomic starts can fail'),
+            '`baandi transport`': ('n-type MgO', '300 K', 'Wannier subspace'),
+            'USPP/PAW · Fixed-density bands, DOS and NSCF': ('insulators', 'unpolarized fixed occupations', 'Davidson', 'symmetry off', 'No band checkpoint'),
             'Shared TOML': ('Single-rank', 'fixed-occupation', 'bands and DOS'),
             'Dudarev DFT+U': ('SCF', 'serial NC pure PW with fixed occupations', 'atomic and ortho-atomic', 'No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives'),
         }.items():

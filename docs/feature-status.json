@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-14",
+ "updated": "2026-12-22",
  "legend": {
   "done": "Works today",
   "progress": "Being built now",
@@ -238,7 +238,7 @@
    "status": "done",
    "area": "Physics",
    "feature": "Ultrasoft (USPP) and PAW pseudopotentials: SCF, forces, stress and relaxation",
-   "note": "UPF USPP and PAW files with LDA/PBE, collinear spin and Fermi-Dirac occupations, k meshes and MPI. Forces and stress agree with QE 7.6 on the same files within the stated gates in the 16 tested runs (Si, MgO, GaN, Fe); see the validation results below. Absolute PBE PAW energies are not validated against QE. Nonmagnetic single-grid energy SCF admits crystal symmetry. Keep it off for derivatives. Spin or Fermi-Dirac relaxation and combinations with DFT+U, solvation, embedding or response remain excluded."
+   "note": "SCF supports LDA/PBE, collinear spin, Fermi–Dirac occupations, k meshes and MPI. The 16 QE 7.6 force and stress comparisons below used symmetry off. Absolute PBE PAW energies remain unqualified. With crystal symmetry, forces and frozen-Miller stress require unpolarized fixed occupations and a single density grid. [Evidence](tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md)"
   },
   {
    "status": "done",
@@ -262,13 +262,37 @@
    "status": "done",
    "area": "SCF",
    "feature": "Dudarev DFT+U",
-   "note": "Reference spin or Fermi–Dirac SCF. Separate nonmagnetic NC PW+AO Fermi–Dirac path. Active-U forces and frozen-Miller stress: serial NC pure PW with fixed occupations, atomic and ortho-atomic projectors. No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives. [Forces](https://github.com/chaeeundad/baandi/pull/208) · [Stress](https://github.com/chaeeundad/baandi/pull/261)."
+   "note": "Reference spin or Fermi–Dirac SCF. Separate nonmagnetic NC PW+AO Fermi–Dirac path. Active-U forces and frozen-Miller stress: serial NC pure PW with fixed occupations, atomic and ortho-atomic projectors. No active-U relaxation, Pulay assessment, PW+AO or multi-rank derivatives. [Forces](https://github.com/chaeeundad/baandi/pull/208) · [Stress](https://github.com/chaeeundad/baandi/pull/261). Collinear NC PW+AO also supports selected SCF and frozen-V_U bands, DOS and NSCF. [Evidence](https://github.com/chaeeundad/baandi/pull/255)"
+  },
+  {
+   "status": "done",
+   "area": "Physics",
+   "feature": "USPP/PAW · Fixed-density bands, DOS and NSCF",
+   "note": "For insulators use unpolarized fixed occupations, Davidson and symmetry off. Single and dual grids are supported. PAW freezes the SCF occupations of the projector pairs. No band checkpoint. [Evidence](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md)"
   },
   {
    "status": "done",
    "area": "Transport",
    "feature": "`baandi negf-bulk`",
-   "note": "Experimental zero-bias bulk transmission from orthonormal H(R). The standalone 3D Poisson solver does not provide self-consistent transport. [Evidence](docs/validation/negf-phase2-p2a.md)."
+   "note": "Experimental orthonormal zero-bias bulk transmission. [Evidence](docs/validation/negf-phase2-p2a.md) · [Junction (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [Fixed-H current (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md)"
+  },
+  {
+   "status": "done",
+   "area": "Transport",
+   "feature": "`baandi negf-poisson-3d-model`",
+   "note": "Single-rank self-consistent Hartree tight-binding model in an orthonormal basis. Full device DFT is outside this scope. [Model input](examples/21-negf-poisson-3d-model/README.md)"
+  },
+  {
+   "status": "done",
+   "area": "Physics",
+   "feature": "`baandi kkr`",
+   "note": "Experimental nonmagnetic spherical ASA and single-site CPA. For Ag50Pd50 use converged pure Ag and Pd checkpoints. Raw atomic starts can fail. [Evidence](docs/validation/kkr-cpa-threeway-report.md)"
+  },
+  {
+   "status": "done",
+   "area": "Transport",
+   "feature": "`baandi transport`",
+   "note": "Serial NC bulk CRTA for the tested Na and n-type MgO cases. The p-type MgO case at 300 K requires the separate Wannier subspace path. [CRTA](docs/validation/transport-t1-crta.md) · [MgO](docs/research/transport-t2-wannier-subspace.md)"
   },
   {
    "status": "done",

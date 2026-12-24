@@ -17,7 +17,7 @@ are not task types.
 | `scf` | Ground-state calculation; default task. |
 | `relax` | Fixed-cell ionic relaxation. |
 | `cell-relax` | Cell or joint cell/ion relaxation. |
-| `md` | Native fixed-cell NVE Born–Oppenheimer MD. |
+| `md` | Native fixed-cell NVE or NVT-CSVR Born–Oppenheimer MD. |
 | `phonon` | Harmonic phonons; central FD by default, opt-in DFPT. |
 | `bands` | Band energies along a path. |
 | `dos` | Density of states. |

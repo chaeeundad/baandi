@@ -1,0 +1,50 @@
+# USPP-PAW-NSCF-BANDS comparison case uspp-mgo-dual (real UPF, never committed)
+[structure]
+name = "uspp-mgo-dual"
+lattice_unit = "bohr"
+lattice = [[0.0, 3.979763218462, 3.979763218462], [3.979763218462, 0.0, 3.979763218462], [3.979763218462, 3.979763218462, 0.0]]
+coordinates = "fractional"
+atoms = """
+Mg  0  0  0
+O  0.5  0.5  0.5
+"""
+
+[pseudopotentials]
+Mg = "/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/pseudo/mg_pbe_v1.4.uspp.F.UPF"
+O = "/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/pseudo/o_pbe_v1.2.uspp.F.UPF"
+
+[basis]
+ecutwfc_ry = 40.0
+ecutrho_ry = 320.0
+kgrid = [2, 2, 2]
+ktime_reversal = false
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+nbands = 12
+standard_threshold_ha = 1e-12
+max_iterations = 300
+threads = 4
+
+[bands]
+points = [{label = "L", fractional = [0.5, 0.5, 0.5]}, {label = "Gamma", fractional = [0.0, 0.0, 0.0]}, {label = "X", fractional = [0.5, 0.0, 0.5]}]
+points_per_segment = 6
+nbands = 12
+eigen_tolerance_ha = 1e-8
+
+[dos]
+dos_kgrid = [4, 4, 4]
+sigma_ev = 0.1
+spacing_ev = 0.01
+nbands = 12
+eigen_tolerance_ha = 1e-8
+
+[nscf]
+bands = 12
+band_solver = "davidson"
+eigen_tolerance_ha = 1e-8

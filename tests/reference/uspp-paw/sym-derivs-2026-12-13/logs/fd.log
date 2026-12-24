@@ -1,0 +1,4 @@
+/dev/nvme0n1p1  250G  238G   13G  96% /
+    Finished `release` profile [optimized] target(s) in 1m 38s
+  Executable tests/uspp_paw_symmetry_derivatives_real.rs (/home/ec2-user/baandi-validation/work/claude-main-symderiv-b6df0274/target/release/deps/uspp_paw_symmetry_derivatives_real-b41b88574aae4863)
+FD DONE

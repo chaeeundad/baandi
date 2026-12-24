@@ -1,0 +1,7 @@
+{
+  "id": "response-crta",
+  "category": "response",
+  "label": "Serial NC bulk CRTA at fixed chemical potential for tested Na and n-type MgO",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/validation/transport-t1-crta.md"
+}

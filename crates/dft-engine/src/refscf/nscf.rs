@@ -15,6 +15,13 @@
 use crate::{
     Functional,
     model::ScfError,
+    refscf::{
+        frozen_hubbard::{
+            FrozenHubbard, FrozenHubbardNscfResult, FrozenHubbardSpin, FrozenHubbardSpinNscfResult,
+            build_hubbard_geometry,
+        },
+        hubbard::{HubbardModel, KTerm, MapOperator, WithHubbard},
+    },
     refstart::{self, KStartState, StartInput},
 };
 use dft_geometry::{Cell, kpoints::KPoint};
@@ -24,7 +31,14 @@ use dft_numerics::linalg::hermitian_eigh;
 use dft_physics::data::Array3;
 use dft_physics::data::Complex64;
 use dft_physics::distributed_complex::DistributedComplexHamiltonian;
-use dft_solvers::{chebyshev_complex, ref_davidson, ref_davidson_complex};
+use dft_physics::hubbard::{
+    self as phys_hubbard, HubbardOperator, PlaneWaveProjectors, ProjectorKind, Site,
+    projectors as hubbard_projectors,
+};
+use dft_solvers::{
+    chebyshev_complex, ref_davidson,
+    ref_davidson_complex::{self, DistributedComplexOperator},
+};
 
 #[derive(Debug)]
 pub struct Bands {
@@ -51,8 +65,78 @@ pub struct NscfResult {
     /// R2: the plane-wave basis of every k (global row order of
     /// `Bands::rows`; Bloch vector wrapped to [-1/2, 1/2) as in the solve).
     pub bases: Vec<dft_basis::PlaneWaveBasis>,
-    /// R2: FFT grid of the operators (the supplied density grid).
+    /// R2: FFT grid of the operators (the supplied density grid; the smooth
+    /// grid of a USPP/PAW dual-grid run).
     pub grid_dims: [usize; 3],
+    /// USPP/PAW fixed-density record (`None` for every norm-conserving run).
+    pub augmented: Option<AugmentedNscfReport>,
+}
+
+/// The frozen augmented state of a converged USPP/PAW SCF that a
+/// fixed-density solve rebuilds (ticket USPP-PAW-NSCF-BANDS). The density
+/// passed with it is the SCF's delivered TOTAL density `~n + n_aug`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AugmentedScfState {
+    /// Dense (field) grid of the SCF; must equal the supplied density grid.
+    pub dense_grid: [usize; 3],
+    /// Smooth (operator) grid of the SCF (pinned when a dual grid is active).
+    pub smooth_grid: [usize; 3],
+    /// `sum rho_ij q_ij` of the SCF's delivered map (electrons).
+    pub augmentation_charge: f64,
+    /// PAW: the delivered map's one-centre occupancies `rho_ij[s][atom]`
+    /// (row-major blocks, projector-table atom order); `D^PAW` is frozen at
+    /// them. `None` on ultrasoft-only runs.
+    pub paw_rho: Option<Vec<Vec<Vec<f64>>>>,
+    /// Optional in-run reproduction check: the SCF k points and their
+    /// eigenvalues (Ha). When the NSCF points equal these bit for bit, the
+    /// report carries the largest occupied-band deviation.
+    pub scf_points: Vec<KPoint>,
+    pub scf_eigenvalues: Vec<Vec<f64>>,
+}
+impl AugmentedScfState {
+    /// The state of a delivered USPP/PAW run record (no reproduction data).
+    pub fn from_report(report: &super::uspp::UsppReport) -> Self {
+        Self {
+            dense_grid: report.dense_grid,
+            smooth_grid: report.smooth_grid,
+            augmentation_charge: report.augmentation_charge,
+            paw_rho: report.paw.as_ref().map(|p| p.rho_out.clone()),
+            scf_points: Vec::new(),
+            scf_eigenvalues: Vec::new(),
+        }
+    }
+}
+
+/// Run record of a USPP/PAW fixed-density solve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AugmentedNscfReport {
+    /// `"ultrasoft"` or `"paw"` (a run with any PAW species is `"paw"`).
+    pub class: &'static str,
+    pub ecutrho_ha: f64,
+    pub dense_grid: [usize; 3],
+    /// Operator grid (equals `dense_grid` without a dual grid).
+    pub smooth_grid: [usize; 3],
+    /// Smallest certified `lambda_min(S(k))` over the NSCF k points.
+    pub min_overlap_eigenvalue: f64,
+    /// Fresh `max |X^H S X - I|` of the returned bands over every k.
+    pub max_s_orthonormality_defect: f64,
+    /// PAW: `D^PAW` evaluated at the SCF's delivered `rho_ij` and frozen.
+    pub paw_rho_frozen: bool,
+    /// Channel, k, band: `x^H x` (soft norm) and the band's augmentation
+    /// charge `sum_I sum_ab Re(conj(<b_a|x>) <b_b|x>) q_ab`; their sum is the
+    /// band's S-norm (one electron per spin state).
+    pub band_soft_norm: Vec<Vec<Vec<f64>>>,
+    pub band_augmentation: Vec<Vec<Vec<f64>>>,
+    /// Even electron count: `rho_ij` of the lowest N/2 bands with weight
+    /// `2 w_k` (full blocks per atom); with the SCF k points and weights it
+    /// equals the SCF's delivered `becsum`.
+    pub insulator_becsum: Option<Vec<Vec<f64>>>,
+    pub insulator_augmentation_charge: Option<f64>,
+    /// The SCF's delivered augmentation charge (when the state was given).
+    pub scf_augmentation_charge: Option<f64>,
+    /// Largest occupied-band `|eps_NSCF - eps_SCF|` (Ha) when the NSCF points
+    /// are the SCF points of the given state.
+    pub scf_eigenvalue_max_deviation_ha: Option<f64>,
 }
 
 /// Eigensolver of the fixed-density band problem.
@@ -259,6 +343,11 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: invalid bands/tolerance",
         ));
     }
+    // USPP/PAW (ticket USPP-PAW-NSCF-BANDS): the generalized fixed-density
+    // path; it does not persist bands (`store` is not used).
+    if super::uspp::active(input.potentials)? {
+        return super::nscf_uspp::solve_bands(input, density, None, points, band_options, comm);
+    }
     if input.options.mixed_basis.is_some() {
         return crate::mixed_basis_nscf::nscf_bands_with(
             input,
@@ -268,6 +357,11 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             comm,
             store,
         );
+    }
+    if input.options.hubbard.is_some() {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: [hubbard] requires an explicit staged frozen-V_U handoff; direct non-staged NSCF with [hubbard] is unsupported",
+        ));
     }
     // The many-band solvers need the start only for the operator (and, for
     // Chebyshev, the occupied-like leading columns); the start block is
@@ -311,6 +405,7 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: too many bands for a k basis",
         ));
     }
+    buffer_davidson(&mut state, bands, solver, comm)?;
     let dims = state.grid.dims();
     let mut channels = Vec::with_capacity(potentials.len());
     let mut stats = Vec::with_capacity(potentials.len());
@@ -437,7 +532,53 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         stats,
         bases: state.blocks.iter().map(|b| b.basis.clone()).collect(),
         grid_dims: dims,
+        augmented: None,
     })
+}
+
+/// USPP/PAW fixed-density bands with the frozen SCF state (PAW requires it)
+/// on the registered communicator (or serially). Davidson only; unpolarized.
+pub fn nscf_bands_augmented(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    augmented: &AugmentedScfState,
+    points: &[KPoint],
+    options: BandOptions,
+) -> Result<NscfResult, ScfError> {
+    if let Some(comm) = crate::parallel::SharedComm::active() {
+        nscf_bands_augmented_with(input, density, augmented, points, options, &comm)
+    } else {
+        nscf_bands_augmented_with(
+            input,
+            density,
+            augmented,
+            points,
+            options,
+            &super::metric::Serial,
+        )
+    }
+}
+
+/// Explicit communicator variant of [`nscf_bands_augmented`].
+pub fn nscf_bands_augmented_with<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    augmented: &AugmentedScfState,
+    points: &[KPoint],
+    options: BandOptions,
+    comm: &K,
+) -> Result<NscfResult, ScfError> {
+    if !super::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: an augmented SCF state was given for a norm-conserving run",
+        ));
+    }
+    if !options.tolerance.is_finite() || options.tolerance <= 0. || options.bands == 0 {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: invalid bands/tolerance",
+        ));
+    }
+    super::nscf_uspp::solve_bands(input, density, Some(augmented), points, options, comm)
 }
 
 /// Operator columns per application in the many-band paths.
@@ -620,37 +761,82 @@ pub(crate) fn potentials<K: Collective>(
         .collect())
 }
 
-fn solve<K: Collective>(
+// Use the same Ritz width for plain and frozen operators. At U=0 the
+// input block and solve must be bit-identical to the ordinary NSCF path.
+fn buffer_davidson<K: Collective>(
+    state: &mut KStartState,
+    bands: usize,
+    solver: BandSolver,
     comm: &K,
-    op: &mut dft_physics::distributed_complex::DistributedComplexHamiltonian,
+) -> Result<(), ScfError> {
+    // Protect the top requested band from cut-multiplet stagnation by adding
+    // buffer columns (`4.max(ceil(bands / 10))`, clamped to the smallest k
+    // basis), matching `electronic_map::buffer_bands`. Buffer bands are
+    // retained across Davidson contractions and stripped before returning.
+    if solver == BandSolver::Davidson {
+        let min_basis = state
+            .blocks
+            .iter()
+            .map(|b| b.operator.global_len())
+            .min()
+            .unwrap_or(bands);
+        let solve_bands = bands
+            .saturating_add(4.max(bands.div_ceil(10)))
+            .min(min_basis);
+        if state
+            .orbitals
+            .0
+            .first()
+            .is_some_and(|x| solve_bands > x.cols())
+        {
+            refstart::extend_k_orbitals(state, solve_bands, comm)?;
+        }
+    }
+    Ok(())
+}
+
+fn solve<K: Collective, O: DistributedComplexOperator>(
+    comm: &K,
+    op: &mut O,
     start: &ComplexMatrix,
     diagonal: &[f64],
     bands: usize,
     tolerance: f64,
 ) -> Result<(Bands, BandStats), ScfError> {
-    // Ritz changes are only an inner stopping rule. All bands are marked
-    // occupied to disable the SCF empty-band relaxation. Restarting the solve
-    // reactivates all bands even when a previous Ritz-change test passed.
-    // A minimum positive normal threshold makes Ritz stagnation (zero change),
-    // rather than an SCF energy tolerance, the inner stopping condition. Only
-    // the fresh residual below controls NSCF acceptance.
-    let mut options = ref_davidson::Options::new(bands, f64::MIN_POSITIVE, bands);
+    // Stop inner Davidson directly on the requested equation residual norm for
+    // the leading `bands` columns (`occupied = bands`), keeping any extra
+    // buffer columns (`solve_bands - bands`) in the Ritz basis so cut
+    // near-degenerate multiplets are not discarded across contractions. The
+    // fresh `apply_block` check below independently certifies the `bands`
+    // returned columns.
+    let solve_bands = start.cols();
+    if solve_bands < bands {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: start block narrower than requested bands",
+        ));
+    }
+    let mut options = ref_davidson::Options::new(solve_bands, f64::MIN_POSITIVE, bands);
+    options.residual_tolerance = Some(tolerance);
     options.return_hx = false;
+    let rows = start.rows();
     let mut vectors = start.clone();
-    let mut hx = ComplexMatrix::zeros(start.rows(), bands).map_err(super::numerical)?;
+    let mut lead = ComplexMatrix::zeros(rows, bands).map_err(super::numerical)?;
+    let mut hx = ComplexMatrix::zeros(rows, bands).map_err(super::numerical)?;
     let mut local = vec![0.; bands];
     let mut residuals = vec![0.; bands];
     for call in 1..=64 {
         let solution = ref_davidson_complex::solve(comm, op, &vectors, diagonal, options)
             .map_err(super::numerical)?;
         vectors = solution.eigenvectors;
+        lead.as_mut_slice()
+            .copy_from_slice(&vectors.as_slice()[..rows * bands]);
         // A fresh application certifies the returned vectors, independent of
         // cached/rotated HX and the solver's Ritz-change convergence flags.
-        op.apply_block(comm, &vectors, &mut hx)
+        op.apply_block(comm, &lead, &mut hx)
             .map_err(super::numerical)?;
         for (j, value) in local.iter_mut().enumerate() {
-            *value = (0..vectors.rows())
-                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * vectors[(i, j)]).norm_sqr())
+            *value = (0..rows)
+                .map(|i| (hx[(i, j)] - solution.eigenvalues[j] * lead[(i, j)]).norm_sqr())
                 .sum();
         }
         comm.tree_sum_f64(&local, &mut residuals)
@@ -658,14 +844,14 @@ fn solve<K: Collective>(
         for r in &mut residuals {
             *r = r.sqrt();
         }
-        if solution.eigenvalues.iter().all(|e| e.is_finite())
+        if solution.eigenvalues[..bands].iter().all(|e| e.is_finite())
             && residuals.iter().all(|r| r.is_finite() && *r <= tolerance)
         {
             return Ok((
                 Bands {
-                    eigenvalues: solution.eigenvalues,
+                    eigenvalues: solution.eigenvalues[..bands].to_vec(),
                     residuals,
-                    eigenvectors: vectors,
+                    eigenvectors: lead,
                     rows: op.local_rows().to_vec(),
                 },
                 BandStats {
@@ -679,4 +865,598 @@ fn solve<K: Collective>(
         "unconverged band residual after 64 calls: max {:e} Ha, requested {tolerance:e} Ha",
         residuals.iter().copied().fold(0., f64::max)
     )))
+}
+
+/// Staged pure-PW unpolarized frozen-`V_U` active-Hubbard NSCF / bands / DOS solve.
+///
+/// Rebuilds `Atomic` or full-AO Loewdin `OrthoAtomic` projectors fresh at every
+/// NSCF k-point `k'` (never reusing SCF k-index caches), holds `V_fr = U_eff (1/2 I - n_in)`
+/// strictly frozen, certifies every returned band with a fresh operator application,
+/// and returns global Hubbard projections for occupation reconstruction and PDOS.
+pub(crate) fn nscf_bands_frozen_hubbard_pw_staged<K: Collective, S: BandStore<K>>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    points: &[KPoint],
+    band_options: BandOptions,
+    frozen: &FrozenHubbard,
+    comm: &K,
+    store: &mut S,
+) -> Result<FrozenHubbardNscfResult, ScfError> {
+    if frozen.is_mixed_basis() || input.options.mixed_basis.is_some() {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF frozen-V_U: expected pure-PW input, got mixed_basis",
+        ));
+    }
+    let (nscf, min_overlap_eigenvalue, orthonormality_defect, mut projs) =
+        nscf_bands_frozen_hubbard_pw_core(
+            input,
+            density,
+            points,
+            band_options,
+            frozen.model(),
+            frozen.active(),
+            frozen.v_frozen(),
+            comm,
+            store,
+        )?;
+    let proj_ch0 = projs.drain(..1).next().unwrap_or_default();
+    Ok(FrozenHubbardNscfResult::new(
+        nscf,
+        frozen,
+        min_overlap_eigenvalue,
+        orthonormality_defect,
+        proj_ch0,
+    ))
+}
+
+/// Staged pure-PW collinear 2-spin frozen-`V_U` active-Hubbard NSCF / bands / DOS solve.
+pub(crate) fn nscf_bands_frozen_hubbard_spin_pw_staged<K: Collective, S: BandStore<K>>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    points: &[KPoint],
+    band_options: BandOptions,
+    frozen: &FrozenHubbardSpin,
+    comm: &K,
+    store: &mut S,
+) -> Result<FrozenHubbardSpinNscfResult, ScfError> {
+    if frozen.is_mixed_basis() || input.options.mixed_basis.is_some() {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF frozen-V_U (collinear): expected pure-PW input, got mixed_basis",
+        ));
+    }
+    if density.len() != 2 {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF frozen-V_U (collinear): expected 2-channel spin density",
+        ));
+    }
+    let (nscf, min_overlap_eigenvalue, orthonormality_defect, mut projs) =
+        nscf_bands_frozen_hubbard_pw_core(
+            input,
+            density,
+            points,
+            band_options,
+            frozen.model(),
+            frozen.active(),
+            frozen.v_frozen(),
+            comm,
+            store,
+        )?;
+    let mut it = projs.drain(..);
+    let up = it.next().unwrap_or_default();
+    let dn = it.next().unwrap_or_default();
+    Ok(FrozenHubbardSpinNscfResult::new(
+        nscf,
+        frozen,
+        min_overlap_eigenvalue,
+        orthonormality_defect,
+        [up, dn],
+    ))
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn nscf_bands_frozen_hubbard_pw_core<K: Collective, S: BandStore<K>>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    points: &[KPoint],
+    band_options: BandOptions,
+    model: &HubbardModel,
+    active: bool,
+    v_frozen: &phys_hubbard::Occupations,
+    comm: &K,
+    store: &mut S,
+) -> Result<(NscfResult, Vec<f64>, f64, Vec<Vec<ComplexMatrix>>), ScfError> {
+    let BandOptions {
+        bands,
+        tolerance: eigen_tolerance,
+        solver,
+        ..
+    } = band_options;
+    if !eigen_tolerance.is_finite()
+        || eigen_tolerance <= 0.
+        || bands == 0
+        || band_options.degree == 0
+        || band_options.max_iterations == 0
+    {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: invalid bands/tolerance",
+        ));
+    }
+    let geom = build_hubbard_geometry(model, input.cell, input.atoms, input.potentials)?;
+    let dims_sites: Vec<usize> = geom.sites.iter().map(Site::dim).collect();
+    let volume = input.cell.volume_bohr3();
+    let hub_err = |e: phys_hubbard::HubbardError| ScfError::Numerical(e.to_string());
+
+    let start_bands = match solver {
+        BandSolver::Davidson => bands,
+        BandSolver::Dense | BandSolver::Chebyshev => {
+            let electrons: f64 = input
+                .atoms
+                .iter()
+                .filter_map(|a| {
+                    input
+                        .potentials
+                        .iter()
+                        .find(|p| p.label == a.species)
+                        .map(|p| p.potential.z_valence())
+                })
+                .sum();
+            if electrons.is_finite() && electrons >= 0. {
+                bands.min(electrons.ceil() as usize + 4)
+            } else {
+                bands
+            }
+        }
+    };
+    let mut options = input.options.clone();
+    options.bands = Some(start_bands);
+    let (mut state, potentials) = refstart::start_kpoints_from_density(
+        StartInput {
+            options: &options,
+            ..input
+        },
+        density,
+        points,
+        comm,
+    )?;
+    if state.blocks.iter().any(|b| b.operator.global_len() < bands) {
+        return Err(ScfError::InvalidInput(
+            "reference NSCF: too many bands for a k basis",
+        ));
+    }
+    buffer_davidson(&mut state, bands, solver, comm)?;
+    let dims = state.grid.dims();
+    let mut channels = Vec::with_capacity(potentials.len());
+    let mut stats = Vec::with_capacity(potentials.len());
+    let mut min_overlap_eigenvalue = Vec::with_capacity(points.len());
+    let mut orthonormality_defect = 0.0_f64;
+    let mut hubbard_projections: Vec<Vec<ComplexMatrix>> = Vec::with_capacity(potentials.len());
+
+    // Compute upper bound on ||V_fr||_F for Chebyshev spectral upper bound safety.
+    let v_frob_bound: f64 = v_frozen
+        .as_slice()
+        .iter()
+        .map(|z| z.norm_sqr())
+        .sum::<f64>()
+        .sqrt();
+
+    for (channel, potential) in potentials.iter().enumerate() {
+        let mut average = [0.];
+        comm.tree_sum_f64(&[potential.iter().sum::<f64>()], &mut average)
+            .map_err(super::numerical)?;
+        let v0 = average[0] / dims.iter().product::<usize>() as f64;
+        let mut spectra = Vec::with_capacity(points.len());
+        let mut channel_stats = Vec::with_capacity(points.len());
+        let mut channel_proj = Vec::with_capacity(points.len());
+        for k in 0..points.len() {
+            // Fresh k'-point Hubbard projectors (never reusing SCF k-index caches).
+            let ao = hubbard_projectors::atomic_orbital_columns(
+                &state.blocks[k].basis,
+                volume,
+                &geom.channels,
+                input.options.radial_even_rule,
+            )
+            .map_err(hub_err)?;
+            let cols =
+                hubbard_projectors::hubbard_columns(&ao, &geom.hubbard_columns, model.projector, k)
+                    .map_err(hub_err)?;
+            if model.projector == ProjectorKind::OrthoAtomic && cols.orthonormality_defect > 1e-12 {
+                return Err(ScfError::Numerical(format!(
+                    "hubbard: ortho-atomic orthonormality defect {:e} > 1e-12 at k index {k}",
+                    cols.orthonormality_defect
+                )));
+            }
+            if channel == 0 {
+                orthonormality_defect = orthonormality_defect.max(cols.orthonormality_defect);
+                min_overlap_eigenvalue.push(cols.min_overlap_eigenvalue);
+            }
+
+            let op = &mut state.blocks[k].operator;
+            let mut planes = crate::grid_dist::PlaneMap::new(
+                dims,
+                comm.rank(),
+                comm.size(),
+                state.common.fields.first_axis(),
+                op.first_axis(),
+            );
+            let mut local = Vec::new();
+            planes.a_to_b(comm, potential, &mut local)?;
+            op.set_owned_potential(&local, channel as u64 + 2)
+                .map_err(super::numerical)?;
+
+            let rows = op.local_rows();
+            let mut local_proj =
+                ComplexMatrix::zeros(rows.len(), cols.columns.cols()).map_err(super::numerical)?;
+            for j in 0..cols.columns.cols() {
+                for (i, &g) in rows.iter().enumerate() {
+                    local_proj[(i, j)] = cols.columns[(g, j)];
+                }
+            }
+            let hub_op = HubbardOperator::new(
+                PlaneWaveProjectors::new(local_proj).map_err(hub_err)?,
+                &dims_sites,
+                op.capacity()
+                    .max(CHUNK)
+                    .max(bands)
+                    .max(state.orbitals.0[k].cols()),
+            )
+            .map_err(hub_err)?;
+            let mut kterm = KTerm::new(hub_op);
+            if active {
+                kterm.set_coupling(v_frozen, channel)?;
+            }
+
+            let context = |e: ScfError| {
+                ScfError::Numerical(format!(
+                    "reference NSCF frozen-V_U channel {channel}, k index {k}: {e}"
+                ))
+            };
+            let basis_size = op.global_len();
+            let loaded = store
+                .load(comm, channel, k, op.local_rows(), bands)
+                .and_then(|l| {
+                    let ok = l.as_ref().is_none_or(|(values, vectors)| {
+                        values.len() == bands
+                            && values.iter().all(|v| v.is_finite())
+                            && vectors.rows() == op.local_rows().len()
+                            && vectors.cols() == bands
+                    });
+                    let mut flags = [0.; 2];
+                    comm.tree_sum_f64(&[f64::from(l.is_some()), f64::from(!ok)], &mut flags)
+                        .map_err(super::numerical)?;
+                    if flags[1] != 0. || (flags[0] != 0. && flags[0] != comm.size() as f64) {
+                        return Err(ScfError::InvalidInput(
+                            "reference NSCF: stored bands disagree with this run",
+                        ));
+                    }
+                    Ok(l)
+                })
+                .map_err(context)?;
+
+            let (result, stat) = if let Some((eigenvalues, eigenvectors)) = loaded {
+                let residuals = if active {
+                    op.ensure_capacity(CHUNK).map_err(super::numerical)?;
+                    let cap = op.capacity();
+                    kterm.ensure_capacity(cap)?;
+                    let mut map_op = MapOperator::Hubbard(WithHubbard {
+                        op,
+                        term: &mut kterm,
+                    });
+                    certify_op(comm, &mut map_op, &eigenvectors, &eigenvalues, cap)
+                        .map_err(context)?
+                } else {
+                    certify(comm, op, &eigenvectors, &eigenvalues).map_err(context)?
+                };
+                if let Some(r) = residuals
+                    .iter()
+                    .find(|r| r.is_nan() || **r > eigen_tolerance)
+                {
+                    return Err(context(ScfError::Numerical(format!(
+                        "stored bands fail the residual certificate: {r:e} Ha > {eigen_tolerance:e} Ha"
+                    ))));
+                }
+                (
+                    Bands {
+                        eigenvalues,
+                        residuals,
+                        eigenvectors,
+                        rows: op.local_rows().to_vec(),
+                    },
+                    BandStats {
+                        basis_size,
+                        resumed: true,
+                        ..Default::default()
+                    },
+                )
+            } else {
+                let diagonal: Vec<_> = op.diagonal_static().iter().map(|v| v + v0).collect();
+                let (bands_k, mut stat) = if !active {
+                    // Inactive U = 0: use the exact plain non-Hubbard path for B0 bit-identity.
+                    let solved = match solver {
+                        BandSolver::Davidson => solve(
+                            comm,
+                            op,
+                            &state.orbitals.0[k],
+                            &diagonal,
+                            bands,
+                            eigen_tolerance,
+                        ),
+                        BandSolver::Dense => solve_dense(comm, op, bands, eigen_tolerance),
+                        BandSolver::Chebyshev => {
+                            solve_chebyshev(comm, op, &state.orbitals.0[k], k, &band_options)
+                        }
+                    }
+                    .map_err(context)?;
+                    let (mut bk, st) = solved;
+                    if solver != BandSolver::Davidson {
+                        bk.residuals = certify(comm, op, &bk.eigenvectors, &bk.eigenvalues)
+                            .map_err(context)?;
+                    }
+                    (bk, st)
+                } else {
+                    let solved = match solver {
+                        BandSolver::Davidson => {
+                            let mut map_op = MapOperator::Hubbard(WithHubbard {
+                                op,
+                                term: &mut kterm,
+                            });
+                            solve(
+                                comm,
+                                &mut map_op,
+                                &state.orbitals.0[k],
+                                &diagonal,
+                                bands,
+                                eigen_tolerance,
+                            )
+                        }
+                        BandSolver::Dense => solve_dense_hubbard(
+                            comm,
+                            op,
+                            &cols.columns,
+                            v_frozen,
+                            &dims_sites,
+                            channel,
+                            bands,
+                        ),
+                        BandSolver::Chebyshev => {
+                            let upper = op.spectral_upper_bound(comm).map_err(super::numerical)?
+                                + v_frob_bound
+                                + 1.0;
+                            op.ensure_capacity(CHUNK).map_err(super::numerical)?;
+                            let cap = op.capacity();
+                            kterm.ensure_capacity(cap)?;
+                            let kinetic = op.kinetic_diagonal().to_vec();
+                            let mut map_op = MapOperator::Hubbard(WithHubbard {
+                                op,
+                                term: &mut kterm,
+                            });
+                            solve_chebyshev_op(
+                                comm,
+                                &mut map_op,
+                                &kinetic,
+                                upper,
+                                cap,
+                                &state.orbitals.0[k],
+                                k,
+                                &band_options,
+                            )
+                        }
+                    }
+                    .map_err(context)?;
+                    let (mut bk, st) = solved;
+                    if solver != BandSolver::Davidson {
+                        op.ensure_capacity(CHUNK).map_err(super::numerical)?;
+                        let cap = op.capacity();
+                        kterm.ensure_capacity(cap)?;
+                        let mut map_op = MapOperator::Hubbard(WithHubbard {
+                            op,
+                            term: &mut kterm,
+                        });
+                        bk.residuals =
+                            certify_op(comm, &mut map_op, &bk.eigenvectors, &bk.eigenvalues, cap)
+                                .map_err(context)?;
+                    }
+                    (bk, st)
+                };
+                stat.basis_size = basis_size;
+                if let Some(r) = bands_k
+                    .residuals
+                    .iter()
+                    .find(|r| r.is_nan() || **r > eigen_tolerance)
+                {
+                    return Err(context(ScfError::Numerical(format!(
+                        "{} bands fail the residual certificate: {r:e} Ha > {eigen_tolerance:e} Ha",
+                        solver.name()
+                    ))));
+                }
+                store
+                    .save(comm, channel, k, basis_size, &bands_k)
+                    .map_err(context)?;
+                (bands_k, stat)
+            };
+
+            let proj_k = kterm.project_global(comm, &result.eigenvectors)?;
+            channel_proj.push(proj_k);
+            spectra.push(result);
+            channel_stats.push(stat);
+        }
+        channels.push(spectra);
+        stats.push(channel_stats);
+        hubbard_projections.push(channel_proj);
+    }
+
+    let nscf = NscfResult {
+        points: points.to_vec(),
+        channels,
+        electrons: state.electrons,
+        tolerance_hartree: eigen_tolerance,
+        solver,
+        stats,
+        bases: state.blocks.iter().map(|b| b.basis.clone()).collect(),
+        augmented: None,
+        grid_dims: dims,
+    };
+    Ok((
+        nscf,
+        min_overlap_eigenvalue,
+        orthonormality_defect,
+        hubbard_projections,
+    ))
+}
+
+fn certify_op<K: Collective, O: DistributedComplexOperator>(
+    comm: &K,
+    op: &mut O,
+    vectors: &ComplexMatrix,
+    eigenvalues: &[f64],
+    chunk: usize,
+) -> Result<Vec<f64>, ScfError> {
+    let chunk = chunk.max(1);
+    let rows = vectors.rows();
+    let mut local = vec![0.; vectors.cols()];
+    let mut start = 0;
+    while start < vectors.cols() {
+        let end = (start + chunk).min(vectors.cols());
+        let mut x = ComplexMatrix::zeros(rows, end - start).map_err(super::numerical)?;
+        for j in start..end {
+            x.column_mut(j - start).copy_from_slice(vectors.column(j));
+        }
+        let mut hx = ComplexMatrix::zeros(rows, end - start).map_err(super::numerical)?;
+        op.apply_block(comm, &x, &mut hx)
+            .map_err(super::numerical)?;
+        for j in start..end {
+            local[j] = x
+                .column(j - start)
+                .iter()
+                .zip(hx.column(j - start))
+                .map(|(a, b)| (b - eigenvalues[j] * a).norm_sqr())
+                .sum();
+        }
+        start = end;
+    }
+    let mut residuals = vec![0.; local.len()];
+    comm.tree_sum_f64(&local, &mut residuals)
+        .map_err(super::numerical)?;
+    Ok(residuals.into_iter().map(f64::sqrt).collect())
+}
+
+fn solve_dense_hubbard<K: Collective>(
+    comm: &K,
+    op: &mut DistributedComplexHamiltonian,
+    global_projectors: &ComplexMatrix,
+    v_frozen: &phys_hubbard::Occupations,
+    site_dims: &[usize],
+    channel: usize,
+    bands: usize,
+) -> Result<(Bands, BandStats), ScfError> {
+    let mut h = op.dense_matrix(comm).map_err(super::numerical)?;
+    let n_g = h.rows();
+    let mut off = 0usize;
+    for (site_idx, &d) in site_dims.iter().enumerate() {
+        let v_block = v_frozen.block(channel, site_idx);
+        let mut pv = vec![Complex64::default(); n_g * d];
+        for mp in 0..d {
+            for m in 0..d {
+                let v_m_mp = v_block[m * d + mp];
+                if v_m_mp == Complex64::default() {
+                    continue;
+                }
+                let p_col = global_projectors.column(off + m);
+                let dst = &mut pv[mp * n_g..(mp + 1) * n_g];
+                for g in 0..n_g {
+                    dst[g] += p_col[g] * v_m_mp;
+                }
+            }
+        }
+        for gp in 0..n_g {
+            let h_col = h.column_mut(gp);
+            for mp in 0..d {
+                let p_gp_mp_conj = global_projectors[(gp, off + mp)].conj();
+                if p_gp_mp_conj == Complex64::default() {
+                    continue;
+                }
+                let pv_col = &pv[mp * n_g..(mp + 1) * n_g];
+                for g in 0..n_g {
+                    h_col[g] += pv_col[g] * p_gp_mp_conj;
+                }
+            }
+        }
+        off += d;
+    }
+    let (values, vectors) = hermitian_eigh(&h).map_err(super::numerical)?;
+    drop(h);
+    let rows = op.local_rows();
+    let mut local = ComplexMatrix::zeros(rows.len(), bands).map_err(super::numerical)?;
+    for j in 0..bands {
+        for (i, &g) in rows.iter().enumerate() {
+            local[(i, j)] = vectors[(g, j)];
+        }
+    }
+    Ok((
+        Bands {
+            eigenvalues: values[..bands].to_vec(),
+            residuals: Vec::new(),
+            eigenvectors: local,
+            rows: rows.to_vec(),
+        },
+        BandStats {
+            iterations: 1,
+            ..Default::default()
+        },
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_chebyshev_op<K: Collective, O: DistributedComplexOperator>(
+    comm: &K,
+    op: &mut O,
+    kinetic: &[f64],
+    upper_bound: f64,
+    chunk: usize,
+    start: &ComplexMatrix,
+    k: usize,
+    options: &BandOptions,
+) -> Result<(Bands, BandStats), ScfError> {
+    let bands = options.bands;
+    let buffer = options.buffer.unwrap_or((bands / 10).max(8));
+    let block = (bands + buffer).min(op.global_len());
+    let rows = op.local_rows().to_vec();
+    let mut x = ComplexMatrix::zeros(rows.len(), block).map_err(super::numerical)?;
+    let kept = start.cols().min(block);
+    for j in 0..kept {
+        x.column_mut(j).copy_from_slice(start.column(j));
+    }
+    for j in kept..block {
+        for (i, &g) in rows.iter().enumerate() {
+            let seed = ((g as u64) << 24 ^ j as u64) ^ ((k as u64) << 52);
+            x[(i, j)] =
+                Complex64::new(uniform(2 * seed), uniform(2 * seed + 1)) / (1. + kinetic[i]);
+        }
+    }
+    let solution = chebyshev_complex::solve(
+        comm,
+        op,
+        &x,
+        chebyshev_complex::Options {
+            bands,
+            tolerance: options.tolerance,
+            degree: options.degree,
+            max_iterations: options.max_iterations,
+            upper_bound,
+            chunk,
+        },
+    )
+    .map_err(super::numerical)?;
+    Ok((
+        Bands {
+            eigenvalues: solution.eigenvalues,
+            residuals: solution.residuals,
+            eigenvectors: solution.eigenvectors,
+            rows,
+        },
+        BandStats {
+            iterations: solution.iterations,
+            h_columns: solution.h_columns,
+            ..Default::default()
+        },
+    ))
 }

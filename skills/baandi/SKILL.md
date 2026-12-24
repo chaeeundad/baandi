@@ -19,13 +19,15 @@ Workflow:
 3. `baandi validate input.toml --json` until `"valid": true`; fix every error,
    address every warning.
 4. `baandi explain input.toml`: check the resolved values against the intent.
-5. Check host RAM, load and free disk first, pick safe `[scf] threads`, then run
-   `baandi FILE.toml` (or `-i FILE` / explicit subcommand / `baandi workflow` for
-   shared SCF->Bands/DOS) in a fresh output directory. Check its exit status.
-6. Check the task's verification fields and output files before reporting numbers
-   with their units, settings and assumptions.
+5. Check host RAM, load and disk, set safe `[scf] threads`, then run
+   `baandi FILE.toml` (`-i FILE`, subcommand, or `baandi workflow`) in a fresh
+   output dir and check exit status.
+6. Check verification fields and outputs before reporting numbers, units,
+   settings and assumptions.
 7. Visualization (when asked): render a single-file interactive 3D WebGL viewer
-   (`3Dmol.js` or `Three.js` in Artifact/Canvas/local HTML) with VESTA/VMD features
-   (CPK spheres/bonds, unit cell, supercell, polyhedra, axis views, measure,
-   forces/trajectory, `.cube`/`.xsf` isosurfaces, PNG export; JSmol only over
-   local HTTP on request) and note `POSCAR`/`CIF`/`XSF`/`.cube` paths for VESTA/VMD.
+   (`3Dmol.js`/`Three.js` in Artifact/Canvas/local HTML) with VESTA/VMD features
+   (CPK spheres/bonds, cell, supercell, polyhedra, axis views, measure,
+   forces/trajectory, `.cube`/`.xsf` isosurfaces, PNG export; JSmol over local
+   HTTP on request) and note `POSCAR`/`CIF`/`XSF`/`.cube` paths.
+
+Model-only 3D TB Poisson-NEGF (`negf-poisson-3d-model`, no KS-DFT): see [example 21](../../examples/21-negf-poisson-3d-model/README.md).

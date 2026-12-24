@@ -263,9 +263,23 @@ fn paw_outside_the_s3_scope_fails_closed_by_name() {
     for (extra, needle) in [
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
         // USPP-S4a/S4b: forces, stress and relaxation are available.
-        ("[dos]\n", "dos"),
+        // USPP-PAW-NSCF-BANDS: unpolarized [dos] is available; collinear
+        // spin with [dos] stays rejected by name.
+        (
+            "[spin]\nmode='collinear'\n[dos]\n",
+            "dos: [dos] with collinear spin is not supported",
+        ),
     ] {
-        std::fs::write(d.join("input.toml"), format!("{SKEWED}{extra}")).unwrap();
+        let input = if extra.contains("spin") {
+            // Collinear PAW spin needs lda-pw or pbe in the one-centre XC.
+            SKEWED.replace(
+                "functional='lda-pz'",
+                "functional='pbe'\nallow_functional_override=true",
+            )
+        } else {
+            SKEWED.to_string()
+        };
+        std::fs::write(d.join("input.toml"), format!("{input}{extra}")).unwrap();
         let out = cli(&d, &["validate", "input.toml"]);
         let all = format!(
             "{}{}",
@@ -336,13 +350,17 @@ fn free_moment_collinear_fd_pbe_paw_runs_on_the_reference_driver() {
 #[test]
 fn augmented_unsupported_sections_fail_closed_by_name() {
     let cases: [(&str, &str); 7] = [
+        // USPP-PAW-NSCF-BANDS: unpolarized [bands]/[dos]/[nscf] are
+        // released (positive check in
+        // `augmented_unpolarized_bands_dos_nscf_validate`); collinear spin
+        // with them stays rejected by name before any SCF.
         (
-            "[bands]\npreset='cubic'\n",
-            "bands: [bands] is not supported",
+            "[spin]\nmode='collinear'\n[bands]\npreset='cubic'\n",
+            "bands: [bands] with collinear spin is not supported",
         ),
         (
-            "[nscf]\nk_mesh=[1,1,1]\nbands=8\n",
-            "nscf: [nscf] is not supported",
+            "[spin]\nmode='collinear'\n[nscf]\nk_mesh=[1,1,1]\nbands=8\n",
+            "nscf: [nscf] with collinear spin is not supported",
         ),
         (
             "[spin]\nmode='collinear'\n[[hubbard.site]]\nspecies='Si'\nl=1\nu_ev=2.0\n",
@@ -368,8 +386,9 @@ fn augmented_unsupported_sections_fail_closed_by_name() {
             // answers (with a dual grid the S2a dual-grid checks answer
             // first, as in `uspp_outside_the_s2_scope_fails_closed_by_name`).
             let mut single = SKEWED.replace("ecutrho_ry=24.0\n", "");
-            if extra.contains("hubbard") {
-                // DFT+U needs the spin driver, which needs lda-pw or pbe.
+            if extra.contains("spin") {
+                // DFT+U and collinear spin need the spin driver, which needs
+                // lda-pw or pbe.
                 single = single.replace(
                     "functional='lda-pz'",
                     "functional='pbe'\nallow_functional_override=true",
@@ -393,6 +412,51 @@ fn augmented_unsupported_sections_fail_closed_by_name() {
                 "{extra}: {all}"
             );
             assert!(all.contains(needle), "{kind:?} {extra}: {all}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+/// USPP-PAW-NSCF-BANDS: unpolarized `[bands]`, `[dos]` and `[nscf]` pass
+/// `baandi validate` for genuine PAW and for the same file read as ultrasoft,
+/// on the single and the dual density grid (the positive side of the scope
+/// tests above; the full runs are in `uspp_paw_bands_cli`).
+#[test]
+fn augmented_unpolarized_bands_dos_nscf_validate() {
+    for kind in [Kind::Paw, Kind::UsLimit] {
+        let d = dir(if kind == Kind::Paw {
+            "released-paw"
+        } else {
+            "released-us"
+        });
+        std::fs::write(d.join("synthetic.upf"), text(kind, 4., "SLA PZ", None)).unwrap();
+        for grid in ["dual", "single"] {
+            let base = if grid == "dual" {
+                SKEWED.to_string()
+            } else {
+                SKEWED.replace("ecutrho_ry=24.0\n", "")
+            };
+            for extra in [
+                "[bands]\npreset='cubic'\n",
+                "[dos]\n",
+                "[nscf]\nk_mesh=[1,1,1]\nbands=8\n",
+            ] {
+                std::fs::write(d.join("input.toml"), format!("{base}{extra}")).unwrap();
+                let out = cli(&d, &["validate", "input.toml"]);
+                let all = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                println!(
+                    "{kind:?} {grid} [{extra:?}]: success {}",
+                    out.status.success()
+                );
+                assert!(
+                    out.status.success() && !all.contains("\"valid\": false"),
+                    "{kind:?} {grid} {extra}: {all}"
+                );
+            }
         }
         std::fs::remove_dir_all(d).unwrap();
     }

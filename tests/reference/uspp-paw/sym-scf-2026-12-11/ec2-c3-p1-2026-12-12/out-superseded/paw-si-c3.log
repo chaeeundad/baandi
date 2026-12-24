@@ -1,0 +1,27 @@
+
+running 1 test
+paw-si-c3 precheck: p component 0, transposed D: max |production - control| 0.333333333333333
+paw-si-c3 precheck: p component 0, identity atom map: max |production - control| 0.333333333333333
+paw-si-c3 precheck: p component 1, transposed D: max |production - control| 0.333333333333333
+paw-si-c3 precheck: p component 1, identity atom map: max |production - control| 0.333333333333333
+paw-si-c3 precheck: p component 2, transposed D: max |production - control| 0.333333333333333
+paw-si-c3 precheck: p component 2, identity atom map: max |production - control| 0.333333333333333
+paw-si-c3: grid [45, 45, 45], |G| 3, k 4 of 8, bands 10, full mesh E -69.7792879998373 Ha (converged false, 310.1 s)
+paw-si-c3 On: E -69.7795408696043 vs full mesh -69.7792879998373, |dE| 2.529e-4 Ha (converged true, 52.3 s)
+paw-si-c3 TransposeD: E -69.7795044489081 vs full mesh -69.7792879998373, |dE| 2.164e-4 Ha (converged true, 52.3 s)
+paw-si-c3 IdentityAtomMap: E -69.7794735541389 vs full mesh -69.7792879998373, |dE| 1.856e-4 Ha (converged true, 57.3 s)
+
+thread 'real_upf_c3_p_channel_negative_control' (2300227) panicked at crates/dft-engine/tests/uspp_paw_symmetry_real.rs:539:5:
+["paw-si-c3: full mesh not converged", "paw-si-c3: production |dE| 2.5286976702432185e-4"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+real_upf_c3_p_channel_negative_control --- FAILED
+
+failures:
+
+failures:
+    real_upf_c3_p_channel_negative_control
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 472.01s
+
+error: test failed, to rerun pass `-p dft-engine --test uspp_paw_symmetry_real`
+rc=101

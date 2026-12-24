@@ -1,0 +1,34 @@
+{
+ "class": "ultrasoft",
+ "dense_fft_grid": [
+  36,
+  36,
+  36
+ ],
+ "ecutrho_ha": 120.0,
+ "electron_count": {
+  "augmentation_electrons": 0.027489447671106136,
+  "definition": "sum_k w_k sum_{n<occupied} 2 (x^H x + sum_ab Re(conj(b_a) b_b) q_ab)",
+  "expected_electrons": 7.999999999999998,
+  "k_weight_sum": 0.9999999999999998,
+  "occupied_bands": 4,
+  "soft_electrons": 7.972510552328896,
+  "total_electrons": 8.000000000000002
+ },
+ "energy_reference_note": "eigenvalues use the BAANDI G=0 convention of the SCF potential; band/DOS views are VBM referenced",
+ "insulator_augmentation_charge_e": 0.027489447671106105,
+ "max_band_s_norm_defect": 6.439293542825908e-15,
+ "max_s_orthonormality_defect": 6.217248937900877e-15,
+ "method": "fixed total density n = ~n + n_aug of the SCF; V_eff[n]; D_eff = D0 + int V_eff Q (+ D_PAW at the SCF's delivered rho_ij, frozen); projectors and S rebuilt at every k; generalized H x = eps S x (Davidson)",
+ "min_overlap_eigenvalue": 0.1792256446332894,
+ "paw_rho_ij_frozen": false,
+ "residual_definition": "fresh ||H x - eps S x|| (Ha)",
+ "scf_augmentation_charge_e": 0.025306809396246466,
+ "scf_eigenvalue_max_deviation_ha": null,
+ "smooth_fft_grid": [
+  25,
+  25,
+  25
+ ],
+ "ticket": "USPP-PAW-NSCF-BANDS"
+}

@@ -90,9 +90,10 @@ impl Drop for TempCase {
 }
 impl TempCase {
     fn new(tag: &str) -> Self {
-        let root = std::env::var("BAANDI_TEST_TMP")
+        let root = dft_numerics::switches::os(dft_numerics::switches::Id::TEST_TMP)
             .map(PathBuf::from)
-            .unwrap_or_else(|_| std::env::temp_dir());
+            .unwrap_or_else(std::env::temp_dir);
+        assert!(root.is_absolute(), "test scratch root must be absolute");
         let dir = root.join(format!("negf-wf-{tag}-{}", std::process::id()));
         #[cfg(unix)]
         {
@@ -105,8 +106,13 @@ impl TempCase {
 
     fn baandi_cmd(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_baandi"));
-        for (key, _) in std::env::vars().filter(|(k, _)| k.starts_with("BAANDI_")) {
-            cmd.env_remove(key);
+        for (key, _) in std::env::vars_os() {
+            if key.as_encoded_bytes().starts_with(b"BAANDI_") {
+                cmd.env_remove(key);
+            }
+        }
+        if let Some(root) = dft_numerics::switches::os(dft_numerics::switches::Id::TEST_TMP) {
+            cmd.env("BAANDI_TEST_TMP", root);
         }
         cmd.current_dir(&self.0);
         cmd
@@ -1410,6 +1416,18 @@ fn cli_e2e_positional_flag_default_and_conflict_guards() {
         !val_bad.status.success(),
         "bad NEGF TOML must fail validate"
     );
+
+    for task in ["negf", "negf-poisson-3d-model"] {
+        fs::write(
+            case.0.join("mixed.toml"),
+            format!("[task]\ntype = '{task}'\n[negf]\n[negf_poisson_3d_model]\n"),
+        )
+        .unwrap();
+        for args in [vec!["mixed.toml"], vec!["validate", "mixed.toml", "--json"]] {
+            let output = case.baandi_cmd().args(args).output().unwrap();
+            assert!(!output.status.success(), "mixed tables accepted for {task}");
+        }
+    }
 
     // 2. Positional invocation: `baandi transport-gnr.toml` runs real in-process SCF + subspace!
     let out1 = case

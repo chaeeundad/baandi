@@ -9,7 +9,7 @@ syntax, not support for every combination or a proof of numerical convergence.
 These are `[task] type` values used by `baandi`, `baandi FILE.toml` and
 `baandi -i INPUT`. Explicit one-shot commands such as
 `baandi md INPUT --output-dir DIR` and `baandi workflow INPUT --stages scf,bands,dos`
-also exist. Commands such as `ces`, `hi`, `mcp`, `inspect-upf` and `validate`
+also exist. Commands such as [`negf-bulk`](#standalone-transport), `negf-device`, `negf-iv`, `kkr`, `ces`, `hi`, `mcp`, `inspect-upf` and `validate`
 are not task types.
 
 | Task type | Use |
@@ -27,8 +27,10 @@ are not task types.
 | `subspace` | Localized-orbital populations and Hamiltonian. |
 | `wannier-export` | Wannier90 interchange files for the supported subspace. |
 | `crpa` | Experimental screened interaction; not automatic Hubbard input. |
+| `transport` | Bulk 3D NC pure-PW CRTA linearized Boltzmann transport (`tricubic_hermite` default for tested fixed-μ Na and n-type MgO; diagnostic `direct`, separate [Wannier subspace](../research/transport-t2-wannier-subspace.md) for the tested 300 K p-type MgO case). |
 | `workflow` | Shared typed multi-stage workflow (v1: single-rank nonmagnetic fixed-occ SCF -> Bands and DOS). |
-| `negf` | Orthonormal fixed-Hamiltonian NEGF quantum-transport workflow (`[negf]`; `baandi negf-*`). |
+| `negf-poisson-3d-model` | Model-only orthonormal Hartree 3D tight-binding Poisson–NEGF (`[negf_poisson_3d_model]`, no KS-DFT). |
+| `negf` | Orthonormal fixed-Hamiltonian NEGF [workflow](negf-workflow.md) (`[negf]`, `run` or `reuse`). |
 
 See [CLI details](../cli.md) and [input keys](input-keys.md) for syntax and
 output files. In particular, `baandi ces` is the separate DFT-CES/DFT-CES2
@@ -83,24 +85,42 @@ QM/MM workflow; it is not native `md`.
 
 ## Electronic SCF
 
-- **USPP/PAW:** supported augmented UPF v2 datasets can run SCF. Nonmagnetic
-  single-grid energy SCF can use `symmetry.mode = "auto"` within the #226
-  scope. Keep symmetry off for augmented forces/stress and preserve all
-  derivative preflight checks; do not assume every spin, grid or observable
-  combination is supported. A converged PAW run is not a certification of
-  absolute PBE PAW energies against QE. See the [augmented design](../roadmap/uspp-paw-design.md)
-  and [symmetry scope](../roadmap/uspp-paw-symmetry-spec.md).
+- **USPP/PAW:** augmented UPF v2 SCF and analytic derivatives have separate
+  [symmetry gates](../../tests/reference/uspp-paw/sym-derivs-2026-12-13/).
+  Use `symmetry.mode = "auto"` for forces or frozen-Miller stress only with
+  unpolarized fixed occupations and a single density grid. Disable symmetry
+  for relaxation and Pulay scans. Relaxation requires unpolarized fixed
+  occupations. [Warm starts](../../tests/reference/uspp-paw/relax-warm-2026-12-13/)
+  are opt-in. Absolute PBE PAW energies remain unqualified against QE.
+  For [bands, DOS and NSCF](../../tests/reference/uspp-paw/nscf-bands-2026-12-13/)
+  use unpolarized insulators, Davidson, fixed occupations and symmetry off.
+  Single and dual grids are supported. Preserve the frozen PAW occupation
+  matrix and omit `--checkpoint-dir`. Do not combine this path with DFT+U.
 - **PW+AO (opt-in `[mixed_basis]`):** nonmagnetic NC SCF and supported
-  non-Hubbard bands/DOS/NSCF and frozen-Miller stress/cell relaxation are
-  separate qualified slices. The Γ-only NC **constrained collinear SCF**
-  slice (#199) permits fixed spin occupations or Fermi–Dirac at fixed
-  `total_moment`; do not add free moment, non-Γ, symmetry auto, MPI,
-  derivatives, DFT+U or post-SCF jobs to that spin slice.
-- **Dudarev DFT+U:** the PW+AO NC nonmagnetic Fermi–Dirac SCF slice (#174)
-  is public; the pure-PW reference spin/FD path has its own restrictions.
-  Neither opens active-U PW+AO derivatives, relaxation, bands/DOS/NSCF or
-  checkpoint/restart on this main snapshot. Obtain U from declared evidence;
-  cRPA output is not automatically injected into the Hubbard solver.
+  non-Hubbard bands/DOS/NSCF, symmetry, checkpoint v2 and frozen-Miller stress/cell relaxation are
+  separate qualified slices. For collinear NC spin (`lda-pw`/`pbe`,
+  `xc.pw92_prefactor = "modified"`, `symmetry.mode = "off"`,
+  `scf.verify = "fixed_point"`), PW+AO supports fixed spin, Fermi–Dirac
+  fixed-`total_moment`, and free-moment (`Constraint::Total`) SCF (both `U = 0`
+  and Dudarev `+U`, multi-k, with `starting_magnetization`); do not add
+  symmetry auto, MPI, forces/stress/relax/MD/phonon, `lda-pz`, `original`
+  PW92 prefactor, Thomas-Fermi preconditioning, shared `[workflow]` stages, or
+  checkpoint/restart to that spin slice.
+- **Dudarev DFT+U:** qualified NC SCF and frozen-$V_U$ `bands`/`dos`/`nscf`
+  slices cover (a) nonmagnetic fixed-insulator PW+AO & pure-PW `+U`
+  (emitting `hubbard_pdos.csv` and provenance v2), and (b) collinear 2-spin NC
+  PW+AO & pure-PW `+U` (`FixedSpin`, `SpinFermiDirac` fixed-`total_moment`,
+  and free-moment `Constraint::Total`, `lda-pw`/`pbe`, `modified` PW92
+  prefactor, `symmetry.mode = "off"`, `scf.verify = "fixed_point"`, emitting
+  spin-resolved `bands.json`/`dos.json`/`nscf.json` with v3 per-spin provenance
+  hashes, `time_reversal = false` on spin-split DOS, `DOSCAR` ISPIN=2, and
+  capacity-1.0 `hubbard_pdos_up.csv` / `hubbard_pdos_dn.csv`). Active-U
+  forces and frozen-Miller stress have a [separate serial NC pure-PW scope](../roadmap/README.md#dftu-derivative-update-2026-12-14)
+  with fixed occupations and atomic or ortho-atomic projectors. PW+AO
+  derivatives with active U, active-U relaxation/MD/phonons, shared `[workflow]` stages,
+  response/RPA/subspace/cRPA, USPP/PAW, noncollinear/SOC, and collinear `+U`
+  checkpoint/restart remain fail-closed. Obtain U from declared evidence; cRPA
+  output is not automatically injected into the Hubbard solver.
 
 ## MCP interfaces
 
@@ -116,13 +136,36 @@ QM/MM workflow; it is not native `md`.
   `get_events`, `propose_policy_change`, `pause`, `resume`, `cancel`,
   `export_result`. See the [SCF adapter docs](../../crates/baandi-mcp/README.md).
 
+## Standalone transport
+
+Use [`baandi negf-bulk`](../cli.md#zero-bias-bulk-transmission) (#235) for orthonormal periodic bulk or identical leads. It is a separate command. Never emit `[task] type = "negf"`, a NEGF workflow stage or a device I–V curve from it. The [3D Poisson kernel](../research/stage4d-poisson-3d-design.md) (#246) alone supplies no transport coupling.
+
+Use `baandi negf-device` for [junction transmission](../validation/negf-phase2-p2b.md)
+and `baandi negf-iv` for [fixed-H finite bias](../validation/negf-phase3-iv.md).
+Neither command solves a self-consistent DFT device.
+
+## Model and alloy commands
+
+- **Model-only 3D Poisson–NEGF vs full DFT-NEGF:** `[task] type = "negf-poisson-3d-model"`
+  ([CLI details](../cli.md#model-only-3d-poisson-negf-negf_poisson_3d_model)) is a
+  strictly **model-only** single-rank CLI solver (`tight_binding_poisson_negf_3d_model`)
+  for supplied orthonormal (`S = I`) Hartree tight-binding `two_terminal` or
+  `wide_band` JSON models on a constant-permittivity 3D mixed-boundary Poisson grid.
+  It is completely isolated from plane-wave DFT tables. Full 3D plane-wave
+  Kohn–Sham DFT-to-device transport (`V_xc[n(r)]`, UPFs, ionic cores),
+  non-orthogonal (`S != I`) transport, spin-polarized transport, spatially
+  varying `eps(r)` / interior gates, and multi-rank MPI transport are **not**
+  implemented and must not be implied.
+- **Experimental KKR:** run `baandi kkr INPUT.toml --validate-only` first.
+  Use the separate KKR input format. The [cross-code report](../validation/kkr-cpa-threeway-report.md)
+  covers nonmagnetic spherical ASA and single-site CPA. Use converged pure Ag
+  and Pd checkpoints for Ag50Pd50. Raw atomic starts can fail.
+
 ## Library only and removed interfaces
 
 - [NEGF Phase 1](../research/negf-phase1-design.md) (#223) is a Rust library
   for coherent two-terminal transmission from supplied fixed tight-binding
-  Hamiltonian blocks. No end-to-end DFT-to-device CLI/MCP or self-consistent
-  finite-bias transport is implied. Do not advertise unmerged KKR-CPA or
-  experimental Davidson research as released commands.
+  Hamiltonian blocks. Keep experimental Davidson research outside the command inventory.
 - Do not emit removed D4 keys or the old `scf.driver = "legacy"` setting, or
   rely on `REFERENCE_SCF`. See [current routing](../cli.md) and the installed
   schema. Migrate to a supported driver; do not silently strip a physics option.

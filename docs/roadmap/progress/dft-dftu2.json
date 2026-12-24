@@ -1,7 +1,7 @@
 {
   "id": "dft-dftu2",
   "category": "dft",
-  "label": "DFT+U forces and stress",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/78"
+  "label": "DFT+U forces and frozen-Miller stress merged for serial fixed-occupation NC pure PW; broader qualification in progress",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/261"
 }

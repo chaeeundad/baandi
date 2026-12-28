@@ -17,7 +17,7 @@ are not task types.
 | `scf` | Ground-state calculation; default task. |
 | `relax` | Fixed-cell ionic relaxation. |
 | `cell-relax` | Cell or joint cell/ion relaxation. |
-| `md` | Native fixed-cell NVE Born–Oppenheimer MD. |
+| `md` | Native fixed-cell NVE or NVT-CSVR Born–Oppenheimer MD. |
 | `phonon` | Harmonic phonons; central FD by default, opt-in DFPT. |
 | `bands` | Band energies along a path. |
 | `dos` | Density of states. |
@@ -75,14 +75,15 @@ QM/MM workflow; it is not native `md`.
   supercell. Use `q_grid` or `q_path`, not both. See the
   [input example and full limits](../cli.md#native-phonon-dfpt-phonon-method--dfpt-issue-228).
 - **Native MD (#209):** use `[task] type = "md"`, `[md.bomd] ensemble = "nve"`,
-  and pick an explicit integration step and initial velocities. Phase 1A uses
-  the reference NC pure-PW path with symmetry off; not NVT or NPT. Output
+  or `ensemble = "nvt_csvr"` (#213), and pick an explicit integration step and
+  initial velocities; NVT additionally requires thermostat temperature and tau.
+  Native MD uses the reference NC pure-PW path with symmetry off; no NPT. Output
   includes `md.csv`, `trajectory.extxyz` and `restart.json`. The default
   restart is nuclear-only and starts a fresh SCF on the first resumed step.
-  Version 2 (#212) keeps bounded latest-state and stream watermarks, not the
-  full trajectory; read the CSV/extxyz streams instead of embedded frames.
-  Legacy v1 restart is rejected without mutation: retain the v1 executable and
-  data for old runs, and use separate output directories for new v2 runs.
+  Version 3 (#213) extends bounded v2 (#212) with thermostat RNG/heat and
+  a 19-column CSV, not embedded frames; read CSV/extxyz for full trajectories.
+  Legacy v1/v2 restart is rejected without mutation: retain each original
+  executable and data for old runs, and use separate output directories for v3.
   Synthetic long-run streaming gates do not establish long ab-initio production
   trajectory qualification. See the
   [MD/phonons plan](../roadmap/md-phonons-plan.md).

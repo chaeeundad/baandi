@@ -1,4 +1,4 @@
-//! End-to-end CLI split-resume integration tests for `baandi md` (Stage A bounded `v2`
+//! End-to-end CLI split-resume integration tests for `baandi md` (Stage B bounded `v3`
 //! checkpoint + append-only `md.csv` / `trajectory.extxyz` streaming).
 //!
 //! Exercises the real `baandi md` executable (`CARGO_BIN_EXE_dft-cli`) on a
@@ -68,7 +68,7 @@ struct CaseReport {
 fn decode_f64_bits_hex(v: &Value) -> f64 {
     let hex = v
         .as_str()
-        .expect("v2 restart payload float must be encoded as 16-char lowercase hex string");
+        .expect("v3 restart payload float must be encoded as 16-char lowercase hex string");
     assert_eq!(hex.len(), 16, "invalid hex f64_bits length: {hex}");
     let bits = u64::from_str_radix(hex, 16).expect("valid hex u64");
     f64::from_bits(bits)
@@ -89,7 +89,7 @@ fn decode_vec3_list_hex(v: &Value) -> Vec<[f64; 3]> {
         .collect()
 }
 
-fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
+fn load_v3_restart(restart_path: &Path) -> (String, String, Value) {
     let env: Value = serde_json::from_slice(&fs::read(restart_path).unwrap()).unwrap();
     let checksum = env["sha256"].as_str().unwrap().to_owned();
     let payload_str = env["payload"].as_str().unwrap().to_owned();
@@ -97,22 +97,22 @@ fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
     let payload: Value = serde_json::from_str(&payload_str).unwrap();
     assert_eq!(
         payload["version"].as_u64(),
-        Some(2),
-        "expected v2 restart.json"
+        Some(dft_cli::md::MD_CLI_RESTART_VERSION as u64),
+        "expected v3 restart.json"
     );
     assert!(
         payload.get("frames").is_none(),
-        "v2 restart.json must not embed a frames array"
+        "v3 restart.json must not embed a frames array"
     );
     (checksum, payload_str, payload)
 }
 
 /// Retarget ONLY `identity_sha256` and `status = "running"` on a genuine step-2
-/// `v2` `restart.json` so it can be resumed with the `steps = 4` input file without
+/// `v3` `restart.json` so it can be resumed with the `steps = 4` input file without
 /// touching any nuclear state floats, running stats, or stream watermarks.
-fn retarget_step2_v2_checkpoint(full_restart: &Path, split_restart: &Path) {
-    let (_, _, full_payload) = load_v2_restart(full_restart);
-    let (_, _, mut split_payload) = load_v2_restart(split_restart);
+fn retarget_step2_v3_checkpoint(full_restart: &Path, split_restart: &Path) {
+    let (_, _, full_payload) = load_v3_restart(full_restart);
+    let (_, _, mut split_payload) = load_v3_restart(split_restart);
 
     assert_eq!(split_payload["state"]["step"].as_u64(), Some(2));
     assert_eq!(split_payload["frames_completed"].as_u64(), Some(3));
@@ -142,11 +142,19 @@ fn load_streamed_frames(dir: &Path) -> Vec<FrameValues> {
     let mut frames = Vec::new();
     for csv_row in csv_lines {
         let cols: Vec<&str> = csv_row.split(',').collect();
-        assert_eq!(cols.len(), 17, "unexpected md.csv column count: {csv_row}");
+        assert_eq!(cols.len(), 19, "unexpected md.csv column count: {csv_row}");
         let step: usize = cols[0].parse().unwrap();
         let potential_energy_ha: f64 = cols[3].parse().unwrap();
         let total_energy_ha: f64 = cols[5].parse().unwrap();
         let scf_iterations: usize = cols[15].parse().unwrap();
+        let thermostat_heat_ha: f64 = cols[17].parse().unwrap();
+        let conserved_quantity_ha: f64 = cols[18].parse().unwrap();
+        assert_eq!(thermostat_heat_ha, 0.0, "NVE thermostat_heat_ha must be 0");
+        assert_eq!(
+            conserved_quantity_ha.to_bits(),
+            total_energy_ha.to_bits(),
+            "NVE conserved_quantity_ha must match total_energy_ha"
+        );
 
         let natoms: usize = xyz_lines
             .next()
@@ -306,12 +314,12 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     // 1. Uninterrupted reference run (steps 0..=4).
     run_baandi_md(&case_dir, "input_full.toml", "full", false);
 
-    // 2. Run genuine steps = 2 to capture real v2 checkpoint + md.csv + trajectory.extxyz,
+    // 2. Run genuine steps = 2 to capture real v3 checkpoint + md.csv + trajectory.extxyz,
     //    retarget ONLY identity_sha256 & status = "running", then resume to steps = 4.
     run_baandi_md(&case_dir, "input_split2.toml", "split", false);
     let full_dir = case_dir.join("full");
     let split_dir = case_dir.join("split");
-    retarget_step2_v2_checkpoint(
+    retarget_step2_v3_checkpoint(
         &full_dir.join("restart.json"),
         &split_dir.join("restart.json"),
     );
@@ -350,9 +358,9 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     );
 
     let (full_sha, full_payload, full_restart_json) =
-        load_v2_restart(&full_dir.join("restart.json"));
+        load_v3_restart(&full_dir.join("restart.json"));
     let (split_sha, split_payload, split_restart_json) =
-        load_v2_restart(&split_dir.join("restart.json"));
+        load_v3_restart(&split_dir.join("restart.json"));
     assert_eq!(full_restart_json["state"]["step"].as_u64(), Some(4));
     assert_eq!(split_restart_json["state"]["step"].as_u64(), Some(4));
     assert_eq!(full_restart_json["frames_completed"].as_u64(), Some(5));
@@ -446,12 +454,12 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
             );
             assert_eq!(
                 split_payload, full_payload,
-                "{}: warm_start=false v2 restart.json payload must be bit-exact",
+                "{}: warm_start=false v3 restart.json payload must be bit-exact",
                 spec.label
             );
             assert_eq!(
                 split_sha, full_sha,
-                "{}: warm_start=false v2 restart.json sha256 must match",
+                "{}: warm_start=false v3 restart.json sha256 must match",
                 spec.label
             );
             assert_eq!(
@@ -584,7 +592,7 @@ fn baandi_md_split_resume_cold_bit_exact_and_default_warm_start_matrix() {
 
     println!();
     println!(
-        "=== Stage A baandi md v2 split-resume matrix (NC pure-PW H2, dt=0.50 fs, steps=4, split@2) ==="
+        "=== Stage B baandi md v3 split-resume matrix (NC pure-PW H2, dt=0.50 fs, steps=4, split@2) ==="
     );
     println!(
         "{:<20} | {:<19} | {:<19} | {:>10} | {:>10} | {:>10} | {:>10} | {:>10} | bit_exact",
@@ -616,7 +624,7 @@ fn baandi_md_split_resume_cold_bit_exact_and_default_warm_start_matrix() {
     let _ = fs::remove_dir_all(&root);
 }
 
-fn try_read_v2_restart_payload(restart_path: &Path) -> Option<Value> {
+fn try_read_versioned_restart_payload(restart_path: &Path) -> Option<Value> {
     let raw = fs::read(restart_path).ok()?;
     let env: Value = serde_json::from_slice(&raw).ok()?;
     let checksum = env.get("sha256")?.as_str()?;
@@ -625,7 +633,7 @@ fn try_read_v2_restart_payload(restart_path: &Path) -> Option<Value> {
         return None;
     }
     let payload: Value = serde_json::from_str(payload_str).ok()?;
-    if payload.get("version")?.as_u64() != Some(2) {
+    if payload.get("version")?.as_u64() != Some(dft_cli::md::MD_CLI_RESTART_VERSION as u64) {
         return None;
     }
     Some(payload)
@@ -1111,7 +1119,7 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
         let mut saw_active_step = false;
         let mut early_exit_status = None;
         while Instant::now() < deadline {
-            if let Some(payload) = try_read_v2_restart_payload(&restart_path) {
+            if let Some(payload) = try_read_versioned_restart_payload(&restart_path) {
                 let step = payload["state"]["step"].as_u64().unwrap_or(0);
                 let status = payload["status"].as_str().unwrap_or("");
                 if step < target_steps && status == "running" {
@@ -1356,7 +1364,7 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
         let mut saw_interior = false;
         let mut early_exit_status = None;
         while Instant::now() < deadline {
-            if let Some(payload) = try_read_v2_restart_payload(&restart_path) {
+            if let Some(payload) = try_read_versioned_restart_payload(&restart_path) {
                 let step = payload["state"]["step"].as_u64().unwrap_or(0);
                 let status = payload["status"].as_str().unwrap_or("");
                 if step >= 1 && step < target_steps && status == "running" {
@@ -1404,7 +1412,7 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             kill_status.code(),
             fs::read_to_string(&crash_stderr_log).unwrap_or_default()
         );
-        let stopped = try_read_v2_restart_payload(&restart_path).unwrap_or_else(|| {
+        let stopped = try_read_versioned_restart_payload(&restart_path).unwrap_or_else(|| {
             panic!(
                 "crash attempt {attempt}: restart.json must remain cleanly readable after SIGKILL"
             )

@@ -348,7 +348,7 @@ class AgentGuideTest(unittest.TestCase):
         schema = json.loads(SCHEMA.read_text())
         choices = {
             ("phonon", "method"): ({"finite_difference", "dfpt"}, "finite_difference"),
-            ("md", "bomd", "ensemble"): ({"nve"}, "nve"),
+            ("md", "bomd", "ensemble"): ({"nve", "nvt_csvr"}, "nve"),
             ("hubbard", "projector"): ({"atomic", "ortho-atomic"}, "ortho-atomic"),
             ("scf", "driver"): ({"reference"}, "reference"),
         }

@@ -46,7 +46,7 @@ then check section 10, because some combinations are refused.
 | restart / continue | relax: `[task] resume = true`; nscf/rpa: `checkpoint_dir`; SCF checkpoints: [checkpoint-format.md](../checkpoint-format.md) | | identical input, UPFs, build, threads and ranks |
 | shared SCF for bands/DOS | `workflow` | [limits](../architecture/shared-toml-workflows.md) | single-rank fixed nonmagnetic pure PW |
 | phonons | `phonon` | [FD / DFPT](../reference/agent-capabilities.md#phonons-and-md) | `[phonon]`; finite difference default |
-| fixed-cell NVE dynamics | `md` | [native MD](../reference/agent-capabilities.md#phonons-and-md) | `[md.bomd]`; not a thermostat or barostat |
+| fixed-cell NVE or NVT-CSVR dynamics | `md` | [native MD](../reference/agent-capabilities.md#phonons-and-md) | `[md.bomd]`; CSVR only, no NPT/barostat |
 
 See [transport and KKR](../reference/agent-capabilities.md#standalone-transport)
 for `baandi negf-bulk`, junctions, 3D models and alloy inputs.

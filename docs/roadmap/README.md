@@ -1,6 +1,6 @@
 # BAANDI roadmap
 
-Merged feature audit at [main 7f9b38b3](https://github.com/chaeeundad/baandi/commit/7f9b38b331a0f1d7080346dd87d48d139030fe03), 2026-12-22. Use [stable records](progress/) for the [chart](progress-guide.md), [agent capabilities](../reference/agent-capabilities.md) for runnable combinations and [validation records](../validation/evidence-map.md) for historical gates. A merged interface can still be experimental. Dated plans preserve the original targets.
+Merged feature audit at [main 6f8811af](https://github.com/chaeeundad/baandi/commit/6f8811afe32a0cd7ead28061a384f0b106f05435), 2026-12-28. Use [stable records](progress/) for the [chart](progress-guide.md), [agent capabilities](../reference/agent-capabilities.md) for runnable combinations and [validation records](../validation/evidence-map.md) for historical gates. A merged interface can still be experimental. Dated plans preserve the original targets.
 
 ## Active roadmap work
 
@@ -14,8 +14,8 @@ from the CPU performance target.
 ## Merged scope and evidence
 
 The [earlier audit](https://github.com/chaeeundad/baandi/pull/251) covers
-`b6df0274`. This update follows the first-parent merges through #270.
-Use `git log --first-parent --oneline b6df0274..7f9b38b3` to check the update interval.
+`b6df0274`. This update follows the first-parent merges through #213 (including #220, #270, #212, #248 and #240).
+Use `git log --first-parent --oneline b6df0274..6f8811af` to check the update interval.
 For work integrated through a combined PR, use the merged implementation and
 its receipts even when an earlier component PR remains open.
 
@@ -33,10 +33,10 @@ The measurements belong to the revisions named in each receipt. [Scoped CI](../r
 | Response | Bands/DOS, NSCF, dielectric, RPA, projection, Wannier interchange and experimental cRPA. #194 restricts NSCF reuse. | [SrVO3 quick comparison](../../tests/reference/response/crpa/dev08-2026-11-30/) (#38) and [follow-ups](../../tests/reference/response/crpa/dev08-2026-12-01/) (#109) retain convention and bare-U differences. No general U/J qualification or automatic Hubbard handoff. |
 | Multiscale | Continuum and fixed-potential SCF, QM/MM, subtractive QM/MLIP and CES/CES2. #106, #129, #138 and #140 cover native coupling, in-memory grids, persistent sessions, ASE and multi-rank LAMMPS. | [Backend contract](../research/extensible-dft/dft-ces-provenance-and-lammps-contract.md). [Collective QM checks](../../tests/reference/ces-qm-mpi/) (#170, #177, #195) cover fixed-frame nonmagnetic NC PW. The [paper comparison](../../artifacts/dft-ces2-jacs-au-2025-validation.html) leaves wettability open (#180). |
 | Bulk transport | [CRTA](../validation/transport-t1-crta.md) (#185) for serial nonmagnetic NC pure PW at fixed chemical potential on tested Na and n-type MgO. | #268 adds a separate [p-type MgO example](../research/transport-t2-wannier-subspace.md) at 300 K with an existing Wannier subspace. The direct rule remains diagnostic. |
-| NEGF | [Zero-bias bulk](../validation/negf-phase2-p2a.md) (#235), [junctions](../validation/negf-phase2-p2b.md), [fixed-H finite bias](../validation/negf-phase3-iv.md) and [model self-consistency](../validation/negf-phase4-keldysh-scf.md) (#250). | [Example 21](../../examples/21-negf-poisson-3d-model/README.md) couples the #246 Poisson kernel to an orthonormal Hartree tight-binding model on one rank. Full 3D Kohn–Sham device transport remains outside scope. |
+| NEGF | [Zero-bias bulk](../validation/negf-phase2-p2a.md) (#235), [junctions](../validation/negf-phase2-p2b.md), [fixed-H finite bias](../validation/negf-phase3-iv.md) and [model self-consistency](../validation/negf-phase4-keldysh-scf.md) (#250). | [Example 21](../../examples/21-negf-poisson-3d-model/README.md) couples the #246 Poisson kernel to an orthonormal Hartree tight-binding model on one rank. [#248](https://github.com/chaeeundad/baandi/pull/248) adds the [orthonormal fixed-H TOML workflow](../reference/negf-workflow.md) with single-rank pure-Rust faer same-producer cache reuse. [#240](https://github.com/chaeeundad/baandi/pull/240) adds [library-only nonorthogonal fixed-H and collinear spin/TMR](../validation/negf-phase4ab-nonortho-spin.md). No SOC, spin flip, or full 3D Kohn–Sham device transport. |
 | KKR-CPA | [Experimental spherical ASA and single-site CPA](../validation/kkr-cpa-threeway-report.md) (#253). | Nonmagnetic only. The qualified Ag50Pd50 start uses converged pure Ag and Pd checkpoints. Raw atomic starts can fail. Residual differences with JuKKR and MuST remain. |
 | Runtime and agents | [Schema and recipes](../agent-guide/README.md), reference v2, Python/ASE, [hi and MCP](../user/baandi-hi.md) (#149), evaluation fixtures (#196), capability guide (#233) and [shared TOML](../architecture/shared-toml-workflows.md) (#244) | [Workflow v1](../../crates/dft-cli/src/workflow.rs) shares SCF across bands/DOS on single-rank nonmagnetic fixed-occupation pure PW. Named samples are explicit. Dynamic MPI/MKL builds disable persistent reuse. |
-| Execution and verification | CPU threads, MPI and optional MKL, dense-mesh memory changes (#198), [formal checks](../research/extensible-dft/formal-verification-map.md) and ACWF smoke records (#101) | [Matched-model benchmarks](../performance/comparison-rules.md), broader all-electron qualification and stable release remain separate gates. |
+| Execution and verification | CPU threads, MPI and optional MKL, dense-mesh memory changes (#198), complex Davidson/FFT memory work (#270) and skipping an unused initial-density integration (#220), [formal checks](../research/extensible-dft/formal-verification-map.md) and ACWF smoke records (#101) | [Matched-model benchmarks](../performance/comparison-rules.md). No general QE speed claim follows from these scoped changes; broader all-electron qualification and stable release remain separate gates. |
 
 ## DFT+U derivative update (2026-12-14)
 
@@ -53,5 +53,5 @@ The measurements belong to the revisions named in each receipt. [Scoped CI](../r
 
 - [GPU acceleration](gpu.md) remains active. Draft #256 is outside this CPU snapshot. Use the [GPU milestone](progress/validation-gpu-nc-pbe.json) for release status.
 - #250 integrates the model work from #236–238, #247 and #249. This does not enable arbitrary spin or overlap matrices in the 3D CLI or a shared NEGF workflow stage.
-- NVT, NPT and streaming restart are outside the [merged MD scope](md-phonons-plan.md). [State exploration](esle.md) and broader phonon optimization (#216) remain separate work.
+- NPT and long physical NVT trajectory qualification remain outside the [merged MD scope](md-phonons-plan.md). [State exploration](esle.md) and broader phonon optimization (#216) remain separate work.
 - The blind VDD trial remains separate from the fixture tests. No blind result is claimed here.

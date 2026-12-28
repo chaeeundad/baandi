@@ -19,6 +19,8 @@ baandi -i transport-gnr.toml       # explicit -i flag
 baandi                             # default input.toml in current directory
 ```
 
+Input validation only: `baandi validate transport-gnr.toml --json` checks the workflow input; it does not execute DFT, transport or cache reuse.
+
 Passing both `-i FILE` and a positional `FILE` fails closed (singular input source).
 
 ---

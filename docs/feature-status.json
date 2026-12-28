@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-22",
+ "updated": "2026-12-28",
  "legend": {
   "done": "Works today",
   "progress": "Being built now",
@@ -255,8 +255,8 @@
   {
    "status": "done",
    "area": "Dynamics",
-   "feature": "Fixed-cell NVE BOMD and harmonic phonons",
-   "note": "NC pure PW with symmetry off. Central differences by default, optional single-rank DFPT for gapped LDA without NLCC. [Scope](docs/reference/agent-capabilities.md#phonons-and-md)."
+   "feature": "Fixed-cell NVE/NVT-CSVR BOMD and harmonic phonons",
+   "note": "NC pure PW with symmetry off; bounded restart v3 and append-only 19-column CSV. Legacy v1/v2 require original executables. Central differences by default, optional single-rank DFPT for gapped LDA without NLCC. [Scope](docs/reference/agent-capabilities.md#phonons-and-md)."
   },
   {
    "status": "done",
@@ -275,6 +275,12 @@
    "area": "Transport",
    "feature": "`baandi negf-bulk`",
    "note": "Experimental orthonormal zero-bias bulk transmission. [Evidence](docs/validation/negf-phase2-p2a.md) · [Junction (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [Fixed-H current (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md)"
+  },
+  {
+   "status": "done",
+   "area": "Transport",
+   "feature": "Orthonormal fixed-H NEGF workflow",
+   "note": "Named transmission and I–V via `baandi transport-gnr.toml` (`[task] type = \"negf\"`); same-producer cache reuse without DFT on single-rank pure-Rust faer. Nonorthogonal fixed-H and collinear spin/TMR are library-only, not TOML options; no SOC, spin flip or full device DFT SCF. [Workflow](docs/reference/negf-workflow.md) · [Library](docs/validation/negf-phase4ab-nonortho-spin.md)"
   },
   {
    "status": "done",

@@ -161,7 +161,8 @@ class ReadmeEvidence(unittest.TestCase):
         rows = load().load(os.path.join(ROOT, "docs/feature-status.json"))['items']
         by_feature = {row['feature']: row for row in rows}
         for feature, limits in {
-            'Fixed-cell NVE BOMD and harmonic phonons': ('NC pure PW', 'single-rank DFPT', 'without NLCC'),
+            'Fixed-cell NVE/NVT-CSVR BOMD and harmonic phonons': ('NC pure PW', 'single-rank DFPT', 'without NLCC', 'restart v3', '19-column CSV', 'v1/v2 require original executables'),
+            'Orthonormal fixed-H NEGF workflow': ('baandi transport-gnr.toml', 'same-producer cache reuse without DFT', 'single-rank pure-Rust faer', 'library-only', 'not TOML options', 'no SOC, spin flip or full device DFT SCF'),
             '`baandi negf-bulk`': ('zero-bias', 'orthonormal', 'bulk transmission', 'negf-device', 'Fixed-H current'),
             '`baandi negf-poisson-3d-model`': ('Single-rank', 'Hartree tight-binding', 'orthonormal', 'Full device DFT is outside'),
             '`baandi kkr`': ('nonmagnetic', 'single-site CPA', 'Raw atomic starts can fail'),

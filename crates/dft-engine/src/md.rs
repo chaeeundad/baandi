@@ -292,6 +292,105 @@ impl MdSummary {
     }
 }
 
+/// Incremental `O(1)` running summary accumulator for bounded-memory streamed MD.
+///
+/// Updates trajectory conservation and thermal summary metrics frame-by-frame
+/// without retaining historical [`MdFrame`] records in memory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MdSummaryAccumulator {
+    pub count: usize,
+    pub initial_total_energy_ha: f64,
+    pub final_total_energy_ha: f64,
+    pub max_abs_energy_drift_ha: f64,
+    pub sum_sq_energy_drift_ha: f64,
+    pub sum_temperature_k: f64,
+    pub max_com_momentum_norm_au: f64,
+}
+
+impl MdSummaryAccumulator {
+    /// Initialize a running summary accumulator from the initial trajectory frame (step 0).
+    pub fn new_from_frame(frame: &MdFrame) -> Self {
+        let p_norm = (frame.com_momentum_au[0].powi(2)
+            + frame.com_momentum_au[1].powi(2)
+            + frame.com_momentum_au[2].powi(2))
+        .sqrt();
+        Self {
+            count: 1,
+            initial_total_energy_ha: frame.total_energy_ha,
+            final_total_energy_ha: frame.total_energy_ha,
+            max_abs_energy_drift_ha: 0.0,
+            sum_sq_energy_drift_ha: 0.0,
+            sum_temperature_k: frame.temperature_k,
+            max_com_momentum_norm_au: p_norm,
+        }
+    }
+
+    /// Fold one accepted subsequent trajectory frame into the running statistics.
+    pub fn record(&mut self, frame: &MdFrame) {
+        let drift = frame.total_energy_ha - self.initial_total_energy_ha;
+        self.count = self.count.saturating_add(1);
+        self.final_total_energy_ha = frame.total_energy_ha;
+        self.max_abs_energy_drift_ha = self.max_abs_energy_drift_ha.max(drift.abs());
+        self.sum_sq_energy_drift_ha += drift * drift;
+        self.sum_temperature_k += frame.temperature_k;
+        let p_norm = (frame.com_momentum_au[0].powi(2)
+            + frame.com_momentum_au[1].powi(2)
+            + frame.com_momentum_au[2].powi(2))
+        .sqrt();
+        self.max_com_momentum_norm_au = self.max_com_momentum_norm_au.max(p_norm);
+    }
+
+    /// Validate all numerical and structural invariants of the accumulator (fail closed).
+    pub fn validate(&self) -> Result<(), ScfError> {
+        if self.count == 0 {
+            return Err(ScfError::InvalidInput(
+                "md: cannot summarize empty trajectory",
+            ));
+        }
+        if !self.initial_total_energy_ha.is_finite()
+            || !self.final_total_energy_ha.is_finite()
+            || !self.max_abs_energy_drift_ha.is_finite()
+            || !self.sum_sq_energy_drift_ha.is_finite()
+            || !self.sum_temperature_k.is_finite()
+            || !self.max_com_momentum_norm_au.is_finite()
+        {
+            return Err(ScfError::NonFinite);
+        }
+        if self.max_abs_energy_drift_ha < 0.0
+            || self.sum_sq_energy_drift_ha < 0.0
+            || self.sum_temperature_k < 0.0
+            || self.max_com_momentum_norm_au < 0.0
+        {
+            return Err(ScfError::InvalidInput(
+                "md: summary accumulator contains negative non-negative metric",
+            ));
+        }
+        let last_drift = (self.final_total_energy_ha - self.initial_total_energy_ha).abs();
+        if last_drift > self.max_abs_energy_drift_ha {
+            return Err(ScfError::InvalidInput(
+                "md: summary accumulator max_abs_energy_drift_ha is smaller than final drift",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Finalize the current running statistics into an [`MdSummary`].
+    pub fn summary(&self) -> Result<MdSummary, ScfError> {
+        self.validate()?;
+        let n = self.count as f64;
+        Ok(MdSummary {
+            frames_recorded: self.count,
+            steps_completed: self.count - 1,
+            initial_total_energy_ha: self.initial_total_energy_ha,
+            final_total_energy_ha: self.final_total_energy_ha,
+            max_abs_energy_drift_ha: self.max_abs_energy_drift_ha,
+            rms_energy_drift_ha: (self.sum_sq_energy_drift_ha / n).sqrt(),
+            mean_temperature_k: self.sum_temperature_k / n,
+            max_com_momentum_norm_au: self.max_com_momentum_norm_au,
+        })
+    }
+}
+
 /// Complete result of a batch [`run_nve`] invocation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MdTrajectory {
@@ -1633,5 +1732,90 @@ mod tests {
         assert!(MdEnsemble::parse("nvt").is_err());
         assert!(MdEnsemble::parse("npt").is_err());
         assert!(MdEnsemble::parse("").is_err());
+    }
+
+    #[test]
+    fn summary_accumulator_matches_from_frames_and_validates() {
+        let make_frame = |step: usize, e_tot: f64, temp: f64, pcom: [f64; 3]| MdFrame {
+            step,
+            time_au: step as f64 * 10.0,
+            time_fs: au_to_fs(step as f64 * 10.0),
+            unwrapped_positions_bohr: vec![[0.0, 0.0, 0.0]],
+            fractional_positions: vec![[0.0, 0.0, 0.0]],
+            velocities_bohr_per_au: vec![[0.0, 0.0, 0.0]],
+            forces_ha_bohr: vec![[0.0, 0.0, 0.0]],
+            potential_energy_ha: e_tot - 0.1,
+            kinetic_energy_ha: 0.1,
+            total_energy_ha: e_tot,
+            energy_drift_ha: 0.0,
+            temperature_k: temp,
+            com_momentum_au: pcom,
+            scf_iterations: 4,
+            verified: true,
+            verification_coulomb_error_ha: Some(1.0e-13),
+        };
+
+        let frames = vec![
+            make_frame(0, -10.500000, 295.0, [1.0e-14, -2.0e-14, 0.5e-14]),
+            make_frame(1, -10.499850, 310.25, [-3.0e-14, 1.0e-14, 2.0e-14]),
+            make_frame(2, -10.500320, 289.75, [0.0, -4.0e-14, 3.0e-14]),
+            make_frame(3, -10.499910, 305.50, [2.0e-14, 2.0e-14, -1.0e-14]),
+            make_frame(4, -10.500115, 298.125, [-1.5e-14, 0.5e-14, 1.5e-14]),
+        ];
+
+        // Single-frame agreement.
+        let acc0 = MdSummaryAccumulator::new_from_frame(&frames[0]);
+        let sum0_acc = acc0.summary().unwrap();
+        let sum0_ref = MdSummary::from_frames(&frames[..1]).unwrap();
+        assert_eq!(sum0_acc, sum0_ref);
+
+        // Multi-frame agreement (< 1e-14 relative error; exact match here).
+        let mut acc = MdSummaryAccumulator::new_from_frame(&frames[0]);
+        for frame in &frames[1..] {
+            acc.record(frame);
+        }
+        let sum_acc = acc.summary().unwrap();
+        let sum_ref = MdSummary::from_frames(&frames).unwrap();
+        assert_eq!(sum_acc.frames_recorded, sum_ref.frames_recorded);
+        assert_eq!(sum_acc.steps_completed, sum_ref.steps_completed);
+        let rel = |a: f64, b: f64| (a - b).abs() / b.abs().max(1.0e-30);
+        assert!(
+            rel(
+                sum_acc.initial_total_energy_ha,
+                sum_ref.initial_total_energy_ha
+            ) < 1.0e-14
+        );
+        assert!(rel(sum_acc.final_total_energy_ha, sum_ref.final_total_energy_ha) < 1.0e-14);
+        assert!(
+            rel(
+                sum_acc.max_abs_energy_drift_ha,
+                sum_ref.max_abs_energy_drift_ha
+            ) < 1.0e-14
+        );
+        assert!(rel(sum_acc.rms_energy_drift_ha, sum_ref.rms_energy_drift_ha) < 1.0e-14);
+        assert!(rel(sum_acc.mean_temperature_k, sum_ref.mean_temperature_k) < 1.0e-14);
+        assert!(
+            rel(
+                sum_acc.max_com_momentum_norm_au,
+                sum_ref.max_com_momentum_norm_au
+            ) < 1.0e-14
+        );
+
+        // Fail-closed validation checks.
+        let mut bad = acc.clone();
+        bad.count = 0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = acc.clone();
+        bad.sum_temperature_k = f64::NAN;
+        assert!(bad.validate().is_err());
+
+        let mut bad = acc.clone();
+        bad.sum_sq_energy_drift_ha = -1.0e-12;
+        assert!(bad.validate().is_err());
+
+        let mut bad = acc.clone();
+        bad.max_abs_energy_drift_ha = 0.0;
+        assert!(bad.validate().is_err());
     }
 }

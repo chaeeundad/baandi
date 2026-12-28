@@ -78,8 +78,12 @@ QM/MM workflow; it is not native `md`.
   the reference NC pure-PW path with symmetry off; not NVT or NPT. Output
   includes `md.csv`, `trajectory.extxyz` and `restart.json`. The default
   restart is nuclear-only and starts a fresh SCF on the first resumed step.
-  The checkpoint keeps full history and has a size cap; do not present this as
-  qualified for long production trajectories. See the
+  Version 2 (#212) keeps bounded latest-state and stream watermarks, not the
+  full trajectory; read the CSV/extxyz streams instead of embedded frames.
+  Legacy v1 restart is rejected without mutation: retain the v1 executable and
+  data for old runs, and use separate output directories for new v2 runs.
+  Synthetic long-run streaming gates do not establish long ab-initio production
+  trajectory qualification. See the
   [MD/phonons plan](../roadmap/md-phonons-plan.md).
 
 ## Electronic SCF

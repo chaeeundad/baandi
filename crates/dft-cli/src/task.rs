@@ -50,6 +50,8 @@ pub enum TaskType {
     /// (`baandi negf-poisson-3d-model`, `[negf_poisson_3d_model]`).
     #[serde(rename = "negf-poisson-3d-model")]
     NegfPoisson3dModel,
+    /// First-class NEGF quantum-transport workflow (`[negf]`, Issue #222).
+    Negf,
 }
 impl TaskType {
     pub fn name(self) -> &'static str {
@@ -70,6 +72,7 @@ impl TaskType {
             Self::Transport => "transport",
             Self::Workflow => "workflow",
             Self::NegfPoisson3dModel => "negf-poisson-3d-model",
+            Self::Negf => "negf",
         }
     }
     /// The alias subcommand that runs this task.
@@ -90,6 +93,7 @@ impl TaskType {
             Self::Transport => "transport",
             Self::Workflow => "workflow",
             Self::NegfPoisson3dModel => "negf-poisson-3d-model",
+            Self::Negf => "negf",
         }
     }
 }
@@ -147,6 +151,7 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
     let phonon = value.get("phonon");
     let workflow = value.get("workflow");
     let negf3d = value.get("negf_poisson_3d_model");
+    let negf = value.get("negf");
     let mode = relax
         .and_then(|r| r.get("mode"))
         .and_then(|m| m.as_str())
@@ -204,6 +209,9 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
                     .into(),
             );
         }
+        TaskType::Negf if negf.is_none() => {
+            return Err("task.type = \"negf\" requires a [negf] table".into());
+        }
         TaskType::Scf if relax.is_some() => {
             return Err(if explicit {
                 "task.type = \"scf\" with a [relax] table: remove [relax] or set task.type = \"relax\" / \"cell-relax\"".into()
@@ -251,6 +259,20 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
         other if negf3d.is_some() && other != TaskType::NegfPoisson3dModel => {
             return Err(format!(
                 "task.type = \"{}\" with a [negf_poisson_3d_model] table: remove [negf_poisson_3d_model] or set task.type = \"negf-poisson-3d-model\"",
+                other.name()
+            ));
+        }
+        TaskType::Scf if negf.is_some() => {
+            return Err(if explicit {
+                "task.type = \"scf\" with a [negf] table: remove [negf] or set task.type = \"negf\""
+                    .into()
+            } else {
+                "a [negf] table does not select NEGF by itself: set [task] type = \"negf\"".into()
+            });
+        }
+        other if negf.is_some() && other != TaskType::Negf => {
+            return Err(format!(
+                "task.type = \"{}\" with a [negf] table: remove [negf] or set task.type = \"negf\"",
                 other.name()
             ));
         }
@@ -359,6 +381,11 @@ mod tests {
                 TaskType::NegfPoisson3dModel,
                 "negf-poisson-3d-model",
             ),
+            (
+                "[task]\ntype='negf'\n[negf]\nmode='reuse'\n",
+                TaskType::Negf,
+                "negf",
+            ),
         ];
         for (extra, task, alias) in cases {
             let r = resolve(extra).unwrap_or_else(|e| panic!("{extra}: {e}"));
@@ -441,6 +468,32 @@ mod tests {
             (
                 "[task]\ntype='negf-poisson-3d-model'\ncheckpoint_dir='x'\n[negf_poisson_3d_model]\n",
                 "nscf and rpa only",
+            ),
+            ("[negf]\nmode='reuse'\n", "does not select NEGF"),
+            (
+                "[task]\ntype='scf'\n[negf]\nmode='reuse'\n",
+                "remove [negf]",
+            ),
+            (
+                "[task]\ntype='bands'\n[bands]\n[negf]\nmode='reuse'\n",
+                "remove [negf]",
+            ),
+            ("[task]\ntype='negf'\n", "requires a [negf] table"),
+            (
+                "[task]\ntype='negf'\n[negf]\n[negf_poisson_3d_model]\n",
+                "remove [negf_poisson_3d_model]",
+            ),
+            (
+                "[task]\ntype='negf-poisson-3d-model'\n[negf_poisson_3d_model]\n[negf]\n",
+                "remove [negf]",
+            ),
+            (
+                "[task]\ntype='workflow'\n[workflow]\nstages=[]\n[negf]\n",
+                "remove [negf]",
+            ),
+            (
+                "[task]\ntype='negf'\n[negf]\n[workflow]\nstages=[]\n",
+                "remove [workflow]",
             ),
             ("[task]\ntype='unknown-job'\n", "unknown variant"),
             (

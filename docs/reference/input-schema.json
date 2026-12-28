@@ -8382,7 +8382,8 @@
             "crpa",
             "transport",
             "workflow",
-            "negf-poisson-3d-model"
+            "negf-poisson-3d-model",
+            "negf"
           ],
           "type": "string",
           "x-baandi": {
@@ -8402,12 +8403,13 @@
               "crpa",
               "transport",
               "workflow",
-              "negf-poisson-3d-model"
+              "negf-poisson-3d-model",
+              "negf"
             ],
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "Job to run.",
-            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type",
+            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; negf needs [negf]; none selects its task without task.type",
             "origin": "serde",
             "path": "task.type",
             "required": false,

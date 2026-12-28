@@ -30,6 +30,7 @@ are not task types.
 | `transport` | Bulk 3D NC pure-PW CRTA linearized Boltzmann transport (`tricubic_hermite` default for tested fixed-μ Na and n-type MgO; diagnostic `direct`, separate [Wannier subspace](../research/transport-t2-wannier-subspace.md) for the tested 300 K p-type MgO case). |
 | `workflow` | Shared typed multi-stage workflow (v1: single-rank nonmagnetic fixed-occ SCF -> Bands and DOS). |
 | `negf-poisson-3d-model` | Model-only orthonormal Hartree 3D tight-binding Poisson–NEGF (`[negf_poisson_3d_model]`, no KS-DFT). |
+| `negf` | Orthonormal fixed-Hamiltonian NEGF [workflow](negf-workflow.md) (`[negf]`, `run` or `reuse`). |
 
 See [CLI details](../cli.md) and [input keys](input-keys.md) for syntax and
 output files. In particular, `baandi ces` is the separate DFT-CES/DFT-CES2

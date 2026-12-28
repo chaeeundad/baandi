@@ -183,7 +183,7 @@ The `[task]` table selects the job; it is the only selector:
 
 | `type` | runs (alias) | requires |
 | --- | --- | --- |
-| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]`, `[md.bomd]`, `[phonon]`, `[workflow]` or `[negf_poisson_3d_model]` table |
+| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]`, `[md.bomd]`, `[phonon]`, `[workflow]`, `[negf_poisson_3d_model]` or `[negf]` table |
 | `"relax"` | `baandi relax` (fixed cell) | `[relax]`, `mode` absent or `"ions"` |
 | `"cell-relax"` | `baandi relax` (variable cell) | `[relax]` with `mode = "cell"` or `"ions_cell"` |
 | `"md"` | `baandi md` | `[md.bomd]` |
@@ -196,12 +196,14 @@ The `[task]` table selects the job; it is the only selector:
 | `"subspace"` | `baandi subspace` | `[subspace]` (R4a, ADR 0059) |
 | `"wannier-export"` | `baandi wannier-export` | `[subspace]` (R4b, ADR 0060) |
 | `"crpa"` | `baandi crpa` | `[subspace]` and `[crpa]` (R4B-CRPA, ADR 0063) |
+| `"transport"` | `baandi transport` | `[transport]` (bulk CRTA) |
 | `"workflow"` | `baandi workflow` | `[workflow]` ([shared TOML workflows](architecture/shared-toml-workflows.md)) |
 | `"negf-poisson-3d-model"` | `baandi negf-poisson-3d-model` | `[negf_poisson_3d_model]` ([model-only 3D Poisson-NEGF](#model-only-3d-poisson-negf-negf_poisson_3d_model), separate from plane-wave DFT) |
+| `"negf"` | `baandi transport-gnr.toml` | `[negf]` ([fixed-H workflow](reference/negf-workflow.md)) |
 
 Optional keys: `resume = true` (relax, cell-relax, md; continue from
 `restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]`,
-`[md.bomd]`, `[phonon]`, `[workflow]` or `[negf_poisson_3d_model]` table never selects its task by itself,
+`[md.bomd]`, `[phonon]`, `[workflow]`, `[negf_poisson_3d_model]` or `[negf]` table never selects its task by itself,
 and every inconsistent combination is an input error (exit 1). Passing a
 positional `baandi FILE.toml` is an exact alias of `baandi -i FILE.toml`;
 combining `-i/--input` with a positional path, or passing an unrecognized
@@ -2215,6 +2217,17 @@ For different leads and a central region, use [`baandi negf-device`](validation/
 with separate hopping files. [`baandi negf-iv`](validation/negf-phase3-iv.md)
 computes a finite-bias current with a fixed Hamiltonian. The self-consistent
 model below takes a different input.
+
+## NEGF TOML fixed-H workflow
+
+Use `baandi transport-gnr.toml` with `[task] type = "negf"` and
+`[negf]` (see [workflow reference](reference/negf-workflow.md)).
+`mode = "run"` builds the orthonormal Hamiltonian cache from SCF/subspace;
+`mode = "reuse"` performs named transmission or I–V runs without DFT on the
+verified same-producer cache (single-rank pure-Rust faer).
+`baandi validate transport-gnr.toml --json` checks input only.
+Nonorthogonal fixed-H and collinear spin/TMR (#240) are Rust library features,
+not TOML options; no SOC, spin flip or full self-consistent device DFT.
 
 ## Model-only 3D Poisson-NEGF (`[negf_poisson_3d_model]`)
 

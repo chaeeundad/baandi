@@ -75,7 +75,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 `baandi` 是一个单一程序([CLI](docs/cli.md#running-and-monitoring),ADR 0053)。在包含 `input.toml` 的目录中,
 直接运行 `baandi`(或 `baandi FILE.toml` / `baandi -i FILE.toml`)会执行由 `[task]` 表选定的作业(`scf`、`relax`、
-`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`);
+`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`, `negf`);
 上面的子命令保留为别名。每个作业都会写出 `progress.jsonl`,
 `baandi watch [DIR]` 显示其实时或最终状态(`--plain` 为纯文本视图)。
 结构可以以 `[system]`、紧凑的 `[structure]` 表,或者由可执行程序读取的
@@ -121,9 +121,9 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-22 基于提交 7f9b38b3 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-28 基于提交 6f8811af 制作;如数字或措辞有出入,以英文 README.md 为准。
 
-截至 2026-12-22 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
+截至 2026-12-28 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
 **目前可用于:** 使用 LDA 或 PBE、在 Gamma 点或 k 网格上计算绝缘体周期体系的总能量、本征值和电子密度。可复现的运行:结果文件带有哈希、选项和能量审计。非极化固定占据体系的固定晶胞离子弛豫,包括一个可选的预条件 L-BFGS 优化器。受支持的非极化 PBE/LDA 范围内的隐式溶剂、固定电势(巨正则)、静电 QM/MM 与 DFT-CES(2) 计算。实验性的响应工作流:多能带 NSCF、在测试过的设置下的介电常数和 RPA 关联能,以及带 Wannier90 文件交换的局域轨道投影。
 
@@ -170,10 +170,11 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | 超软(USPP)与 PAW 赝势:SCF、力、应力与弛豫 | SCF 支持 LDA/PBE、共线自旋、Fermi–Dirac 占据、k 网格和 MPI。下文与 QE 7.6 比较力和应力的 16 次计算均关闭了对称性。PBE PAW 绝对能量尚未验证。利用晶体对称性计算力和固定 Miller 指数的应力时，须采用非自旋极化、固定占据和单一密度网格。 [验证记录](tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md) |
 | 多尺度 | 静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(Track C) | 可选的 `[embedding]` 输入(带精确周期性 QM-MM Ewald 交叉求和的点电荷与高斯展宽 MM 电荷,或 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 网格及零均值 `electrostatic_potential` `.cube` 导出)、带 PBC 感知仿射连接原子投影的 Python `SubtractiveQMMM` 以及 `DftCesDriver`,在 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) 中被接受并于 2026-11-30 合并进 main。没有 `[embedding]` 时结果与纯平面波运行逐位相同(PseudoDojo PBE H2O |dE|=0, max|dF|=0)。在真实 PseudoDojo PBE H2O 上对照中心有限差分进行了检查(QM 力误差 7.0e-7 Ha/Bohr,展宽/点 MM 力误差 7.2e-9 与 5.7e-9 Ha/Bohr,DFT-CES(2) QM 力误差 6.3e-7 Ha/Bohr,MPI 1 与 4 个 rank 相差在 6.6e-13 Ha 以内),并有 21 个 Lean 4 证明(涵盖溶剂化、巨正则、cRPA 与嵌入共 80 条经过公理检查的命题)。在溶剂化、巨正则、symmetry!=off、应力和 strict-oracle 路径上会被拒绝;尚未与其他 QM/MM 或 DFT-CES 代码进行比较。 |
 | 基组 | 平面波与原子轨道混合(PW+AO)求解器 | 通过 `[mixed_basis]` 启用联合变分 PW+AO SCF，支持非自旋极化的 Γ 点及 k 点网格、固定或 Fermi–Dirac 占据、LDA/PBE 及 MPI k 点分布。 解析 Pulay 力和固定占据下的固定晶胞离子弛豫。与 SCF 后的 AO 投影不同，这会改变 SCF 本身的基组。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
-| 动力学 | 固定晶胞 NVE BOMD 与谐波声子 | 关闭对称性的 NC 纯 PW。默认中央差分，对无 NLCC 且有带隙的 LDA 可选单进程 DFPT。 [范围](docs/reference/agent-capabilities.md#phonons-and-md). |
+| 动力学 | 固定晶胞 NVE/NVT-CSVR BOMD 与谐波声子 | 关闭对称性的 NC 纯 PW。有界 restart v3 和只追加的19列CSV；旧v1/v2需要原执行文件。默认中心差分，无NLCC的带隙LDA可选单进程DFPT。 [范围](docs/reference/agent-capabilities.md#phonons-and-md). |
 | SCF | Dudarev DFT+U | Reference 自旋或 Fermi–Dirac SCF。非磁性 NC PW+AO Fermi–Dirac 使用独立路径。非零 U 的力和固定 Miller 基组应力支持固定占据的串行 NC 纯 PW 计算,可用 atomic 和 ortho-atomic 投影子。不支持非零 U 的结构弛豫、Pulay 评估、PW+AO 或多进程导数。 [力](https://github.com/chaeeundad/baandi/pull/208) · [应力](https://github.com/chaeeundad/baandi/pull/261). 共线自旋 NC PW+AO 也支持部分 SCF 以及固定 V_U 的能带、DOS 和 NSCF。 [验证记录](https://github.com/chaeeundad/baandi/pull/255) |
 | 物理 | USPP/PAW · 固定密度的能带、DOS 和 NSCF | 对绝缘体使用非自旋极化、固定占据和 Davidson 方法，并关闭对称性。支持单网格和双网格。PAW 固定 SCF 的投影子对占据矩阵。不支持能带检查点。 [验证记录](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md) |
 | 输运 | `baandi negf-bulk` | 用正交归一基组计算零偏压体相透射率的实验功能。 [验证记录](docs/validation/negf-phase2-p2a.md) · [结区 (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [固定哈密顿量的电流 (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md) |
+| 输运 | 正交归一固定 H NEGF 工作流 | 具名透射率及 I–V 计算： `baandi transport-gnr.toml` (`[task] type = "negf"`); 单进程纯 Rust faer 支持同一生成者的缓存复用，无需 DFT。非正交固定 H 和共线自旋/TMR 仅为库功能，并非 TOML 选项；不支持 SOC、自旋翻转或完整器件 DFT SCF。 [工作流](docs/reference/negf-workflow.md) · [库](docs/validation/negf-phase4ab-nonortho-spin.md) |
 | 输运 | `baandi negf-poisson-3d-model` | 单进程、正交归一基组的自洽 Hartree 紧束缚模型。范围不包括完整器件 DFT。 [模型输入](examples/21-negf-poisson-3d-model/README.md) |
 | 物理 | `baandi kkr` | 实验性非磁性球形 ASA 和单格点 CPA。Ag50Pd50 请使用已收敛的纯 Ag 和纯 Pd 检查点。从原子初值开始可能失败。 [验证记录](docs/validation/kkr-cpa-threeway-report.md) |
 | 输运 | `baandi transport` | 已测试的 Na 和 n 型 MgO 可用串行 NC 体相 CRTA。300 K 的 p 型 MgO 需要单独的 Wannier 子空间路径。 [CRTA](docs/validation/transport-t1-crta.md) · [MgO](docs/research/transport-t2-wannier-subspace.md) |
@@ -202,7 +203,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-22 基于提交 7f9b38b3 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-28 基于提交 6f8811af 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -621,12 +622,12 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 
 ## 路线图
 
-[已合并范围与验证记录](docs/roadmap/README.md) · `7f9b38b3`. 本版本不含盲测 VDD 试验及完整的 3D Kohn–Sham Poisson–NEGF。
+[已合并范围与验证记录](docs/roadmap/README.md) · `6f8811af`. 本版本不含盲测 VDD 试验及完整的 3D Kohn–Sham Poisson–NEGF。
 
 ### 平面波 DFT 与结构性质
 
 - **可用:** 模守恒平面波 SCF（LDA/PBE、Γ 点和 k 点网格）；在支持范围内的共线自旋、Fermi–Dirac 占据、力和应力、离子及晶胞弛豫。
-- 支持固定晶胞 NVE 和谐波声子。NVT 与流式重启仍是草案。磁性和金属材料的普遍精度仍待验证。
+- 支持固定晶胞 NVE、NVT-CSVR、流式重启及谐波声子。长时间真实NVT轨迹、NPT及磁性和金属材料的普遍精度仍未验证。
 
 ### PW+AO 混合基组
 

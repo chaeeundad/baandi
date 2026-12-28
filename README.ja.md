@@ -71,7 +71,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 最小の実行では `results.json`(エネルギー、固有値、収束、来歴)、`density.bin`、`density.json` が書き出されます。終了ステータスと検証結果を確認してください。終了コード 3 は予算の使い切りを意味します。既存の通常の実行出力は上書きされます。本番用ドライバーはReferenceで、厳密オラクルは明示的な検証ツールです。
 
-`baandi` は一つのプログラムです([CLI](docs/cli.md#running-and-monitoring)、ADR 0053)。`input.toml` のあるディレクトリで、引数なしの `baandi`(または `baandi FILE.toml` / `baandi -i FILE.toml`)は `[task]` テーブルで選ばれたジョブ(`scf`、`relax`、`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`)を実行します。上のサブコマンドは別名として残ります。すべてのジョブは `progress.jsonl` を書き出し、`baandi watch [DIR]` が実行中または最終の状態を表示します(テキスト表示は `--plain`)。構造は `[system]`、コンパクトな `[structure]` テーブル、または実行ファイルが読み込むPOSCARや拡張XYZファイル(`[structure] file = "POSCAR"`、例 15)として与えられます。
+`baandi` は一つのプログラムです([CLI](docs/cli.md#running-and-monitoring)、ADR 0053)。`input.toml` のあるディレクトリで、引数なしの `baandi`(または `baandi FILE.toml` / `baandi -i FILE.toml`)は `[task]` テーブルで選ばれたジョブ(`scf`、`relax`、`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`, `negf`)を実行します。上のサブコマンドは別名として残ります。すべてのジョブは `progress.jsonl` を書き出し、`baandi watch [DIR]` が実行中または最終の状態を表示します(テキスト表示は `--plain`)。構造は `[system]`、コンパクトな `[structure]` テーブル、または実行ファイルが読み込むPOSCARや拡張XYZファイル(`[structure] file = "POSCAR"`、例 15)として与えられます。
 
 対応するNC UPF v2ファイルは[QEのライブラリ](https://www.quantum-espresso.org/pseudopotentials/)または[PseudoDojo](https://www.pseudo-dojo.org/)から用意してください。各チュートリアルに使用ファイルと制約が書かれています。擬ポテンシャルは配布していません。`PSEUDO_DIR` は準備用ヘルパーが使うもので、CLIは使いません。TOMLのパスは明示的で、環境変数は展開されません。[UPF対応](docs/upf-support.md)、[MPI](docs/wiki/mpi.md)、[MKLの設定](docs/howto-mkl.md)を参照してください。
 
@@ -107,9 +107,9 @@ target/release/baandi run "$input" --output-dir results/si
 <a id="what-baandi-can-do-today"></a>
 ## BAANDIで現在できること
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 7f9b38b3 をもとに 2026-12-22 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 6f8811af をもとに 2026-12-28 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
-2026-12-22 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
+2026-12-28 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
 
 **現在使える用途:** LDAまたはPBEによる、Gammaまたはkメッシュ上の絶縁体周期系の全エネルギー、固有値、電子密度。再現可能な実行: 結果ファイルにはハッシュ、オプション、エネルギー監査が記録されます。非分極・固定占有系の固定セルのイオン緩和(オプトインの前処理付きL-BFGSオプティマイザを含む)。対応する非分極PBE/LDAセクターでのimplicit solvent、固定電位(grand-canonical)、静電QM/MM、およびDFT-CES(2)計算。実験的な応答ワークフロー: 多バンドNSCF、テスト済みの設定での誘電率とRPA相関エネルギー、Wannier90ファイル交換を伴う局在軌道射影。
 
@@ -156,10 +156,11 @@ target/release/baandi run "$input" --output-dir results/si
 | 物理 | ultrasoft(USPP)とPAW擬ポテンシャル: SCF、力、応力、緩和 | SCFはLDA/PBE、共線スピン、Fermi–Dirac占有、kメッシュ、MPIに対応します。下記のQE 7.6との力と応力の比較16件では対称性を無効にしました。PBE PAWの絶対エネルギーは未検証です。結晶対称性を使う力とMiller指数固定の応力には非スピン分極、固定占有、単一密度格子が必要です。 [検証記録](tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md) |
 | マルチスケール | 静電QM/MM、DFT-CES(2) 3Dグリッド結合、減算型QM/MLIP(Track C) | オプションの `[embedding]` 入力(厳密な周期的QM-MM Ewald交差和を伴う点MM電荷およびガウス広がりMM電荷、またはDFT-CES(2)の `rho_mm_cube` / `v_pauli_cube` 3Dグリッドとゼロ平均の `electrostatic_potential` `.cube` エクスポート)、PBC対応のアフィンリンク原子射影を備えたPythonの `SubtractiveQMMM` と `DftCesDriver`。[ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)で受理され、2026-11-30 にmainへ統合。`[embedding]` がなければ、結果は純粋な平面波の実行とビット単位で同一(PseudoDojo PBE H2Oで |dE|=0、max|dF|=0)。実擬ポテンシャルを用いたPseudoDojo PBE H2Oで中心有限差分と照合(QM力の誤差 7.0e-7 Ha/Bohr、ガウス広がり/点MM力の誤差 7.2e-9 および 5.7e-9 Ha/Bohr、DFT-CES(2) QM力の誤差 6.3e-7 Ha/Bohr、MPI 1 対 4 ランクの差 6.6e-13 Ha 以内)し、21 個のLean 4による証明(溶媒和、grand-canonical、cRPA、埋め込みの全体で合計 80 個の公理チェック済み命題)あり。溶媒和、grand-canonical、symmetry!=off、応力、厳密オラクルのパスでは拒否される。他のQM/MMコードやDFT-CESコードとの比較はまだない。 |
 | 基底 | 平面波と原子軌道の混合(PW+AO)ソルバー | `[mixed_basis]` による結合変分 PW+AO SCF。非スピン分極の Γ点・k点メッシュ、固定または Fermi–Dirac 占有、LDA/PBE、MPI の k 点分散に対応。 解析的 Pulay 力と、固定占有での固定セル原子位置緩和。SCF 後の AO 射影と異なり、SCF の基底そのものを変える。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
-| 動力学 | 固定セルNVE BOMDと調和フォノン | 対称性を切ったNC純粋PW。標準は中心差分で、NLCCなしのギャップのあるLDAには単一ランクDFPTを選べます。 [範囲](docs/reference/agent-capabilities.md#phonons-and-md). |
+| 動力学 | 固定セルNVE/NVT-CSVR BOMDと調和フォノン | 対称性を切ったNC純粋PW。サイズ制限付きrestart v3 と追記専用19列CSV。旧v1/v2には元の実行ファイルが必要です。標準は中心差分、NLCCなしのギャップLDAには単一ランクDFPTを選べます。 [範囲](docs/reference/agent-capabilities.md#phonons-and-md). |
 | SCF | Dudarev DFT+U | ReferenceのスピンまたはFermi–Dirac SCF。非磁性NC PW+AO Fermi–Diracは別経路。活性Uの力とMiller基底を固定した応力は、固定占有の直列NC純PWで、atomicとortho-atomic射影子に対応します。活性Uでの構造緩和、Pulay評価、PW+AO、複数ランクでの微分は非対応です。 [力](https://github.com/chaeeundad/baandi/pull/208) · [応力](https://github.com/chaeeundad/baandi/pull/261). 共線スピンのNC PW+AOでも一部のSCFとV_Uを固定したバンド、DOS、NSCFに対応します。 [検証記録](https://github.com/chaeeundad/baandi/pull/255) |
 | 物理 | USPP/PAW · 固定密度でのバンド、DOS、NSCF | 絶縁体で非スピン分極、固定占有、Davidson法を使い、対称性を無効にします。単一格子と二重格子に対応します。PAWではSCFの射影子対の占有行列を固定します。バンドのチェックポイントは使えません。 [検証記録](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md) |
 | 輸送 | `baandi negf-bulk` | 正規直交基底でゼロバイアスのバルク透過率を求める実験機能です。 [検証記録](docs/validation/negf-phase2-p2a.md) · [接合 (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [ハミルトニアン固定の電流 (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md) |
+| 輸送 | 正規直交固定H NEGFワークフロー | 名前付き透過率・I–V計算: `baandi transport-gnr.toml` (`[task] type = "negf"`); 単一ランク純Rust faerでは同じ生成元のキャッシュをDFTなしに再利用できます。非直交固定Hと共線スピン/TMRはライブラリ専用でTOMLオプションではありません。SOC、スピン反転、デバイス全体のDFT SCFは未対応です。 [ワークフロー](docs/reference/negf-workflow.md) · [ライブラリ](docs/validation/negf-phase4ab-nonortho-spin.md) |
 | 輸送 | `baandi negf-poisson-3d-model` | 正規直交基底の単一ランク自己無撞着Hartree強束縛モデルです。デバイス全体のDFT計算は対象外です。 [モデル入力](examples/21-negf-poisson-3d-model/README.md) |
 | 物理 | `baandi kkr` | 非磁性球面ASAと単一サイトCPAの実験機能です。Ag50Pd50には収束済みの純Agと純Pdのチェックポイントを使ってください。原子初期値では失敗する場合があります。 [検証記録](docs/validation/kkr-cpa-threeway-report.md) |
 | 輸送 | `baandi transport` | 検証したNaとn型MgOでの直列NCバルクCRTAです。300 Kのp型MgOには別のWannier部分空間経路が必要です。 [CRTA](docs/validation/transport-t1-crta.md) · [MgO](docs/research/transport-t2-wannier-subspace.md) |
@@ -188,7 +189,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 ## 検証結果
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 7f9b38b3 をもとに 2026-12-22 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 6f8811af をもとに 2026-12-28 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 `tests/reference` に保存された証拠とリンク先の共線スピンの報告から、`scripts/make_readme_figures.py` が生成します(手で編集しないでください)。参照: リモートサーバーで実行したQuantum ESPRESSO 7.6([検証記録](docs/validation.md)を参照)。保存されているQEの表とカットオフスキャンは、現在のリファレンスドライバーではなく、歴史的なレガシードライバーで生成されたものです。下記のQEとの比較は一つのセル(Siダイヤモンド構造)と、由来が未確認の一つの擬ポテンシャルを対象としたもので、一般的な材料の精度についての主張ではありません。
 
@@ -607,12 +608,12 @@ BAANDIはエージェントに駆動されるようにも作られています�
 
 ## ロードマップ
 
-[マージ済みの範囲と検証記録](docs/roadmap/README.md) · `7f9b38b3`. 盲検VDD試験と完全な3D Kohn–Sham Poisson–NEGFはこの版の対象外です。
+[マージ済みの範囲と検証記録](docs/roadmap/README.md) · `6f8811af`. 盲検VDD試験と完全な3D Kohn–Sham Poisson–NEGFはこの版の対象外です。
 
 ### 平面波DFTと構造物性
 
 - **利用可能:** ノルム保存型平面波 SCF（LDA/PBE、Γ点・k点メッシュ）、対応範囲での共線スピンと Fermi–Dirac 占有、力・応力、原子位置・セル緩和。
-- 固定セルNVEと調和フォノンが利用可能です。NVTとストリーミング再開は草案で、磁性体・金属全般の精度は未確定です。
+- 固定セルNVE、NVT-CSVR、ストリーミング再開と調和フォノンが利用可能です。長時間の実物理NVT軌道、NPT、磁性体・金属全般の精度は未検証です。
 
 ### PW+AO混合基底
 

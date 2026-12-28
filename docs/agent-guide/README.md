@@ -49,7 +49,7 @@ then check section 10, because some combinations are refused.
 | fixed-cell NVE or NVT-CSVR dynamics | `md` | [native MD](../reference/agent-capabilities.md#phonons-and-md) | `[md.bomd]`; CSVR only, no NPT/barostat |
 
 See [transport and KKR](../reference/agent-capabilities.md#standalone-transport)
-for `baandi negf-bulk`, junctions, 3D models and alloy inputs.
+for `baandi negf-bulk`, junctions, 3D models and alloy inputs. For named orthonormal fixed-H transmission and I–V use the [NEGF TOML workflow](../reference/negf-workflow.md), `[task] type = "negf"`.
 
 ## 4. Structure
 
@@ -206,7 +206,7 @@ potential) without saying so.
   a fixed potential; Fermi-Dirac bands/DOS outside the frozen-U scope;
   dielectric/RPA of metals; dielectric of spin-polarized systems; bands/DOS with
   `[embedding]`.
-- Native NVT/NPT MD, NEB, optical spectra beyond the RPA dielectric constant,
+- Native NPT MD, NEB, optical spectra beyond the RPA dielectric constant,
   GW, GPU. See [CLI, MCP and library scope](../reference/agent-capabilities.md)
   before offering newer or experimental workflows.
 - Reading CIF in the executable (convert first, section 4).

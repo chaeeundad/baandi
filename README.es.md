@@ -76,7 +76,7 @@ El driver de producción es Reference; el oráculo estricto es una herramienta e
 
 `baandi` es un único programa ([CLI](docs/cli.md#running-and-monitoring), ADR 0053). En un directorio
 con `input.toml`, un `baandi` sin argumentos (o `baandi FILE.toml` / `baandi -i FILE.toml`) ejecuta el trabajo elegido por la tabla `[task]` (`scf`, `relax`,
-`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`);
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `md`, `phonon`, `transport`, `workflow`, `negf-poisson-3d-model`, `negf`);
 los subcomandos anteriores se mantienen como alias. Cada trabajo escribe `progress.jsonl`, y
 `baandi watch [DIR]` muestra su estado en vivo o final (`--plain` para una vista de texto).
 La estructura puede darse como `[system]`, como una tabla compacta `[structure]`, o como un
@@ -122,9 +122,9 @@ Más información en [primeros pasos](docs/getting-started.md), [CLI](docs/cli.m
 <a id="what-baandi-can-do-today"></a>
 ## Lo que BAANDI puede hacer hoy
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-12-22 a partir del commit base 7f9b38b3; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-12-28 a partir del commit base 6f8811af; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
-Estado a 2026-12-22, escrito para quienes ejecutan cálculos. Fuente: `docs/feature-status.json` (esta sección la genera `scripts/make_readme_figures.py`).
+Estado a 2026-12-28, escrito para quienes ejecutan cálculos. Fuente: `docs/feature-status.json` (esta sección la genera `scripts/make_readme_figures.py`).
 
 **Puede usarlo hoy para:** Energía total, autovalores y densidad electrónica de sistemas periódicos aislantes con LDA o PBE, en Gamma o en una malla k. Ejecuciones reproducibles: los archivos de resultados llevan hashes, opciones y la auditoría de energía. Relajación iónica a celda fija de sistemas no polarizados con ocupaciones fijas, incluido un optimizador L-BFGS precondicionado opcional. Ejecuciones con solvente implícito, a potencial fijo (gran canónico), de QM/MM electrostático y de DFT-CES(2) para los sectores PBE/LDA no polarizados admitidos. Flujos de respuesta experimentales: NSCF con muchas bandas, constantes dieléctricas y energías de correlación RPA en los parámetros probados, y proyección sobre orbitales localizados con Wannier90 como formato de intercambio de archivos.
 
@@ -171,10 +171,11 @@ Estado a 2026-12-22, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 | Física | Pseudopotenciales ultrasuaves (USPP) y PAW: SCF, fuerzas, tensión y relajación | SCF admite LDA/PBE, espín colineal, ocupaciones de Fermi–Dirac, mallas k y MPI. Las 16 comparaciones de fuerzas y tensiones con QE 7.6 de abajo desactivaron la simetría. Las energías absolutas PBE PAW siguen sin validar. Con simetría cristalina, las fuerzas y la tensión con índices de Miller fijos requieren espín no polarizado, ocupaciones fijas y una sola malla de densidad. [Evidencia](tests/reference/uspp-paw/sym-derivs-2026-12-13/README.md) |
 | Multiescala | QM/MM electrostático, acoplamiento en rejilla 3D DFT-CES(2) y QM/MLIP sustractivo (Track C) | Entrada opcional `[embedding]` (cargas MM puntuales y difuminadas gaussianas con suma cruzada de Ewald QM-MM periódica exacta, o rejillas 3D `rho_mm_cube` / `v_pauli_cube` de DFT-CES(2) más exportación `.cube` de `electrostatic_potential` de media cero), `SubtractiveQMMM` en Python con proyección afín de átomos enlace compatible con PBC y `DftCesDriver`, aceptado en el [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) e integrado en main el 2026-11-30. Sin `[embedding]` los resultados son idénticos bit a bit a las ejecuciones puras de ondas planas (H2O PBE con PseudoDojo |dE|=0, max|dF|=0). Comprobado en H2O PBE real con PseudoDojo frente a diferencias finitas centrales (error de fuerza QM 7.0e-7 Ha/Bohr, errores de fuerza MM difuminada/puntual 7.2e-9 y 5.7e-9 Ha/Bohr, error de fuerza QM en DFT-CES(2) 6.3e-7 Ha/Bohr, MPI 1 frente a 4 ranks dentro de 6.6e-13 Ha) y con 21 demostraciones en Lean 4 (80 enunciados con axiomas comprobados en total entre solvatación, gran canónico, cRPA y embedding). Se rechaza en las rutas de solvatación, gran canónico, symmetry!=off, tensión y oráculo estricto; aún sin comparación con otro código de QM/MM o DFT-CES. |
 | Bases | Solver mixto de ondas planas y orbitales atómicos (PW+AO) | SCF variacional conjunto PW+AO con `[mixed_basis]`: punto Γ y mallas k sin polarización de espín, ocupaciones fijas o de Fermi–Dirac, LDA/PBE y distribución de puntos k por MPI. Fuerzas analíticas de Pulay y relajación iónica a celda fija con ocupaciones fijas. A diferencia de la proyección AO posterior al SCF, cambia la base del SCF. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
-| Dinámica | BOMD NVE de celda fija y fonones armónicos | PW puro NC sin simetría. Diferencias centrales por defecto y DFPT opcional de un rango para LDA con brecha sin NLCC. [Alcance](docs/reference/agent-capabilities.md#phonons-and-md). |
+| Dinámica | BOMD NVE/NVT-CSVR de celda fija y fonones armónicos | PW puro NC sin simetría; reinicio v3 acotado y CSV de 19 columnas solo de anexado. v1/v2 requieren ejecutables originales. Diferencias centrales por defecto y DFPT opcional de un rango para LDA con brecha sin NLCC. [Alcance](docs/reference/agent-capabilities.md#phonons-and-md). |
 | SCF | Dudarev DFT+U | SCF de referencia con espín o Fermi–Dirac. Ruta separada PW+AO NC no magnética con Fermi–Dirac. Fuerzas con U activa y tensión con base de Miller fija: NC de ondas planas puras en serie con ocupaciones fijas, proyectores atomic y ortho-atomic. Sin relajación con U activa, evaluación de Pulay ni derivadas con PW+AO o varios rangos. [Fuerzas](https://github.com/chaeeundad/baandi/pull/208) · [Tensión](https://github.com/chaeeundad/baandi/pull/261). NC PW+AO con espín colineal también admite ciertos cálculos SCF y bandas, DOS y NSCF con V_U fijo. [Evidencia](https://github.com/chaeeundad/baandi/pull/255) |
 | Física | USPP/PAW · Bandas, DOS y NSCF a densidad fija | Para aislantes use espín no polarizado, ocupaciones fijas y Davidson sin simetría. Se admiten mallas simples y dobles. PAW fija la matriz de ocupación de pares de proyectores del SCF. No se guardan puntos de control de bandas. [Evidencia](tests/reference/uspp-paw/nscf-bands-2026-12-13/README.md) |
 | Transporte | `baandi negf-bulk` | Transmisión experimental en el sólido a sesgo cero en una base ortonormal. [Evidencia](docs/validation/negf-phase2-p2a.md) · [Unión (`baandi negf-device`)](docs/validation/negf-phase2-p2b.md) · [Corriente con hamiltoniano fijo (`baandi negf-iv`)](docs/validation/negf-phase3-iv.md) |
+| Transporte | Flujo NEGF de H fijo ortonormal | Cálculos nombrados de transmisión e I–V: `baandi transport-gnr.toml` (`[task] type = "negf"`); reutilización de caché del mismo productor sin DFT en faer Rust puro de un rango. H fijo no ortogonal y espín colineal/TMR solo en biblioteca, no opciones TOML; sin SOC, inversión de espín ni SCF DFT del dispositivo completo. [Flujo](docs/reference/negf-workflow.md) · [Biblioteca](docs/validation/negf-phase4ab-nonortho-spin.md) |
 | Transporte | `baandi negf-poisson-3d-model` | Modelo autoconsistente de enlace fuerte de Hartree en base ortonormal con un solo rango. La DFT del dispositivo completo queda fuera del alcance. [Entrada del modelo](examples/21-negf-poisson-3d-model/README.md) |
 | Física | `baandi kkr` | ASA esférica no magnética y CPA de sitio único experimentales. Para Ag50Pd50 use puntos de control convergidos de Ag y Pd puros. El inicio atómico puede fallar. [Evidencia](docs/validation/kkr-cpa-threeway-report.md) |
 | Transporte | `baandi transport` | CRTA de volumen NC en serie para los casos probados de Na y MgO de tipo n. El MgO de tipo p a 300 K requiere una vía aparte con subespacio de Wannier. [CRTA](docs/validation/transport-t1-crta.md) · [MgO](docs/research/transport-t2-wannier-subspace.md) |
@@ -203,7 +204,7 @@ Estado a 2026-12-22, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 
 ## Resultados de validación
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-12-22 a partir del commit base 7f9b38b3; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-12-28 a partir del commit base 6f8811af; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
 Generado por `scripts/make_readme_figures.py` a partir de la evidencia almacenada en `tests/reference` y del informe colineal enlazado (no editar a mano). Referencia: Quantum ESPRESSO 7.6 ejecutado en un servidor remoto (véase el [registro de validación](docs/validation.md)). La tabla de QE almacenada y el barrido de corte los produjo el driver heredado histórico, no el driver de referencia actual. La comparación con QE de abajo cubre una celda (Si diamante) y un pseudopotencial de procedencia no verificada; no es una afirmación sobre la precisión general para materiales.
 
@@ -622,12 +623,12 @@ BAANDI también se está construyendo para que lo manejen agentes, lo cual es un
 
 ## Hoja de ruta
 
-[Alcance integrado y evidencia](docs/roadmap/README.md) · `7f9b38b3`. El ensayo ciego VDD y Poisson–NEGF 3D completo de Kohn–Sham quedan fuera de esta versión.
+[Alcance integrado y evidencia](docs/roadmap/README.md) · `6f8811af`. El ensayo ciego VDD y Poisson–NEGF 3D completo de Kohn–Sham quedan fuera de esta versión.
 
 ### DFT de ondas planas y propiedades estructurales
 
 - **Disponible:** SCF de ondas planas con pseudopotenciales de norma conservada, LDA/PBE, punto Γ y mallas k; espín colineal, ocupaciones de Fermi–Dirac, fuerzas, tensiones y relajaciones iónica y de celda en los casos documentados.
-- NVE de celda fija y fonones armónicos disponibles. NVT y reinicio en flujo siguen en borrador. Falta validar la precisión magnética y metálica general.
+- NVE y NVT-CSVR de celda fija, reinicio en flujo y fonones armónicos disponibles. No están validadas las trayectorias físicas NVT largas, NPT ni la precisión magnética y metálica general.
 
 ### Base mixta PW+AO
 

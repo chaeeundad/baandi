@@ -143,11 +143,19 @@ QM/MM workflow; it is not native `md`.
 
 ## Standalone transport
 
-Use [`baandi negf-bulk`](../cli.md#zero-bias-bulk-transmission) (#235) for orthonormal periodic bulk or identical leads. It is a separate command. Never emit `[task] type = "negf"`, a NEGF workflow stage or a device I–V curve from it. The [3D Poisson kernel](../research/stage4d-poisson-3d-design.md) (#246) alone supplies no transport coupling.
+Use [`baandi negf-bulk`](../cli.md#zero-bias-bulk-transmission) (#235) for orthonormal periodic bulk or identical leads. It is a separate command; it does not execute a TOML workflow stage or a device I–V curve. The [3D Poisson kernel](../research/stage4d-poisson-3d-design.md) (#246) alone supplies no transport coupling.
 
 Use `baandi negf-device` for [junction transmission](../validation/negf-phase2-p2b.md)
 and `baandi negf-iv` for [fixed-H finite bias](../validation/negf-phase3-iv.md).
 Neither command solves a self-consistent DFT device.
+
+For [the orthonormal fixed-H TOML workflow](negf-workflow.md) (#248), use
+`baandi transport-gnr.toml` with `[task] type = "negf"` and `[negf]`.
+Named transmission and I–V runs support same-producer cache reuse without DFT
+on single-rank pure-Rust faer. `baandi validate transport-gnr.toml --json`
+validates input only; it neither runs DFT nor establishes transport accuracy.
+The #240 nonorthogonal fixed-H and collinear spin/TMR modules are Rust library
+interfaces only, not options supported by this TOML workflow.
 
 ## Model and alloy commands
 

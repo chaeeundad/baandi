@@ -465,6 +465,146 @@ directory = "out_val"
 }
 
 #[test]
+fn imported_nr_asa_identical_components_match_pure_dos() {
+    let dir = fresh_temp_dir("asa-identity");
+    let opts = SyntheticMustOptions {
+        r_mt_bohr: (3.0 / (16.0 * PI)).cbrt() * 7.6534,
+        ..Default::default()
+    };
+    // Generate a screened Coulomb well, then exercise the actual CSV importer.
+    fs::write(dir.join("Al_mt_v"), build_synthetic_must_bytes(&opts)).unwrap();
+    let import = Command::new(baandi_bin())
+        .current_dir(&dir)
+        .args(["kkr-import-must", "Al_mt_v", "--output-dir", "import"])
+        .output()
+        .unwrap();
+    assert!(
+        import.status.success(),
+        "{}",
+        String::from_utf8_lossy(&import.stderr)
+    );
+
+    let run = |name: &str, shape: &str, components: &[(&str, f64)], error: Option<&str>| {
+        let mut deck = format!(
+            r#"
+schema_version = 1
+mode = "fixed_potential_dos"
+[units]
+length = "bohr"
+energy = "hartree"
+[lattice]
+bravais = "fcc"
+a = 7.6534
+[kkr]
+lmax = 4
+v_mtz = 0.0
+eta = 0.005
+spin = "nonmagnetic"
+valence_relativity = "non_relativistic"
+{shape}
+[k_mesh]
+grid = [4, 4, 4]
+symmetry = "fcc_oh"
+[energy_grid]
+e_min = 0.275
+e_max = 0.275
+n_points = 1
+"#
+        );
+        for (label, c) in components {
+            writeln!(
+                deck,
+                r#"[[components]]
+label = "{label}"
+concentration = {c:?}
+potential_csv = "import/al_native_potential.csv""#
+            )
+            .unwrap();
+        }
+        if components.len() > 1 {
+            deck.push_str(
+                "[cpa]\nallow_experimental = true\ntolerance = 1e-10\nenforce_causality = true\n",
+            );
+        }
+        fs::write(dir.join("case.toml"), deck).unwrap();
+        let output = Command::new(baandi_bin())
+            .current_dir(&dir)
+            .args(["kkr", "case.toml", "--output-dir", name])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let out = dir.join(name);
+        if let Some(reason) = error {
+            assert!(
+                !output.status.success() && stderr.contains(reason),
+                "{name}: {stderr}"
+            );
+            assert_no_files(&out);
+            return None;
+        }
+        assert!(output.status.success(), "{name}: {stderr}");
+        let csv = fs::read_to_string(out.join("kkr_dos.csv")).unwrap();
+        let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
+        let columns = lines.next().unwrap().split(',');
+        let values = lines
+            .next()
+            .unwrap()
+            .split(',')
+            .map(|v| v.parse::<f64>().unwrap());
+        assert!(lines.next().is_none());
+        Some(
+            columns
+                .map(str::to_owned)
+                .zip(values)
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+    };
+
+    let asa = r#"potential_shape = "asa""#;
+    let pure = run("pure", asa, &[("A", 1.0)], None).unwrap();
+    assert!(pure["total_dos_per_ha"] > 0.0);
+    let equal = [("A", 0.5), ("B", 0.5)];
+    for (name, pair) in [
+        ("equal", equal),
+        ("unequal", [("A", 0.75), ("B", 0.25)]),
+        ("swapped", [("B", 0.25), ("A", 0.75)]),
+    ] {
+        let row = run(name, asa, &pair, None).unwrap();
+        assert!(row["cpa_t_residual"] <= 1e-10 && row["cpa_tau_residual"] <= 1e-10);
+        // Absolute tolerance in states/Ha, including each conditional component.
+        for channel in ["total", "l0", "l1", "l2", "l3", "l4"] {
+            let total = match channel {
+                "total" => "total_dos_per_ha".to_owned(),
+                l => format!("dos_{l}_per_ha"),
+            };
+            let reference = pure[&total];
+            assert!((row[&total] - reference).abs() <= 1e-12, "{name}: {total}");
+            for label in ["A", "B"] {
+                let key = format!("dos_{label}_{channel}_per_ha");
+                assert!((row[&key] - reference).abs() <= 1e-12, "{name}: {key}");
+            }
+        }
+    }
+    // The legacy path must still report its causality error for this well.
+    for (name, shape) in [("omitted", ""), ("mt", r#"potential_shape = "muffin_tin""#)] {
+        run(name, shape, &equal, Some("CPA causality violation"));
+    }
+    run(
+        "bad",
+        r#"potential_shape = "invalid""#,
+        &equal,
+        Some("unknown kkr.potential_shape"),
+    );
+    run(
+        "zero",
+        asa,
+        &[("A", 1.0), ("B", 0.0)],
+        Some("concentration must be finite in (0, 1]"),
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn multi_component_bound_deck_and_identical_vs_split_nspin2_controls() {
     let dir = fresh_temp_dir("binary_deck");
     let a_bohr = 6.7274_f64;

@@ -81,6 +81,19 @@ directory = "results" # optional; overridden by --output-dir
 
 ### Fixed-Potential Multi-Component Single-Site CPA Example
 
+For non-relativistic ASA potentials, including CSVs converted from ASA data
+by `kkr-import-must`, set `potential_shape = "asa"` in the existing `[kkr]`
+table. This selects the sphere-integrated DOS used by the pure-metal path
+and reports the DOS of each component and angular momentum channel.
+Omitting the shape or setting `"muffin_tin"` retains the non-relativistic
+Lloyd calculation. Scalar-relativistic CPA continues to use the ASA integral.
+
+The shape selects a DOS convention independently of the k-point grid.
+Choose it from the source calculation before running CPA. Both paths check
+CPA residuals and apply their own causality checks by default. A failed
+check stops the calculation without retrying another convention.
+For a pure endpoint, provide just the occupied component at concentration 1.
+
 When two or more `[[components]]` are listed (concentrations strictly positive and
 summing to `1.0` within `1e-12`), an explicit `[cpa]` section with
 `allow_experimental = true` is mandatory so an unvalidated alloy path is never
